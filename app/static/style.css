@@ -56,7 +56,13 @@ body {
   display: grid;
   height: 100vh;
   grid-template-columns: 1fr 300px;
-  grid-template-rows: 30px 44px 1fr 230px;
+  grid-template-rows: 34px 1fr 230px;
+}
+
+/* compact timebar: the row shrinks to just time + segments + events (top 4
+   event sublevels) so the 3D view gains the freed vertical space */
+#app.compact-tl {
+  grid-template-rows: 34px 1fr auto;
 }
 
 #app.hide-sidebar {
@@ -70,7 +76,7 @@ body {
 /* slim rail to bring the minimized settings panel back */
 #sidebar-rail {
   grid-column: 2;
-  grid-row: 3;
+  grid-row: 2;
   display: none;
   border-left: 1px solid var(--line);
   background: var(--panel);
@@ -98,15 +104,15 @@ body {
 }
 
 #app.hide-timeline {
-  grid-template-rows: 30px 44px 1fr 0;
+  grid-template-rows: 34px 1fr 0;
 }
 
 #app.hide-timeline #timeline {
   display: none;
 }
 
-/* ---------- menubar ---------- */
-#menubar {
+/* ---------- single slim top bar: menus + transport in one 34px row ---------- */
+#topbar {
   grid-column: 1 / -1;
   grid-row: 1;
   display: flex;
@@ -115,6 +121,15 @@ body {
   border-bottom: 1px solid var(--line);
   position: relative;
   z-index: 200;
+  min-width: 0;
+}
+
+#menubar {
+  display: flex;
+  align-items: stretch;
+  position: relative;
+  z-index: 201;
+  flex: 0 0 auto;
 }
 
 .menu-root {
@@ -125,8 +140,8 @@ body {
   border: none;
   border-radius: 0;
   background: transparent;
-  padding: 0 12px;
-  font-size: 12.5px;
+  padding: 0 10px;
+  font-size: 12px;
   color: var(--text);
 }
 
@@ -178,23 +193,23 @@ body {
   margin: 4px 2px;
 }
 
-/* ---------- toolbar ---------- */
+/* ---------- toolbar (inside the top bar, right of the menus) ---------- */
 #toolbar {
-  grid-column: 1 / -1;
-  grid-row: 2;
+  flex: 1;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 12px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
+  gap: 6px;
+  padding: 0 10px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 #brand {
   font-weight: 600;
-  font-size: 14px;
-  margin-right: 12px;
+  font-size: 13px;
+  margin-right: 8px;
   color: var(--text);
+  white-space: nowrap;
 }
 
 #brand .accent {
@@ -209,12 +224,12 @@ body {
 button,
 select {
   font: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   background: transparent;
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: 6px;
-  padding: 5px 12px;
+  padding: 3px 9px;
   cursor: pointer;
 }
 
@@ -264,7 +279,7 @@ select:hover {
 /* ---------- right: settings / inspector panel ---------- */
 #sidebar {
   grid-column: 2;
-  grid-row: 3;
+  grid-row: 2;
   background: var(--panel);
   border-left: 1px solid var(--line);
   padding: 8px 10px;
@@ -449,7 +464,7 @@ select:hover {
 /* ---------- center: viewports (splittable panes) ---------- */
 #viewports {
   grid-column: 1;
-  grid-row: 3;
+  grid-row: 2;
   position: relative;
   display: grid;
   gap: 2px;
@@ -503,13 +518,16 @@ select:hover {
   z-index: 6;
 }
 
-/* NED orientation widget, bottom-left corner of each 3D pane */
+/* NED orientation widget, bottom-left corner of each 3D pane — click to switch
+   the orientation standard (NED / ENU / ECEF) */
 .ned {
   position: absolute;
   left: 8px;
   bottom: 8px;
   z-index: 6;
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
+  border-radius: 50%;
 }
 
 .pane-tools button {
@@ -684,7 +702,7 @@ select:hover {
 /* ---------- bottom: timeline ---------- */
 #timeline {
   grid-column: 1 / -1;
-  grid-row: 4;
+  grid-row: 3;
   position: relative;
   background: var(--panel);
   border-top: 1px solid var(--line);
@@ -705,7 +723,7 @@ select:hover {
 }
 
 .tl-row.events {
-  height: 38px;
+  min-height: 38px;
 }
 
 /* time / segments / events stay visible while scrolling the parts list */
@@ -884,6 +902,25 @@ select:hover {
   color: var(--text);
 }
 
+/* the segment whose period is selected is highlighted */
+.seg.sel {
+  border-color: var(--accent);
+  background: var(--sel);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 0 6px var(--accent);
+}
+
+/* topic data points / lifetime lines inside the selected period light up */
+.topic-dot.in-sel {
+  box-shadow: 0 0 0 1.5px var(--panel), 0 0 6px var(--accent);
+}
+
+.topic-line.in-sel {
+  opacity: 1;
+  box-shadow: 0 0 5px var(--accent);
+}
+
 /* events inside the selected period light up */
 .event-tick.in-sel {
   width: 3px;
@@ -1035,6 +1072,190 @@ input[type="color"] {
   border-right: 1px solid var(--accent);
   pointer-events: none;
   z-index: 4;
+}
+
+/* ---------- context menu ---------- */
+#ctx-menu {
+  position: fixed;
+  min-width: 180px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  padding: 4px;
+  z-index: 400;
+}
+
+#ctx-menu .ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 12.5px;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+#ctx-menu .ctx-item:hover {
+  background: var(--hover);
+}
+
+#ctx-menu .ctx-item.info {
+  cursor: default;
+  color: var(--dim);
+  font-size: 11.5px;
+}
+
+#ctx-menu .ctx-item.info.head {
+  font-weight: 700;
+  color: var(--text);
+}
+
+#ctx-menu .ctx-sep {
+  border-top: 1px solid var(--line);
+  margin: 4px 2px;
+}
+
+#ctx-menu .ctx-color {
+  width: 42px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  margin-left: auto;
+  cursor: pointer;
+}
+
+/* ---------- events: sublevel per kind, shape markers, top 4 when collapsed ---------- */
+.tl-label.events-label {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  row-gap: 0;
+}
+
+.ev-toggle {
+  border: none;
+  background: transparent;
+  color: var(--dim);
+  font-size: 10px;
+  padding: 0 3px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.ev-toggle:hover {
+  color: var(--accent);
+  background: var(--hover);
+}
+
+.ev-legend {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  overflow: hidden;
+}
+
+.ev-leg-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--dim);
+  cursor: grab;
+  padding: 0 2px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.ev-leg-item:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.ev-leg-item svg {
+  flex: 0 0 auto;
+}
+
+.ev-sublevel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 15px;
+}
+
+.ev-mark {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  line-height: 0;
+}
+
+.ev-mark svg {
+  display: block;
+}
+
+.ev-name {
+  position: absolute;
+  top: 50%;
+  transform: translate(4px, -50%);
+  font-size: 10px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ev-mark.in-sel svg {
+  filter: drop-shadow(0 0 3px var(--accent));
+}
+
+.ev-name.in-sel {
+  font-weight: 700;
+  filter: drop-shadow(0 0 3px var(--accent));
+}
+
+/* overlapping event names fade (full opacity on hover) */
+.ev-name {
+  transition: opacity 0.15s;
+}
+
+.ev-name.faded {
+  opacity: 0.15;
+}
+
+.ev-name.faded:hover {
+  opacity: 1;
+}
+
+/* collapsed events bar: only the top 4 sublevels remain visible */
+.tl-row.events.collapsed .ev-sublevel:nth-of-type(n + 5) {
+  display: none;
+}
+
+/* selected pane (its settings show in the inspector) */
+.pane-head.sel {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+/* small inline buttons (inspector rows) */
+button.mini {
+  padding: 0 5px;
+  font-size: 10px;
+  border-radius: 4px;
+  margin-left: auto;
+}
+
+.prop-row select {
+  font: inherit;
+  font-size: 11px;
+  background: var(--panel2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 4px;
 }
 
 /* transient hint toast (rejected drops, offline layers, ...) */

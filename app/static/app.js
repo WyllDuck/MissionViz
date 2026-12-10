@@ -37,6 +37,12 @@ const state = {
   density: parseInt(localStorage.getItem("mviz-density") || "1", 10) || 1, // timeline dot stride
   trace: {}, // partId -> bool (show the part's track on the globe; default true)
   infoLayers: JSON.parse(localStorage.getItem("mviz-layers") || "{}"), // topicKey -> bool
+  // events bar: sublevel per event kind, ordered (drag&drop), shape+color per kind
+  evOrder: JSON.parse(localStorage.getItem("mviz-evorder") || "[]"), // kind[]
+  evStyle: JSON.parse(localStorage.getItem("mviz-evstyle") || "{}"), // kind -> {shape, color}
+  evCollapsed: false,
+  nedMode: localStorage.getItem("mviz-ned") || "ned", // "ned" | "enu" | "ecef"
+  selPane: null, // pane selected for the inspector (plot settings)
 };
 
 async function start() {
@@ -60,6 +66,7 @@ async function start() {
   wireFileInput();
   wireSidebar();
   document.getElementById("app").classList.toggle("hide-sidebar", !state.showSidebar);
+  document.getElementById("app").classList.toggle("compact-tl", state.compactTL);
   state.started = true;
 }
 
@@ -77,6 +84,41 @@ function makeProfilePane() {
     // bottom-left, above the FIT/FRM/FRZ cluster and the NED widget
     fpos: { left: 12, bottom: 208, width: 360, height: 190 },
   };
+}
+
+// ---------------- event shapes ----------------
+const SHAPES = ["circle", "square", "triangle", "diamond", "star", "cross", "pentagon", "hexagon"];
+function polyPoints(n, c, r, rot = -Math.PI / 2, inner = null) {
+  const pts = [];
+  const steps = inner != null ? n * 2 : n; // star alternates outer/inner radius
+  for (let i = 0; i < steps; i++) {
+    const a = rot + (i * 2 * Math.PI) / steps;
+    const rr = inner != null && i % 2 ? inner : r;
+    pts.push(`${(c + rr * Math.cos(a)).toFixed(1)},${(c + rr * Math.sin(a)).toFixed(1)}`);
+  }
+  return pts.join(" ");
+}
+function shapeSVG(shape, color, size) {
+  const s = size, c = s / 2, r = c - 1;
+  let body;
+  if (shape === "square")
+    body = `<rect x="1.5" y="1.5" width="${s - 3}" height="${s - 3}" fill="${color}"/>`;
+  else if (shape === "cross")
+    body = `<path d="M ${c - 1.6},1 h3.2 v ${c - 1.6} h${c - 1.6} v3.2 h-${c - 1.6} v${c - 1.6} h-3.2 v-${c - 1.6} h-${c - 1.6} z" fill="${color}"/>`;
+  else if (shape === "circle")
+    body = `<circle cx="${c}" cy="${c}" r="${r}" fill="${color}"/>`;
+  else if (shape === "star")
+    body = `<polygon points="${polyPoints(5, c, r, -Math.PI / 2, r * 0.45)}" fill="${color}"/>`;
+  else if (shape === "triangle")
+    body = `<polygon points="${polyPoints(3, c, r)}" fill="${color}"/>`;
+  else if (shape === "diamond")
+    body = `<polygon points="${polyPoints(4, c, r, -Math.PI / 2)}" fill="${color}"/>`;
+  else if (shape === "pentagon")
+    body = `<polygon points="${polyPoints(5, c, r)}" fill="${color}"/>`;
+  else if (shape === "hexagon")
+    body = `<polygon points="${polyPoints(6, c, r, 0)}" fill="${color}"/>`;
+  else body = `<circle cx="${c}" cy="${c}" r="${r}" fill="${color}"/>`;
+  return `<svg width="${s}" height="${s}" viewBox="0 0 ${s} ${s}">${body}</svg>`;
 }
 
 // transient hint toast (rejected drops, offline layers, ...)
@@ -282,9 +324,14 @@ function propRow(k, v) {
 
 function renderProperties() {
   const el = document.getElementById("props");
+  // a selected plot/3D pane shows its own settings in the inspector
+  if (state.selPane && (state.selPane.type === "plot" || state.selPane.type === "plot3d")) {
+    renderPaneProps(el, state.selPane);
+    return;
+  }
   const sel = state.selected;
   if (!sel) {
-    el.innerHTML = '<div class="hint">Select a part or topic row in the timeline to view and edit its properties.</div>';
+    el.innerHTML = '<div class="hint">Select a part or topic row in the timeline — or click a plot pane\'s header — to view and edit its properties.</div>';
     return;
   }
   if (sel.kind === "part") {
@@ -336,6 +383,74 @@ function renderProperties() {
   }
 }
 
+// inspector for a selected plot / 3D-plot pane: edit curves, axes, points
+function renderPaneProps(el, p) {
+  if (p.type === "plot3d") {
+    el.innerHTML =
+      `<div class="prop-head">3D plot — axes in drop order</div>` +
+      (p.axes || [])
+        .map(
+          (a, i) =>
+            `<div class="prop-row"><span class="k" style="color:${AXIS3[i]};width:auto;flex:0 0 auto">axis ${i + 1}</span>` +
+            `<span class="v" title="${a.partId}/${a.topicName}">${a.partId}/${a.topicName}</span>` +
+            `<button class="mini" data-rm="${i}" title="remove this axis">✕</button></div>`
+        )
+        .join("") +
+      `<div class="hint">Drop numeric topics onto the 3D pane to add axes (max 3, order = green/blue/red). Dropping a 3rd numeric topic on a 2D plot converts it to a 3D plot by default. Drag to rotate, wheel zooms, right-click the view to remove an axis.</div>`;
+    el.querySelectorAll("[data-rm]").forEach((b) =>
+      b.addEventListener("click", () => {
+        p.axes.splice(+b.dataset.rm, 1);
+        renderViewports();
+      })
+    );
+    return;
+  }
+  const rows = (p.series || [])
+    .map((s, i) => {
+      const key = topicKey(s.partId, s.topicName);
+      return (
+        `<div class="prop-row"><span class="k">curve ${i + 1}</span>` +
+        `<input type="color" data-c="${i}" value="${topicColor(s.partId, s.topicName)}" title="curve color">` +
+        `<select data-a="${i}" title="y-axis"><option value="y" ${!s.axis || s.axis === "y" ? "selected" : ""}>left y</option><option value="y1" ${s.axis === "y1" ? "selected" : ""}>right y2</option></select>` +
+        `<button class="mini" data-rm="${i}" title="remove this curve">✕</button></div>` +
+        `<div class="prop-row"><span class="k"></span><span class="v" title="${key}">${s.partId}/${s.topicName}${s.comp ? ":" + s.comp : ""}</span></div>`
+      );
+    })
+    .join("");
+  el.innerHTML =
+    `<div class="prop-head">${plotTitle(p) || "plot pane"}</div>` +
+    rows +
+    `<div class="prop-row"><span class="k">points</span><input type="checkbox" id="pp-points" ${p.showPoints === false ? "" : "checked"} title="show data points on the curves"></div>` +
+    `<div class="hint">Right-click a curve in the plot to remove it or move it to the other axis. Click a part/topic row in the timeline to inspect it instead.</div>`;
+  el.querySelectorAll('input[type="color"]').forEach((inp) =>
+    inp.addEventListener("change", () => {
+      const s = p.series[+inp.dataset.c];
+      if (s) saveOverride(topicKey(s.partId, s.topicName), { color: inp.target.value });
+    })
+  );
+  el.querySelectorAll("select[data-a]").forEach((sel) =>
+    sel.addEventListener("change", () => {
+      const s = p.series[+sel.dataset.a];
+      if (s) {
+        s.axis = sel.value;
+        renderViewports();
+      }
+    })
+  );
+  el.querySelectorAll("[data-rm]").forEach((b) =>
+    b.addEventListener("click", () => {
+      p.series.splice(+b.dataset.rm, 1);
+      renderViewports();
+    })
+  );
+  const pp = el.querySelector("#pp-points");
+  if (pp)
+    pp.addEventListener("change", () => {
+      p.showPoints = pp.checked;
+      renderViewports();
+    });
+}
+
 function saveOverride(key, patch) {
   state.overrides[key] = { ...(state.overrides[key] || {}), ...patch };
   localStorage.setItem("mviz-props", JSON.stringify(state.overrides));
@@ -379,6 +494,25 @@ function showCtx(x, y, sections) {
         const s = document.createElement("div");
         s.className = "ctx-sep";
         ctxEl.appendChild(s);
+        continue;
+      }
+      if (it.color !== undefined) {
+        // color picker row inside the context menu
+        const wrap = document.createElement("div");
+        wrap.className = "ctx-item";
+        const lab = document.createElement("span");
+        lab.textContent = it.label || "color";
+        const inp = document.createElement("input");
+        inp.type = "color";
+        inp.value = it.color;
+        inp.className = "ctx-color";
+        inp.addEventListener("change", () => {
+          closeCtx();
+          it.action(inp.value);
+        });
+        wrap.appendChild(lab);
+        wrap.appendChild(inp);
+        ctxEl.appendChild(wrap);
         continue;
       }
       const el = document.createElement("div");
@@ -440,6 +574,8 @@ function onPartClick(e, partId) {
     state.selection = new Set([partId]);
   }
   state.selected = { kind: "part", partId };
+  state.selPane = null;
+  document.querySelectorAll(".pane-head").forEach((h) => h.classList.remove("sel"));
   refreshSelectionClasses();
   renderProperties();
   followNow();
@@ -447,6 +583,7 @@ function onPartClick(e, partId) {
 function selectOnly(partId) {
   state.selection = new Set([partId]);
   state.selected = { kind: "part", partId };
+  state.selPane = null;
   refreshSelectionClasses();
   renderProperties();
   followNow();
@@ -673,8 +810,7 @@ function renderViewports() {
   }
 
   const vp = document.getElementById("viewports");
-  vp.style.gridTemplateColumns = `repeat(${state.cols}, minmax(0,1fr))`;
-  vp.style.gridTemplateRows = `repeat(${state.rows}, minmax(0,1fr))`;
+  layoutGrid();
   vp.querySelectorAll(".pane").forEach((el) => el.remove());
 
   for (const p of state.panes) {
@@ -789,6 +925,24 @@ function renderViewports() {
       el.appendChild(ned);
       p.viewer.camera.percentageChanged = 0.001;
       p.viewer.camera.changed.addEventListener(() => drawNED(p));
+      // click the widget to switch the orientation standard (NED / ENU / ECEF)
+      ned.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const labels = { ned: "NED (North-East-Down)", enu: "ENU (East-North-Up)", ecef: "ECEF (world X-Y-Z)" };
+        showCtx(e.clientX, e.clientY, [
+          [
+            { info: true, head: true, label: "Orientation indicator — click to change" },
+            ...["ned", "enu", "ecef"].map((m) => ({
+              label: labels[m] + (state.nedMode === m ? " ✓" : ""),
+              action: () => {
+                state.nedMode = m;
+                localStorage.setItem("mviz-ned", m);
+                globePanes().forEach((g) => g.nedCanvas && drawNED(g));
+              },
+            })),
+          ],
+        ]);
+      });
     } else if (p.type === "plot3d") {
       title.textContent = `3D plot (${(p.axes || []).length}/3 axes)`;
       el.querySelector(".revert").style.display = "";
@@ -808,6 +962,14 @@ function renderViewports() {
       }
     });
     el.querySelector(".float").addEventListener("click", () => (p.floating ? dockPane(p) : floatPane(p)));
+    // clicking a plot pane's header selects it -> the inspector shows its settings
+    el.querySelector(".pane-head").addEventListener("click", (e) => {
+      if (e.target.closest("button") || (p.type !== "plot" && p.type !== "plot3d")) return;
+      state.selPane = p;
+      document.querySelectorAll(".pane-head").forEach((h) => h.classList.remove("sel"));
+      el.querySelector(".pane-head").classList.add("sel");
+      renderProperties();
+    });
     body.addEventListener("dragover", (e) => {
       if ([...e.dataTransfer.types].includes("application/x-mviz-topic")) {
         e.preventDefault();
@@ -877,6 +1039,7 @@ function floatPane(p) {
       e.preventDefault();
     });
   }
+  layoutGrid();
 }
 function dockPane(p) {
   p.floating = false;
@@ -888,6 +1051,7 @@ function dockPane(p) {
   const ref = gridPanes[idx + 1];
   if (ref) vp.insertBefore(p.el, ref.el);
   else vp.appendChild(p.el);
+  layoutGrid();
 }
 
 function autoLayout() {
@@ -902,6 +1066,17 @@ function autoLayout() {
     state.cols = 2;
     state.rows = 2;
   }
+}
+
+// grid layout is derived from the DOCKED panes only: when a pane floats over
+// the globe, the remaining panes re-expand to use the freed space
+function layoutGrid() {
+  const vp = document.getElementById("viewports");
+  const n = state.panes.filter((p) => !p.floating).length;
+  const cols = n <= 1 ? 1 : 2;
+  const rows = n <= 1 ? 1 : n === 2 ? 1 : 2;
+  vp.style.gridTemplateColumns = `repeat(${cols}, minmax(0,1fr))`;
+  vp.style.gridTemplateRows = `repeat(${rows}, minmax(0,1fr))`;
 }
 function splitV() {
   if (state.panes.length < 4) state.panes.push({ id: paneSeq++, type: "globe" });
@@ -1030,24 +1205,57 @@ function dropTopicOnPane(p, data, ev) {
     renderViewports();
     return;
   }
-  if (p.type === "plot") {
-    addSeriesToPlot(p, data);
+  // plain drop, by default:
+  //   1 topic  -> new 2D plot pane
+  //   2 topics -> same 2D plot, 2 curves (dual y-axis if units differ)
+  //   3 numeric topics -> converted to a 3D plot (drop order = axes, green/blue/red)
+  let target = p;
+  if (p.type === "globe") {
+    const existing = [...state.panes].reverse().find(
+      (x) => x.type === "plot" && (x.series || []).length > 0 && (x.series || []).every((s) => isNumericTopic(findTopic(s.partId, s.topicName)))
+    );
+    if (existing && existing.series.length < 3) target = existing;
+    else if (state.panes.length < 4) {
+      const ser0 = seriesForTopic(data.part, data.topic);
+      if (!ser0.length) {
+        showHint(`cannot plot ${data.part}/${data.topic} (quaternion topic)`);
+        return;
+      }
+      state.panes.push({ id: paneSeq++, type: "plot", series: ser0 });
+      autoLayout();
+      renderViewports();
+      return;
+    }
+  }
+  if (target.type === "plot3d") {
+    addAxisTo3D(target, data);
     renderViewports();
     return;
   }
-  // globe pane: open a new 2D plot pane with the dropped topic
+  if (target.type === "plot") {
+    const topic = findTopic(data.part, data.topic);
+    const ser = target.series || [];
+    const allNumeric = ser.length > 0 && ser.every((s) => isNumericTopic(findTopic(s.partId, s.topicName)));
+    if (topic && isNumericTopic(topic) && allNumeric && ser.length === 2) {
+      // 3rd numeric topic dropped by default -> 3D plot, drop order = axis 1,2,3
+      target.type = "plot3d";
+      target.axes = [...ser.map((s) => ({ partId: s.partId, topicName: s.topicName })), { partId: data.part, topicName: data.topic }];
+      target.series = null;
+      renderViewports();
+      return;
+    }
+    addSeriesToPlot(target, data);
+    renderViewports();
+    return;
+  }
+  // globe pane with 4 panes already: convert it into a plot pane
   const ser = seriesForTopic(data.part, data.topic);
   if (!ser.length) {
     showHint(`cannot plot ${data.part}/${data.topic} (quaternion topic)`);
     return;
   }
-  if (state.panes.length < 4) {
-    state.panes.push({ id: paneSeq++, type: "plot", series: ser });
-    autoLayout();
-  } else {
-    p.type = "plot";
-    p.series = ser;
-  }
+  p.type = "plot";
+  p.series = ser;
   renderViewports();
 }
 function plotTopicInNewPane(partId, topicName) {
@@ -1313,11 +1521,28 @@ function drawNED(pane) {
   const R = Cesium.Matrix4.getRotation(cam.viewMatrix, new Cesium.Matrix3());
   const p0 = cam.positionWC;
   const F = Cesium.Transforms.eastNorthUpToFixedFrame(p0);
-  const axes = [
-    ["N", Cesium.Matrix3.getColumn(F, 1, new Cesium.Cartesian3()), "#ff5252"],
-    ["E", Cesium.Matrix3.getColumn(F, 0, new Cesium.Cartesian3()), "#4caf50"],
-    ["D", Cesium.Matrix3.multiplyByScalar(Cesium.Matrix3.getColumn(F, 2, new Cesium.Cartesian3()), -1, new Cesium.Cartesian3()), "#448aff"],
-  ];
+  const mode = state.nedMode;
+  cv.title = `Orientation: ${mode.toUpperCase()} — click to change (NED / ENU / ECEF)`;
+  let axes;
+  if (mode === "enu") {
+    axes = [
+      ["E", Cesium.Matrix3.getColumn(F, 0, new Cesium.Cartesian3()), "#4caf50"],
+      ["N", Cesium.Matrix3.getColumn(F, 1, new Cesium.Cartesian3()), "#ff5252"],
+      ["U", Cesium.Matrix3.getColumn(F, 2, new Cesium.Cartesian3()), "#448aff"],
+    ];
+  } else if (mode === "ecef") {
+    axes = [
+      ["X", Cesium.Cartesian3.UNIT_X, "#ff5252"],
+      ["Y", Cesium.Cartesian3.UNIT_Y, "#4caf50"],
+      ["Z", Cesium.Cartesian3.UNIT_Z, "#448aff"],
+    ];
+  } else {
+    axes = [
+      ["N", Cesium.Matrix3.getColumn(F, 1, new Cesium.Cartesian3()), "#ff5252"],
+      ["E", Cesium.Matrix3.getColumn(F, 0, new Cesium.Cartesian3()), "#4caf50"],
+      ["D", Cesium.Matrix3.multiplyByScalar(Cesium.Matrix3.getColumn(F, 2, new Cesium.Cartesian3()), -1, new Cesium.Cartesian3()), "#448aff"],
+    ];
+  }
   for (const [label, axis, color] of axes) {
     const dc = Cesium.Matrix3.multiplyByVector(R, axis, new Cesium.Cartesian3());
     let dx = dc.x, dy = -dc.y;
@@ -1510,6 +1735,28 @@ const cursorPlugin = {
     ctx.moveTo(x, chartArea.top);
     ctx.lineTo(x, chartArea.bottom);
     ctx.stroke();
+    // current-data point on every visible curve at the selected time
+    const ring = cssVar("--panel", "#fff");
+    for (const ds of chart.data.datasets) {
+      if (ds.hidden || !ds.data.length) continue;
+      const pts = ds.data;
+      let lo = 0, hi = pts.length - 1;
+      while (hi - lo > 1) {
+        const m = (lo + hi) >> 1;
+        if (pts[m].x <= state.currentT) lo = m; else hi = m;
+      }
+      const i = Math.abs(pts[lo].x - state.currentT) <= Math.abs(pts[hi].x - state.currentT) ? lo : hi;
+      const px = chart.scales.x.getPixelForValue(pts[i].x);
+      const py = chart.scales[ds.yAxisID || "y"].getPixelForValue(pts[i].y);
+      if (px == null || py == null) continue;
+      ctx.beginPath();
+      ctx.arc(px, py, 4.5, 0, 7);
+      ctx.fillStyle = ds.borderColor;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = ring;
+      ctx.stroke();
+    }
     ctx.restore();
   },
 };
@@ -1541,7 +1788,7 @@ function plotDatasets(pane) {
       borderColor: color,
       backgroundColor: color,
       borderWidth: 1.5,
-      pointRadius: 2.5, // data points visible in the plot
+      pointRadius: pane.showPoints === false ? 0 : 2.5, // data points visible in the plot
       pointHoverRadius: 5,
       tension: 0.1,
       yAxisID: s.axis || "y",
@@ -2056,6 +2303,9 @@ function toggleCompact() {
   state.compactTL = !state.compactTL;
   localStorage.setItem("mviz-compact", state.compactTL ? "1" : "0");
   document.getElementById("timeline").classList.toggle("compact", state.compactTL);
+  // compact timebar frees its grid row (auto height = time+segments+events only)
+  document.getElementById("app").classList.toggle("compact-tl", state.compactTL);
+  renderTimelineRows(); // events sublevels collapse to the top 4 + row height updates
   const b = document.querySelector(".tl-min");
   if (b) b.textContent = state.compactTL ? "▸" : "▾";
 }
@@ -2090,7 +2340,7 @@ function buildTimeline(rec) {
     { passive: false }
   );
   tl.addEventListener("mousedown", (e) => {
-    if (e.target.closest(".tl-label") || e.target.closest(".event-tick") || e.target.closest(".event-lab") || e.target.closest(".seg")) return;
+    if (e.target.closest(".tl-label") || e.target.closest(".ev-mark") || e.target.closest(".ev-name") || e.target.closest(".seg")) return;
     if (e.ctrlKey || e.metaKey) {
       state.timeDrag = { tA: tFromEvent(e) };
       e.preventDefault();
@@ -2143,13 +2393,22 @@ function buildTimeline(rec) {
   renderTimelineRows();
 }
 
-// events inside the selected period light up
-function highlightEvents() {
-  document.querySelectorAll(".event-tick, .event-lab").forEach((el) => el.classList.remove("in-sel"));
-  if (!state.timeSel) return;
-  document.querySelectorAll(".event-tick, .event-lab").forEach((el) => {
+// the selected period lights up across the whole timeline: event markers, the
+// segment that was clicked, and every topic data point / lifetime line inside it
+function highlightSelection() {
+  const sel = state.timeSel;
+  const inSel = (t) => sel && t >= sel.t0 - 1e-9 && t <= sel.t1 + 1e-9;
+  document.querySelectorAll(".ev-mark, .ev-name, .topic-dot").forEach((el) => {
     const t = parseFloat(el.dataset.t);
-    if (!isNaN(t) && t >= state.timeSel.t0 && t <= state.timeSel.t1) el.classList.add("in-sel");
+    el.classList.toggle("in-sel", !isNaN(t) && inSel(t));
+  });
+  document.querySelectorAll(".topic-line").forEach((el) => {
+    const a = parseFloat(el.dataset.t0), b = parseFloat(el.dataset.t1);
+    el.classList.toggle("in-sel", sel && a <= sel.t1 + 1e-9 && b >= sel.t0 - 1e-9);
+  });
+  document.querySelectorAll(".seg").forEach((el) => {
+    const a = parseFloat(el.dataset.t0), b = parseFloat(el.dataset.t1);
+    el.classList.toggle("sel", sel && Math.abs(a - sel.t0) < 0.01 && Math.abs(b - sel.t1) < 0.01);
   });
 }
 
@@ -2159,7 +2418,7 @@ function renderTimeSel() {
   if (old) old.remove();
   const span = document.getElementById("sel-time");
   applyClockConfig(); // loop/once bounds follow the selection
-  highlightEvents();
+  highlightSelection();
   // views show only the selected period's data
   for (const p of state.panes) {
     if (p.type === "plot" && p.chart) rebuildPlotData(p);
@@ -2241,6 +2500,8 @@ function renderTimelineRows() {
     el.style.left = Math.max(0, pct(a)) + "%";
     el.style.width = Math.min(100, pct(b)) - Math.max(0, pct(a)) + "%";
     el.textContent = s.name;
+    el.dataset.t0 = s.t_start;
+    el.dataset.t1 = s.t_end;
     el.title = `${s.name}: T+${s.t_start}s – T+${s.t_end}s — click to select this period, double-click to focus`;
     // click = select this segment's period (shown in the top bar, events light up)
     el.addEventListener("click", () => {
@@ -2258,44 +2519,135 @@ function renderTimelineRows() {
   }
   add(segRow);
 
-  // events (fade labels when they overlap; hover restores)
+  // events: one sublevel per kind (its own shape + color, user-customizable);
+  // sublevels are reordered by dragging their legend chips — when collapsed
+  // (or in compact timebar mode) only the top 4 sublevels stay visible
   const evRow = row("events");
-  evRow.querySelector(".tl-label").textContent = "events";
+  const evLabel = evRow.querySelector(".tl-label");
   const evLane = evRow.querySelector(".tl-lane");
-  const evLabels = [];
-  rec.events.forEach((ev, i) => {
-    if (ev.t < t0 || ev.t > t1) return;
-    const title = `${ev.name} @ T+${ev.t.toFixed(1)}s (${ev.kind})`;
-    const tick = document.createElement("div");
-    tick.className = "event-tick";
-    tick.style.left = pct(ev.t) + "%";
-    tick.title = title;
-    tick.dataset.t = ev.t;
-    tick.addEventListener("click", () => seek(ev.t));
-    evLane.appendChild(tick);
-    const lab = document.createElement("div");
-    lab.className = "event-lab" + (i % 2 ? " alt" : "");
-    lab.style.left = pct(ev.t) + "%";
-    lab.textContent = ev.name;
-    lab.title = title;
-    lab.dataset.t = ev.t;
-    lab.addEventListener("click", () => seek(ev.t));
-    evLane.appendChild(lab);
-    evLabels.push(lab);
+  const kinds = [...new Set(rec.events.map((e) => e.kind || "event"))];
+  const order = [
+    ...state.evOrder.filter((k) => kinds.includes(k)),
+    ...kinds.filter((k) => !state.evOrder.includes(k)),
+  ];
+  state.evOrder = order;
+  order.forEach((k, i) => {
+    if (!state.evStyle[k]) state.evStyle[k] = { shape: SHAPES[i % SHAPES.length], color: PALETTE[i % PALETTE.length] };
   });
-  // overlap detection (approx label widths in px)
-  const laneW = evLane.clientWidth || 800;
-  const boxes = evLabels.map((l) => ({ x: (parseFloat(l.style.left) / 100) * laneW, w: l.textContent.length * 6.2 + 6 }));
-  let overlap = false;
-  for (let i = 0; i < boxes.length && !overlap; i++)
-    for (let j = i + 1; j < boxes.length; j++)
-      if (boxes[i].x < boxes[j].x + boxes[j].w && boxes[j].x < boxes[i].x + boxes[i].w) {
-        overlap = true;
-        break;
-      }
-  if (overlap) evLabels.forEach((l) => l.classList.add("faded"));
+  const evCollapsed = state.compactTL || state.evCollapsed;
+  const manyLevels = order.length > 4;
+  evRow.classList.toggle("collapsed", evCollapsed && manyLevels);
+  const visN = evCollapsed && manyLevels ? 4 : order.length;
+  evRow.style.height = Math.max(38, 6 + visN * 15) + "px";
+  evLabel.classList.add("events-label");
+  evLabel.innerHTML =
+    `<span>events</span><button class="ev-toggle" title="collapse / expand event sublevels">${evCollapsed ? "▸" : "▾"}</button>` +
+    `<div class="ev-legend">` +
+    order
+      .map(
+        (k) =>
+          `<div class="ev-leg-item" draggable="true" data-kind="${k}" title="drag to reorder (top 4 show when collapsed) — right-click to change shape / color">${shapeSVG(state.evStyle[k].shape, state.evStyle[k].color, 10)}<span>${k}</span></div>`
+      )
+      .join("") +
+    `</div>`;
+  evLabel.querySelector(".ev-toggle").addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.evCollapsed = !state.evCollapsed;
+    renderTimelineRows();
+  });
+  const evStyleMenu = (k) => [
+    { info: true, head: true, label: `event sublevel: ${k}` },
+    ...SHAPES.map((sh) => ({
+      label: `${sh}${state.evStyle[k].shape === sh ? " ✓" : ""}`,
+      action: () => {
+        state.evStyle[k].shape = sh;
+        localStorage.setItem("mviz-evstyle", JSON.stringify(state.evStyle));
+        renderTimelineRows();
+      },
+    })),
+    {
+      sep: true,
+    },
+    {
+      label: "color",
+      color: state.evStyle[k].color,
+      action: (v) => {
+        state.evStyle[k].color = v;
+        localStorage.setItem("mviz-evstyle", JSON.stringify(state.evStyle));
+        renderTimelineRows();
+      },
+    },
+  ];
+  evLabel.querySelectorAll(".ev-leg-item").forEach((item) => {
+    const k = item.dataset.kind;
+    item.addEventListener("dragstart", (e) => {
+      e.dataTransfer.setData("application/x-mviz-evkind", k);
+      e.dataTransfer.effectAllowed = "move";
+    });
+    item.addEventListener("dragover", (e) => e.preventDefault());
+    item.addEventListener("drop", (e) => {
+      e.preventDefault();
+      const dragKind = e.dataTransfer.getData("application/x-mviz-evkind");
+      if (!dragKind || dragKind === k) return;
+      const arr = [...state.evOrder];
+      arr.splice(arr.indexOf(dragKind), 1);
+      arr.splice(arr.indexOf(k), 0, dragKind);
+      state.evOrder = arr;
+      localStorage.setItem("mviz-evorder", JSON.stringify(arr));
+      renderTimelineRows();
+    });
+    item.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      showCtx(e.clientX, e.clientY, [evStyleMenu(k)]);
+    });
+  });
+  order.forEach((k, li) => {
+    if (evCollapsed && manyLevels && li >= 4) return; // hidden by CSS anyway; skip markers
+    const st = state.evStyle[k];
+    const sub = document.createElement("div");
+    sub.className = "ev-sublevel";
+    sub.style.top = 3 + li * 15 + "px";
+    sub.dataset.kind = k;
+    for (const ev of rec.events) {
+      if ((ev.kind || "event") !== k || ev.t < t0 || ev.t > t1) continue;
+      const title = `${ev.name} @ T+${ev.t.toFixed(1)}s (${k}) — click to seek, right-click to change shape/color`;
+      const mk = document.createElement("div");
+      mk.className = "ev-mark";
+      mk.style.left = pct(ev.t) + "%";
+      mk.innerHTML = shapeSVG(st.shape, st.color, 11);
+      mk.title = title;
+      mk.dataset.t = ev.t;
+      mk.addEventListener("click", () => seek(ev.t));
+      mk.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        showCtx(e.clientX, e.clientY, [evStyleMenu(k)]);
+      });
+      sub.appendChild(mk);
+      const lab = document.createElement("div");
+      lab.className = "ev-name";
+      lab.style.left = pct(ev.t) + "%";
+      lab.style.color = st.color;
+      lab.textContent = ev.name;
+      lab.title = title;
+      lab.dataset.t = ev.t;
+      lab.addEventListener("click", () => seek(ev.t));
+      sub.appendChild(lab);
+      sub._names = sub._names || [];
+      sub._names.push(lab);
+    }
+    // fade overlapping event names within this sublevel (full opacity on hover)
+    const laneW = evLane.clientWidth || 800;
+    const boxes = (sub._names || []).map((l) => ({ el: l, x: (parseFloat(l.style.left) / 100) * laneW, w: l.textContent.length * 5.6 + 8 }));
+    for (let i = 0; i < boxes.length; i++)
+      for (let j = i + 1; j < boxes.length; j++)
+        if (boxes[i].x < boxes[j].x + boxes[j].w && boxes[j].x < boxes[i].x + boxes[i].w) {
+          boxes[i].el.classList.add("faded");
+          boxes[j].el.classList.add("faded");
+        }
+    evLane.appendChild(sub);
+  });
   add(evRow);
-  highlightEvents();
 
   // parts + topics
   for (const part of rec.parts) {
@@ -2375,6 +2727,8 @@ function renderTimelineRows() {
       });
       lab.addEventListener("click", () => {
         state.selected = { kind: "topic", partId: part.id, topicName: topic.name };
+        state.selPane = null;
+        document.querySelectorAll(".pane-head").forEach((h) => h.classList.remove("sel"));
         document.querySelectorAll(".tl-row.topic").forEach((x) => x.classList.toggle("sel", x.dataset.topic === key));
         renderProperties();
       });
@@ -2403,6 +2757,8 @@ function renderTimelineRows() {
         line.style.width = Math.min(100, pct(lb)) - Math.max(0, pct(la)) + "%";
         line.style.background = pcol;
         line.title = `${key} active [T+${topic.t_start}s, T+${topic.t_end}s]`;
+        line.dataset.t0 = topic.t_start;
+        line.dataset.t1 = topic.t_end;
         lane.appendChild(line);
       }
       const s = topic.series;
@@ -2423,6 +2779,7 @@ function renderTimelineRows() {
         pt.style.left = pct(tk) + "%";
         pt.style.background = pcol;
         pt.title = `${key}\nT+${tk}s: ${valStr}`;
+        pt.dataset.t = tk;
         lane.appendChild(pt);
       }
       add(r);
@@ -2692,6 +3049,10 @@ function toggleSidebar(on) {
   document.getElementById("app").classList.toggle("hide-sidebar", !on);
 }
 function wireSidebar() {
+  // keep the panel from auto-scrolling when a control inside gets focus
+  document.getElementById("sidebar").addEventListener("mousedown", (e) => {
+    if (e.target.closest("button, select, input")) e.preventDefault();
+  });
   document.querySelectorAll("#pills-theme button").forEach((b) =>
     b.addEventListener("click", () => applyTheme(b.dataset.v))
   );

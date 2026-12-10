@@ -143,19 +143,28 @@ podman build -t missionviz-mvp . && podman run -d --name missionviz -p 8000:8000
    `fpos {left:12, bottom:208}` — above the FIT/NED cluster); bottom-right cockpit readout.
 3. ✅ Multi-curve 2D plots + dual y-axis (different units → `y1` right axis; right-click curve =
    remove / move axis; lookup is manual pixel-nearest, not getElementsAtEventForMode).
-4. ✅ 3D plot: shift-drop or View menu → drop 3 numeric topics in order; axes green/blue/red
-   (`AXIS3`) in drop order; custom 2D-canvas renderer (drag rotate / wheel zoom / right-click remove).
+4. ✅ 3D plot: **by default** dropping 3 numeric topics (1st → 2D pane, 2nd → 2nd curve, 3rd →
+   pane converts to 3D) — drop order = axes green/blue/red (`AXIS3`); shift-drop or View menu also
+   work. Custom 2D-canvas renderer (drag rotate / wheel zoom / right-click remove / current-time ring).
    `isNumericTopic`: scalar + all finite numbers + NOT values ⊆ {0,1} (binary). A step signal
-   (0 / 2.2e6) is allowed; unknown topics get their own hint.
+   (0 / 2.2e6) is allowed; unknown topics get their own hint. 2D plots also draw a per-curve
+   current-time point (cursorPlugin).
 5. ✅ Floating panes: ⤢ button next to ✕ moves the pane into `#float-layer` (draggable header,
    CSS resize), press again to dock (re-inserted at its grid index).
 6. ✅ Sidebar minimize button + rail; timebar ▾ button in the sticky time row = compact mode.
 7. ✅ Per-part trace toggle (context menu + inspector); a selected period filters globe track
    positions, track points, 2D plot data and 3D plot points to [t0,t1] (`updateGlobeSelection`,
-   `rebuildPlotData`).
+   `rebuildPlotData`) **and highlights across the timeline** (`highlightSelection`: segment `.sel`,
+   event markers, topic dots `.in-sel`, lifetime lines `.in-sel`).
 8. ✅ Data points in all views: timeline dots (density pill stride), plot `pointRadius: 2.5`,
    globe track sample points (`pane.trackPts`, ≤150/part, tagged `_isTrackPt`).
 9. ✅ KSP-style view options on each globe pane: Home/Top/Orbit tabs + Labels/Traces/Points/Frames
    chips (`pane.opts`, applied by `applyEntityVisibility`).
+10. ✅ Event shapes: sublevel per event `kind`, 8 SVG shapes + color picker (right-click legend chip
+    or marker), legend chips drag&drop to reorder (`mviz-evorder`), collapsed/compact shows top 4
+    sublevels only; overlapping event names fade. NED widget click → NED/ENU/ECEF (`mviz-ned`).
+    Slim single-row topbar (34 px). Compact timebar frees its grid row (`#app.compact-tl`).
+    Floating panes re-expand the grid (`layoutGrid()`). Pane-header click → inspector shows plot
+    settings (curves: color/axis/remove, points toggle; 3D: axes list). Full report: `docs/feature-status.md`.
 
 FELIN and everything outside `project_earthviz/` are explicitly out of scope.

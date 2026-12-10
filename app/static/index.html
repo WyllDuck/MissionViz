@@ -28,8 +28,9 @@
 </head>
 <body>
   <div id="app">
-    <div id="menubar"></div>
-    <div id="toolbar">
+    <div id="topbar">
+      <div id="menubar"></div>
+      <div id="toolbar">
       <span id="brand"><span class="accent">MissionViz</span><span class="dim"> — Flight Console v0.4</span></span>
       <button id="btn-play" class="btn-primary" title="Play / pause">❚❚ Pause</button>
       <button id="btn-reset" title="Back to T+0">Reset</button>
@@ -52,6 +53,7 @@
       <span class="ctl" id="sel-time" style="display:none">sel <input id="inp-t0" class="prop-input" style="width:56px" title="selection start (s)"> – <input id="inp-t1" class="prop-input" style="width:56px" title="selection end (s)"> s</span>
       <button id="btn-theme" title="Toggle light / dark theme">Theme: Light</button>
       <span id="status"></span>
+      </div>
     </div>
     <div id="viewports">
       <div id="hud">
@@ -95,9 +97,10 @@
         <div class="tree-title">Inspector</div>
         <div id="props"></div>
       </div>
-      <div class="hint">Timeline: click a part row to follow it (shift = multi). Drag a topic
-        row onto a view to plot it (shift-drag = 3D plot axis); right-click for details &amp; pin.
-        Ctrl+wheel / Ctrl+drag zooms the time window; double-click resets it.</div>
+      <div class="hint">Timeline: click a part row to follow it (shift = multi). Drag topic rows
+        onto a view: 1 topic = 2D plot, 2 topics = 2 curves on one plot (dual axis), 3 numeric
+        topics = 3D plot by default (drop order = green/blue/red axes; shift-drag also works).
+        Right-click for details &amp; pin. Ctrl+wheel / Ctrl+drag zooms the time window.</div>
     </div>
     <div id="sidebar-rail" title="Show the settings panel"><button id="btn-side-open">▸</button></div>
     <div id="timeline"></div>

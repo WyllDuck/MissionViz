@@ -1,0 +1,60 @@
+# MissionViz — feature status report (user requests vs. implementation)
+
+Last updated: 2026-12-11. Statuses: ✅ done & browser-verified · 🟡 partial · ⬜ not started
+
+## Packaging / repo / process
+| Request | Status | Where |
+|---|---|---|
+| Packaged in a container (Dockerfile) | ✅ | `Dockerfile`, `docker-compose.yml`; built/run here with rootless podman (docker socket is root-only in this env) |
+| Self-contained image, no CDN/token at runtime | ✅ | Cesium 1.148.1 + Chart.js 4.6.3 vendored via npm at build; verified 0 CDN requests in browser |
+| CI/CD in the git repo | ✅ | `.github/workflows/ci.yml` (pytest py3.11–3.14, `node --check`, image build, ghcr push on tags) |
+| Push to remote automatically | ✅ | `origin = git@github.com:WyllDuck/MissionViz.git`, commits pushed to `master` |
+| AGENTS.md + skills file to compress context | ✅ | `AGENTS.md`, `.opencode/skills/missionviz/SKILL.md` |
+| FELIN out of scope | ✅ | ignored everywhere |
+
+## Data / server
+| Request | Status | Where |
+|---|---|---|
+| One data file → server → webapp | ✅ | `data/recording.json`, `app/main.py` |
+| Electronics bay with power + datalink, no visual | ✅ | part `electronics_bay` (model null, no position): `power/consumption`, `datalink/throughput` |
+| Time/segments/events always visible while scrolling | ✅ | sticky rows in `#timeline` |
+| Compact timebar keeping time/segments/events | ✅ | ▾ button in the sticky time row / View menu; **now also frees the grid row** (`#app.compact-tl` → auto height; 3D view grows ~145 px) |
+| Upload recording (File > Open) | ✅ | `POST /api/recording` |
+
+## Map / 3D view
+| Request | Status | Where |
+|---|---|---|
+| OpenStreetMap base map (like the screenshot) | ✅ | `OpenStreetMapImageryProvider` (constructor API in Cesium 1.148), OSM/Bare pills, bare-ellipsoid fallback offline |
+| Additional map features: inclination/trajectory/profile overlays | ✅ | tracks + track data points, info layers (sun/humidity/wind/pressure/temperature), terrain with depth, graticule |
+| KSP-style 3D view options | ✅ | bottom-center Home/Top view/Orbit tabs + Labels/Traces/Points/Frames chips per globe pane |
+| NED indicator, changeable standard on click | ✅ | click widget → NED / ENU / ECEF (persisted) |
+| Floating views over the globe; 3D view reclaims the freed space | ✅ | ⤢ button next to ✕ (draggable, resizable, docks back); `layoutGrid()` re-expands remaining panes (verified: globe 255→511 px wide when the plot floats) |
+| Per-part trace on/off | ✅ | part context menu + inspector "trace" checkbox |
+| Selected segment → only that time data shown | ✅ | globe tracks/points, 2D plots, 3D plot all filtered to [t0,t1]; **timeline now highlights it**: segment `.sel`, event markers, topic dots & lifetime lines `.in-sel` (bug fixed 2026-12-11) |
+| Data points visible in all views | ✅ | timeline dots (density pills), plot point markers + current-time points, globe track points |
+| Hover highlight 3D ↔ timeline | ✅ | `setHoverPart` |
+| Right-click a curve to remove it | ✅ | context menu on plot canvas: Remove curve / move to other axis |
+
+## Plots
+| Request | Status | Where |
+|---|---|---|
+| Multiple curves on one 2D plot | ✅ | drop topics onto the same plot pane |
+| Combine with 2 y-axes | ✅ | different units → right axis `y1`; inspector can move curves between axes |
+| 3D plot from 3 numeric topics in drop order, green/blue/red axes, reject binary/text | ✅ | drop 3 numeric topics by default → 3D plot (drop order = axis 1 green, 2 blue, 3 red); shift-drop also works; binary ({0,1})/text/unknown topics rejected with a toast |
+| Current-data point at the selected time in 2D and 3D plots | ✅ | 2D: per-curve dot at T on every curve (cursor plugin); 3D: red ring marker at current time |
+| Plot settings in the settings panel when a plot is selected | ✅ | click a plot/3D pane header → inspector shows curves (color, axis, remove), points toggle, or 3D axes (remove) |
+
+## UI style (reference screenshot)
+| Request | Status | Where |
+|---|---|---|
+| Light theme, white right-side settings panel, grouped sections | ✅ | `#sidebar` on the right: Display / Traffic density / Recording / Pinned / Inspector |
+| Segmented pill buttons, blue primary actions | ✅ | theme/map/density pills, blue Play + "Reset cameras" |
+| Bottom-left profile plot, bottom-right cockpit, bottom-center view tabs | ✅ | floating alt-profile pane, `#cockpit` (alt/\|v\|/vz), Home/Top/Orbit tabs |
+| Minimizable sidebar and timebar | ✅ | ⟨ button + rail; ▾ timebar button (compact) |
+| Slim top bar | ✅ | menubar + transport merged into one 33 px row (was 74 px) |
+| Events as colored shapes (circle/square/triangle/…) customizable per sublevel, top-4 when collapsed, drag&drop to order | ✅ | one sublevel per event `kind`, 8 shapes + color picker (right-click), legend chips draggable, collapsed (or compact mode) shows top 4 only |
+
+## Known limitations / open
+- 2D plots convert to 3D automatically at the 3rd numeric topic (per spec); more than 2 curves on a 2D plot is done by mixing non-numeric topics (e.g. position) — say the word if you want N-curve 2D plots instead.
+- OSM/terrain tiles need internet; the offline container falls back to the bare ellipsoid (by design).
+- 3D plot is a custom canvas renderer (drag rotate / wheel zoom), not WebGL.
