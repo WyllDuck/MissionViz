@@ -30,8 +30,8 @@
   <div id="app">
     <div id="menubar"></div>
     <div id="toolbar">
-      <span id="brand"><span class="accent">MissionViz</span><span class="dim"> — Flight Console v0.2</span></span>
-      <button id="btn-play" title="Play / pause">❚❚ Pause</button>
+      <span id="brand"><span class="accent">MissionViz</span><span class="dim"> — Flight Console v0.4</span></span>
+      <button id="btn-play" class="btn-primary" title="Play / pause">❚❚ Pause</button>
       <button id="btn-reset" title="Back to T+0">Reset</button>
       <label class="ctl">Rate
         <select id="sel-rate">
@@ -53,17 +53,6 @@
       <button id="btn-theme" title="Toggle light / dark theme">Theme: Light</button>
       <span id="status"></span>
     </div>
-    <div id="sidebar">
-      <div class="tree-title">Recording</div>
-      <div id="rec-meta"></div>
-      <div class="tree-title">Pinned topics</div>
-      <ul id="pinned-list"></ul>
-      <div class="tree-title">Properties</div>
-      <div id="props"></div>
-      <div class="hint">Timeline: click a part row to follow it (shift = multi). Drag a topic
-        row onto a view to plot it; right-click for details &amp; pin. Ctrl+wheel / Ctrl+drag
-        zooms the time window; double-click resets it.</div>
-    </div>
     <div id="viewports">
       <div id="hud">
         <span class="hud-label">MissionViz</span>
@@ -71,7 +60,46 @@
         <span id="hud-vehicle"></span>
         <span id="hud-sel"></span>
       </div>
+      <div id="cockpit"></div>
+      <div id="float-layer"></div>
     </div>
+    <div id="sidebar">
+      <div class="side-head"><span class="side-title">Settings</span><button id="btn-side-min" title="Minimize panel">⟨</button></div>
+      <div class="side-sec">
+        <div class="tree-title">Display</div>
+        <div class="seg-pills" id="pills-theme">
+          <button data-v="light">Light</button><button data-v="night">Dark</button>
+        </div>
+        <div class="seg-pills" id="pills-map">
+          <button data-v="osm" title="OpenStreetMap base map (needs internet)">OSM map</button><button data-v="bare" title="Plain ellipsoid">Bare</button>
+        </div>
+        <label class="chk"><input type="checkbox" id="chk-terrain"> Terrain (depth)</label>
+        <label class="chk"><input type="checkbox" id="chk-grat"> Graticule</label>
+        <button id="btn-reset-cam" class="btn-primary">Reset cameras</button>
+      </div>
+      <div class="side-sec">
+        <div class="tree-title">Traffic density</div>
+        <div class="seg-pills" id="pills-density">
+          <button data-v="1">Normal</button><button data-v="5">Busy</button><button data-v="20">Very busy</button>
+        </div>
+      </div>
+      <div class="side-sec">
+        <div class="tree-title">Recording</div>
+        <div id="rec-meta"></div>
+      </div>
+      <div class="side-sec">
+        <div class="tree-title">Pinned topics</div>
+        <ul id="pinned-list"></ul>
+      </div>
+      <div class="side-sec">
+        <div class="tree-title">Inspector</div>
+        <div id="props"></div>
+      </div>
+      <div class="hint">Timeline: click a part row to follow it (shift = multi). Drag a topic
+        row onto a view to plot it (shift-drag = 3D plot axis); right-click for details &amp; pin.
+        Ctrl+wheel / Ctrl+drag zooms the time window; double-click resets it.</div>
+    </div>
+    <div id="sidebar-rail" title="Show the settings panel"><button id="btn-side-open">▸</button></div>
     <div id="timeline"></div>
   </div>
   <input type="file" id="file-input" accept=".json,application/json" hidden />

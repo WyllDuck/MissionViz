@@ -30,8 +30,12 @@ const state = {
   contracted: new Set(JSON.parse(localStorage.getItem("mviz-collapsed") || "[]")),
   partVis: {}, showTF: false, showGraticule: true, terrainOn: false,
   selected: null, // { kind: 'part'|'topic', partId, topicName? }
-  showSidebar: true, showTimeline: true,
+  showSidebar: localStorage.getItem("mviz-sidebar") !== "0",
+  showTimeline: true,
   compactTL: localStorage.getItem("mviz-compact") === "1",
+  baseMap: localStorage.getItem("mviz-basemap") || "osm", // "osm" | "bare"
+  density: parseInt(localStorage.getItem("mviz-density") || "1", 10) || 1, // timeline dot stride
+  trace: {}, // partId -> bool (show the part's track on the globe; default true)
   infoLayers: JSON.parse(localStorage.getItem("mviz-layers") || "{}"), // topicKey -> bool
 };
 
@@ -40,11 +44,13 @@ async function start() {
   state.rec = rec;
   state.epoch = Cesium.JulianDate.fromIso8601(rec.epoch);
   state.tView = { t0: 0, t1: rec.duration_s };
-  state.panes = [{ id: paneSeq++, type: "globe" }];
   assignColors(rec);
+  state.panes = [{ id: paneSeq++, type: "globe" }];
+  const prof = makeProfilePane(); // floating altitude profile, bottom-left over the globe
+  if (prof) state.panes.push(prof);
   buildSidePanel(rec);
   buildMenubar();
-  renderViewports();
+  renderViewports(); // globe panes add the OSM base layer themselves (initGlobeInto)
   setTerrain(true, true); // terrain with depth when online; ellipsoid fallback offline
   buildTimeline(rec);
   renderPinned();
@@ -52,7 +58,61 @@ async function start() {
   initTheme();
   wireToolbar();
   wireFileInput();
+  wireSidebar();
+  document.getElementById("app").classList.toggle("hide-sidebar", !state.showSidebar);
   state.started = true;
+}
+
+// default floating profile plot (bottom-left): altitude of the vehicle (or first
+// part with a position topic) — like the elevation profile in the reference UI
+function makeProfilePane() {
+  const part =
+    state.rec.parts.find((p) => p.id === "vehicle" && p.topics.some((t) => t.type === "position_lla")) ||
+    state.rec.parts.find((p) => p.topics.some((t) => t.type === "position_lla"));
+  if (!part) return null;
+  return {
+    id: paneSeq++, type: "plot",
+    series: [{ partId: part.id, topicName: "position", comp: "alt" }],
+    floating: true,
+    // bottom-left, above the FIT/FRM/FRZ cluster and the NED widget
+    fpos: { left: 12, bottom: 208, width: 360, height: 190 },
+  };
+}
+
+// transient hint toast (rejected drops, offline layers, ...)
+function showHint(msg) {
+  let t = document.getElementById("toast");
+  if (!t) {
+    t = document.createElement("div");
+    t.id = "toast";
+    document.body.appendChild(t);
+  }
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove("show"), 2800);
+}
+
+// a topic usable as a 3D-plot axis: numeric scalar, not binary/bool-like, not text.
+// binary = values only in {0, 1} (e.g. sun/illumination); a step signal like
+// thrust (0 / 2.2e6) is numeric and allowed.
+function isNumericTopic(topic) {
+  if (!topic || topic.type !== "scalar") return false;
+  const v = topic.series.v || [];
+  if (!v.length || !v.every((x) => typeof x === "number" && Number.isFinite(x))) return false;
+  const s = new Set(v);
+  const binary = s.size <= 2 && [...s].every((x) => x === 0 || x === 1);
+  return !binary;
+}
+function sampleScalar(topic, t) {
+  const arr = topic.series.t;
+  let lo = 0, hi = arr.length - 1;
+  while (hi - lo > 1) {
+    const m = (lo + hi) >> 1;
+    if (arr[m] <= t) lo = m; else hi = m;
+  }
+  const i = Math.abs(arr[lo] - t) <= Math.abs(arr[hi] - t) ? lo : hi;
+  return topic.series.v[i];
 }
 
 // ---------------- helpers ----------------
@@ -100,7 +160,7 @@ function setHoverPart(pane, partId) {
         en._origMat = en.polyline.material;
         en.polyline.width = 7;
         en.polyline.material = brighten(col, 1.7);
-      } else if (en.point) {
+      } else if (en._isMarker && en.point) {
         en._origSize = en.point.pixelSize;
         en.point.pixelSize = 14;
       }
@@ -237,9 +297,11 @@ function renderProperties() {
       propRow("topics", part.topics.length) +
       propRow("model", part.model ? `cyl L=${part.model.body_length}m r=${part.model.body_radius}m + cone ${part.model.nose_length}m` : "—") +
       `<div class="prop-row"><span class="k">color</span><input type="color" id="prop-color" value="${partColor(sel.partId)}"></div>` +
-      `<div class="prop-row"><span class="k">visible</span><input type="checkbox" id="prop-vis" ${(state.partVis[sel.partId] ?? true) ? "checked" : ""}></div>`;
+      `<div class="prop-row"><span class="k">visible</span><input type="checkbox" id="prop-vis" ${(state.partVis[sel.partId] ?? true) ? "checked" : ""}></div>` +
+      `<div class="prop-row"><span class="k">trace</span><input type="checkbox" id="prop-trace" ${(state.trace[sel.partId] ?? true) ? "checked" : ""} title="show this part's trajectory on the globe"></div>`;
     el.querySelector("#prop-color").addEventListener("change", (e) => saveOverride(sel.partId, { color: e.target.value }));
     el.querySelector("#prop-vis").addEventListener("change", (e) => setPartVisible(sel.partId, e.target.checked));
+    el.querySelector("#prop-trace").addEventListener("change", (e) => setTrace(sel.partId, e.target.checked));
   } else {
     const key = topicKey(sel.partId, sel.topicName);
     const topic = findTopic(sel.partId, sel.topicName);
@@ -285,18 +347,15 @@ function applyOverrides() {
   renderPinned();
   renderProperties();
   for (const p of state.panes) {
-    if (p.type === "plot" && p.chart && p.bodyEl) {
-      p.chart.destroy();
-      p.chart = null;
-      buildPlotInto(p.bodyEl, p);
-    }
+    if (p.type === "plot" && p.chart) rebuildPlotData(p);
+    if (p.type === "plot3d" && p._draw3d) p._draw3d();
     for (const id in p.byPart || {}) {
       const c = Cesium.Color.fromCssColorString(partColor(id));
       for (const en of p.byPart[id]) {
         if (en.cylinder) en.cylinder.material = new Cesium.ColorMaterialProperty(c);
         if (en.cone) en.cone.material = new Cesium.ColorMaterialProperty(c);
         if (en.point) en.point.color = c;
-        if (en.polyline && !en._isTF) en.polyline.material = c;
+        if (en.polyline && !en._isTF && !en._isHit) en.polyline.material = c;
       }
     }
   }
@@ -394,19 +453,59 @@ function selectOnly(partId) {
 }
 function refreshSelectionClasses() {
   document.querySelectorAll(".tl-row.part").forEach((r) => r.classList.toggle("sel", state.selection.has(r.dataset.part)));
+  // the Orbit view tab reflects the follow state
+  document.querySelectorAll('.view-tabs [data-v="orbit"]').forEach((b) =>
+    b.classList.toggle("active", state.follow && state.selection.size > 0)
+  );
+}
+// central per-part entity visibility: part on/off × trace × pane option chips
+// (labels / traces / points / frames) × current time selection (data points and
+// track are restricted to the selected period when one exists)
+function applyEntityVisibility(p, partId) {
+  const vis = state.partVis[partId] ?? true;
+  const trace = state.trace[partId] ?? true;
+  const opts = p.opts || {};
+  const labels = opts.labels ?? true, traces = opts.traces ?? true, points = opts.points ?? true, frames = opts.frames ?? true;
+  const inSel = (t) => !state.timeSel || (t >= state.timeSel.t0 - 1e-9 && t <= state.timeSel.t1 + 1e-9);
+  for (const en of p.byPart[partId] || []) {
+    if (en._isTF) en.show = vis && state.showTF && frames;
+    else if (en._isTrack || en._isHit) en.show = vis && trace && traces;
+    else if (en._isTrackPt) en.show = vis && points && inSel(en._t);
+    else if (en._isMarker) {
+      en.show = vis;
+      if (en.label) en.label.show = vis && labels;
+    } else en.show = vis;
+  }
 }
 function setPartVisible(partId, on) {
   state.partVis[partId] = on;
-  for (const p of state.panes)
-    (p.byPart?.[partId] || []).forEach((en) => (en.show = on && (!en._isTF || state.showTF)));
+  for (const p of state.panes) if (p.byPart) applyEntityVisibility(p, partId);
+}
+function setTrace(partId, on) {
+  state.trace[partId] = on;
+  for (const p of state.panes) if (p.byPart) applyEntityVisibility(p, partId);
 }
 function setShowTF(on) {
   state.showTF = on;
   for (const p of state.panes)
-    for (const id in p.byPart || {})
-      (p.byPart[id] || []).forEach((en) => {
-        if (en._isTF) en.show = on && (state.partVis[id] ?? true);
-      });
+    for (const id in p.byPart || {}) applyEntityVisibility(p, id);
+}
+// when a period is selected, globe tracks show only the data inside it
+function updateGlobeSelection() {
+  for (const p of globePanes()) {
+    for (const partId in p._fullTrack || {}) {
+      const track = p.byPart[partId]?.find((e) => e._isTrack);
+      if (!track) continue;
+      if (state.timeSel) {
+        track.polyline.positions = p._fullTrack[partId]
+          .filter(([t]) => t >= state.timeSel.t0 - 1e-9 && t <= state.timeSel.t1 + 1e-9)
+          .map(([, pos]) => pos);
+      } else {
+        track.polyline.positions = p._fullTrack[partId].map(([, pos]) => pos);
+      }
+      applyEntityVisibility(p, partId);
+    }
+  }
 }
 
 function selectionPoints(t, ids) {
@@ -559,6 +658,7 @@ function renderViewports() {
   state.partProps = {};
   for (const p of state.panes) {
     if (p._ro) p._ro.disconnect();
+    if (p._ro3) p._ro3.disconnect();
     if (p._onResize) window.removeEventListener("resize", p._onResize);
     if (p._handler) p._handler.destroy();
     if (p.viewer) {
@@ -583,6 +683,7 @@ function renderViewports() {
     el.innerHTML =
       `<div class="pane-head"><span class="pane-title"></span>` +
       `<span class="pane-actions"><button class="pane-btn revert" title="Show the 3D globe in this pane">3D</button>` +
+      `<button class="pane-btn float" title="Float this view over the globe (press again to dock it back)">⤢</button>` +
       `<button class="pane-btn close" title="Close this pane">✕</button></span></div><div class="pane-body"></div>`;
     const title = el.querySelector(".pane-title");
     const body = el.querySelector(".pane-body");
@@ -591,9 +692,11 @@ function renderViewports() {
     if (p.type === "globe") {
       title.textContent = "3D view";
       el.querySelector(".revert").style.display = "none";
+      el.querySelector(".float").style.display = "none";
       p.camMode = p.camMode || "follow";
+      p.opts = p.opts || { labels: true, traces: true, points: true, frames: state.showTF };
       initGlobeInto(body, p);
-      // camera tools: bottom-right of the 3D pane
+      // camera tools: bottom-left of the 3D pane (NED widget sits in the corner)
       const tools = document.createElement("div");
       tools.className = "pane-tools";
       tools.innerHTML =
@@ -632,6 +735,50 @@ function renderViewports() {
           tools.querySelector('[data-act="frame"]').classList.remove("active");
         }
       });
+      // bottom-center view tabs (Home / Top view / Orbit) + KSP-style option chips
+      const vt = document.createElement("div");
+      vt.className = "view-tabs";
+      vt.innerHTML =
+        `<button data-v="home" title="Frame all tracks">Home</button>` +
+        `<button data-v="top" title="Top-down view over the selection (or the globe)">Top view</button>` +
+        `<button data-v="orbit" title="Orbit the selected part">Orbit</button>` +
+        `<span class="vt-sep"></span>` +
+        `<button class="chip" data-c="labels" title="Part labels">Labels</button>` +
+        `<button class="chip" data-c="traces" title="Trajectories (traces)">Traces</button>` +
+        `<button class="chip" data-c="points" title="Data points along the tracks">Points</button>` +
+        `<button class="chip" data-c="frames" title="Part reference frames (TF axes)">Frames</button>`;
+      el.appendChild(vt);
+      p.viewTabs = vt;
+      vt.querySelector('[data-v="home"]').addEventListener("click", () => {
+        p.viewer.trackedEntity = undefined;
+        frameAllTracks(p.viewer);
+        setVTActive(p, "home");
+      });
+      vt.querySelector('[data-v="top"]').addEventListener("click", () => {
+        p.viewer.trackedEntity = undefined;
+        const want = state.selection.size ? selectionPoints(state.currentT) : null;
+        if (want && !want.earth && want.pts.length)
+          p.viewer.camera.lookAt(avgOf(want.pts), new Cesium.HeadingPitchRange(0, -Math.PI / 2, 3e6));
+        else frameGlobe(p.viewer);
+        setVTActive(p, "top");
+      });
+      vt.querySelector('[data-v="orbit"]').addEventListener("click", () => {
+        p.camMode = "follow";
+        p.frozenFrame = null;
+        tools.querySelector('[data-act="frame"]').classList.remove("active");
+        tools.querySelector('[data-act="freeze"]').classList.remove("active");
+        followNow();
+        setVTActive(p, "orbit");
+      });
+      vt.querySelectorAll(".chip").forEach((chip) => {
+        const c = chip.dataset.c;
+        chip.classList.toggle("active", p.opts[c] ?? true);
+        chip.addEventListener("click", () => {
+          p.opts[c] = !(p.opts[c] ?? true);
+          chip.classList.toggle("active", p.opts[c]);
+          for (const id in p.byPart || {}) applyEntityVisibility(p, id);
+        });
+      });
       // NED orientation widget in the bottom-left corner
       const ned = document.createElement("canvas");
       ned.className = "ned";
@@ -642,8 +789,12 @@ function renderViewports() {
       el.appendChild(ned);
       p.viewer.camera.percentageChanged = 0.001;
       p.viewer.camera.changed.addEventListener(() => drawNED(p));
+    } else if (p.type === "plot3d") {
+      title.textContent = `3D plot (${(p.axes || []).length}/3 axes)`;
+      el.querySelector(".revert").style.display = "";
+      buildPlot3dInto(body, p);
     } else {
-      title.textContent = `${p.partId} / ${p.topicName}`;
+      title.textContent = plotTitle(p);
       buildPlotInto(body, p);
     }
     el.querySelector(".close").style.display = state.panes.length > 1 ? "" : "none";
@@ -651,9 +802,12 @@ function renderViewports() {
     el.querySelector(".revert").addEventListener("click", () => {
       if (p.type !== "globe") {
         p.type = "globe";
+        p.series = null;
+        p.axes = null;
         renderViewports();
       }
     });
+    el.querySelector(".float").addEventListener("click", () => (p.floating ? dockPane(p) : floatPane(p)));
     body.addEventListener("dragover", (e) => {
       if ([...e.dataTransfer.types].includes("application/x-mviz-topic")) {
         e.preventDefault();
@@ -665,13 +819,75 @@ function renderViewports() {
       e.preventDefault();
       el.classList.remove("drop-target");
       try {
-        dropTopicOnPane(p, JSON.parse(e.dataTransfer.getData("application/x-mviz-topic")));
+        dropTopicOnPane(p, JSON.parse(e.dataTransfer.getData("application/x-mviz-topic")), e);
       } catch (_) { /* ignore bad drops */ }
     });
-    vp.appendChild(el);
+    if (p.floating && p.type !== "globe") floatPane(p);
+    else vp.appendChild(el);
   }
   rewireClock();
   followNow();
+}
+
+function setVTActive(p, v) {
+  if (!p.viewTabs) return;
+  p.viewTabs.querySelectorAll("[data-v]").forEach((b) => b.classList.toggle("active", b.dataset.v === v));
+}
+
+// ---------------- floating panes (plots hover over the globe) ----------------
+function floatPane(p) {
+  p.floating = true;
+  const layer = document.getElementById("float-layer");
+  if (!layer) return;
+  layer.appendChild(p.el);
+  p.el.classList.add("floating");
+  if (!p.fpos) {
+    const i = state.panes.filter((x) => x.floating).length;
+    p.fpos = { left: 60 + i * 36, top: 48 + i * 32, width: 430, height: 270 };
+  }
+  const f = p.fpos;
+  p.el.style.left = f.left != null ? f.left + "px" : "auto";
+  p.el.style.top = f.top != null ? f.top + "px" : "auto";
+  p.el.style.bottom = f.bottom != null ? f.bottom + "px" : "auto";
+  p.el.style.right = "auto";
+  p.el.style.width = f.width + "px";
+  p.el.style.height = f.height + "px";
+  // drag by the header
+  const head = p.el.querySelector(".pane-head");
+  if (head && !head._dragWired) {
+    head._dragWired = true;
+    head.addEventListener("mousedown", (e) => {
+      if (!p.floating || e.target.closest("button")) return;
+      const r = p.el.getBoundingClientRect();
+      const ox = e.clientX - r.left, oy = e.clientY - r.top;
+      const mv = (ev) => {
+        p.fpos.left = ev.clientX - ox;
+        p.fpos.top = ev.clientY - oy;
+        p.fpos.bottom = null;
+        p.el.style.left = p.fpos.left + "px";
+        p.el.style.top = p.fpos.top + "px";
+        p.el.style.bottom = "auto";
+      };
+      const up = () => {
+        window.removeEventListener("mousemove", mv);
+        window.removeEventListener("mouseup", up);
+      };
+      window.addEventListener("mousemove", mv);
+      window.addEventListener("mouseup", up);
+      e.preventDefault();
+    });
+  }
+}
+function dockPane(p) {
+  p.floating = false;
+  p.el.classList.remove("floating");
+  p.el.style.cssText = "";
+  const vp = document.getElementById("viewports");
+  const gridPanes = state.panes.filter((x) => x !== p && !x.floating && x.el && x.el.parentElement === vp);
+  const idx = state.panes.filter((x) => !x.floating).indexOf(p);
+  const ref = gridPanes[idx + 1];
+  if (ref) vp.insertBefore(p.el, ref.el);
+  else vp.appendChild(p.el);
 }
 
 function autoLayout() {
@@ -707,32 +923,153 @@ function singleView() {
 }
 function closePane(p) {
   if (state.panes.length <= 1) return;
+  if (p.type === "globe" && globePanes().length <= 1) {
+    showHint("Keep at least one 3D view open");
+    return;
+  }
   state.panes = state.panes.filter((x) => x !== p);
   autoLayout();
   renderViewports();
 }
-function dropTopicOnPane(p, data) {
+
+// ---------------- plot panes: multi-curve + dual axis + 3D ordered-drop ----------------
+function plotTitle(p) {
+  return (p.series || []).map((s) => `${s.partId}/${s.topicName}${s.comp ? ":" + s.comp : ""}`).join("  ");
+}
+// series entries for a freshly dropped topic; quaternion topics can't be plotted
+function seriesForTopic(partId, topicName) {
+  const topic = findTopic(partId, topicName);
+  if (!topic || topic.type === "quaternion") return [];
+  if (topic.type === "position_lla")
+    return [
+      { partId, topicName, comp: "alt" },
+      { partId, topicName, comp: "lat", hidden: true },
+      { partId, topicName, comp: "lon", hidden: true },
+    ];
+  return [{ partId, topicName }];
+}
+function addSeriesToPlot(p, data) {
+  const topic = findTopic(data.part, data.topic);
+  if (!topic) return;
+  if (topic.type === "quaternion") {
+    showHint(`cannot plot ${data.part}/${data.topic} (quaternion topic)`);
+    return;
+  }
+  p.series = p.series || [];
+  // dual y-axis: a curve with different units than the first goes to the right axis
+  const base = p.series[0];
+  const baseTopic = base && findTopic(base.partId, base.topicName);
+  const sameUnits =
+    baseTopic &&
+    baseTopic.type === topic.type &&
+    topicUnitsStr(baseTopic, topicKey(base.partId, base.topicName)) === topicUnitsStr(topic, topicKey(data.part, data.topic));
+  const axis = sameUnits ? "y" : "y1";
+  if (topic.type === "position_lla") {
+    p.series.push(
+      { partId: data.part, topicName: data.topic, comp: "alt", axis },
+      { partId: data.part, topicName: data.topic, comp: "lat", hidden: true, axis },
+      { partId: data.part, topicName: data.topic, comp: "lon", hidden: true, axis }
+    );
+  } else {
+    p.series.push({ partId: data.part, topicName: data.topic, axis });
+  }
+}
+function addAxisTo3D(p, data) {
+  const topic = findTopic(data.part, data.topic);
+  if (!isNumericTopic(topic)) {
+    showHint(`3D axis rejected — needs a numeric, non-binary scalar topic: ${data.part}/${data.topic}`);
+    return;
+  }
+  p.axes = p.axes || [];
+  if (p.axes.length >= 3) {
+    showHint("3D plot already has 3 axes — right-click the 3D view to remove one");
+    return;
+  }
+  if (p.axes.some((a) => a.partId === data.part && a.topicName === data.topic)) return;
+  p.axes.push({ partId: data.part, topicName: data.topic });
+}
+function dropTopicOnPane(p, data, ev) {
+  const shift = !!(ev && ev.shiftKey);
+  if (p.type === "plot3d") {
+    addAxisTo3D(p, data);
+    renderViewports();
+    return;
+  }
+  if (shift) {
+    // shift-drop a numeric topic = start/extend a 3D plot (drop order = axis 1,2,3)
+    const t0 = findTopic(data.part, data.topic);
+    if (!t0) {
+      showHint(`unknown topic: ${data.part}/${data.topic}`);
+      return;
+    }
+    if (!isNumericTopic(t0)) {
+      showHint(`3D plot axes need numeric scalar topics (binary/text rejected): ${data.part}/${data.topic}`);
+      return;
+    }
+    if (p.type === "globe") {
+      // if a 3D plot pane already exists, extend it instead of opening another one
+      const p3 = state.panes.find((x) => x.type === "plot3d");
+      if (p3) {
+        addAxisTo3D(p3, data);
+        renderViewports();
+        return;
+      }
+      if (state.panes.length < 4) {
+        state.panes.push({ id: paneSeq++, type: "plot3d", axes: [{ partId: data.part, topicName: data.topic }] });
+        autoLayout();
+      } else {
+        p.type = "plot3d";
+        p.axes = [{ partId: data.part, topicName: data.topic }];
+        p.series = null;
+      }
+    } else {
+      p.type = "plot3d";
+      p.axes = [{ partId: data.part, topicName: data.topic }];
+      p.series = null;
+    }
+    renderViewports();
+    return;
+  }
   if (p.type === "plot") {
-    p.partId = data.part;
-    p.topicName = data.topic;
-  } else if (state.panes.length < 4) {
-    state.panes.push({ id: paneSeq++, type: "plot", partId: data.part, topicName: data.topic });
+    addSeriesToPlot(p, data);
+    renderViewports();
+    return;
+  }
+  // globe pane: open a new 2D plot pane with the dropped topic
+  const ser = seriesForTopic(data.part, data.topic);
+  if (!ser.length) {
+    showHint(`cannot plot ${data.part}/${data.topic} (quaternion topic)`);
+    return;
+  }
+  if (state.panes.length < 4) {
+    state.panes.push({ id: paneSeq++, type: "plot", series: ser });
     autoLayout();
   } else {
     p.type = "plot";
-    p.partId = data.part;
-    p.topicName = data.topic;
+    p.series = ser;
   }
   renderViewports();
 }
 function plotTopicInNewPane(partId, topicName) {
+  const ser = seriesForTopic(partId, topicName);
+  if (!ser.length) {
+    showHint(`cannot plot ${partId}/${topicName} (quaternion topic)`);
+    return;
+  }
   if (state.panes.length < 4) {
-    state.panes.push({ id: paneSeq++, type: "plot", partId, topicName });
+    state.panes.push({ id: paneSeq++, type: "plot", series: ser });
     autoLayout();
     renderViewports();
   } else {
     dropTopicOnPane(state.panes[state.panes.length - 1], { part: partId, topic: topicName });
   }
+}
+function new3DPlotPane() {
+  if (state.panes.length < 4) {
+    state.panes.push({ id: paneSeq++, type: "plot3d", axes: [] });
+    autoLayout();
+    renderViewports();
+  } else showHint("4 panes max — close one first");
 }
 
 // ---------------- globe pane: tracks, 3D models, TF axes, layers ----------------
@@ -793,17 +1130,36 @@ function initGlobeInto(container, pane) {
     const color = Cesium.Color.fromCssColorString(partColor(part.id));
     const prop = new Cesium.SampledPositionProperty();
     const positions = [];
+    const trackData = []; // [t, position] pairs — kept for selection filtering
     for (let k = 0; k < s.t.length; k++) {
       const tk = s.t[k];
       if (tk < pos.t_start - 1e-6 || tk > pos.t_end + 1e-6) continue;
       const p = Cesium.Cartesian3.fromDegrees(s.lon[k], s.lat[k], s.alt[k]);
       positions.push(p);
+      trackData.push([tk, p]);
       prop.addSample(Cesium.JulianDate.addSeconds(state.epoch, tk, new Cesium.JulianDate()), p);
     }
     if (!positions.length) continue;
     state.partProps[part.id] = prop;
+    pane._fullTrack = pane._fullTrack || {};
+    pane._fullTrack[part.id] = trackData;
 
     const track = viewer.entities.add({ polyline: { positions, width: 3, material: color } });
+    track._isTrack = true;
+    // individual data points along the track (visible in the 3D view too)
+    pane.trackPts = pane.trackPts || {};
+    const stride = Math.max(1, Math.ceil(trackData.length / 150));
+    const pts = [];
+    for (let k = 0; k < trackData.length; k += stride) {
+      const pt = viewer.entities.add({
+        position: trackData[k][1],
+        point: { pixelSize: 4, color, outlineColor: Cesium.Color.WHITE.withAlpha(0.6), outlineWidth: 1 },
+      });
+      pt._isTrackPt = true;
+      pt._t = trackData[k][0];
+      pts.push(pt);
+    }
+    pane.trackPts[part.id] = pts;
     const marker = viewer.entities.add({
       position: prop,
       point: { pixelSize: 9, color, outlineColor: Cesium.Color.WHITE, outlineWidth: 2 },
@@ -906,7 +1262,9 @@ function initGlobeInto(container, pane) {
       tf.push(ent);
     }
 
-    pane.byPart[part.id] = [track, marker, body, nose, ...tf].filter(Boolean);
+    marker._isMarker = true;
+    pane.byPart[part.id] = [track, marker, body, nose, ...tf, ...pts].filter(Boolean);
+    applyEntityVisibility(pane, part.id);
   }
 
   // follow target entity: average position of the current selection
@@ -923,6 +1281,7 @@ function initGlobeInto(container, pane) {
   if (state.showGraticule) addGraticule(viewer, pane);
   for (const key in state.infoLayers) if (state.infoLayers[key]) createOverlay(pane, key);
   wireHover(pane);
+  applyBaseMapToPane(pane, true); // OpenStreetMap base layer when online
   frameAllTracks(viewer);
   const doResize = () => {
     if (viewer.cesiumWidget) viewer.cesiumWidget.resize();
@@ -1021,6 +1380,38 @@ function setGraticule(on) {
     if (on) addGraticule(p.viewer, p);
   }
 }
+// ---------------- base map: OpenStreetMap (token-free) with bare-ellipsoid fallback ----------------
+async function applyBaseMapToPane(p, quiet) {
+  const v = p.viewer;
+  if (!v) return;
+  if (p._osmLayer) {
+    try { v.imageryLayers.remove(p._osmLayer, false); } catch (_) {}
+    p._osmLayer = null;
+  }
+  if (state.baseMap !== "osm") return;
+  try {
+    // Cesium 1.148: constructor-based provider (the fromUrl static was removed)
+    const prov = new Cesium.OpenStreetMapImageryProvider({ url: "https://tile.openstreetmap.org/" });
+    await prov.readyPromise;
+    // pane may have been rebuilt (split/close/drop) while awaiting: only touch the live viewer
+    if (p.viewer !== v || state.baseMap !== "osm") return;
+    p._osmLayer = v.imageryLayers.addImageryProvider(prov, 0);
+  } catch (err) {
+    if (p.viewer === v && state.baseMap === "osm" && globePanes()[0] === p) {
+      state.baseMap = "bare";
+      localStorage.setItem("mviz-basemap", "bare");
+      refreshMapPills();
+      if (!quiet) showHint("OSM tiles unavailable (offline?) — using the bare ellipsoid");
+    }
+  }
+}
+function setBaseMap(mode, quiet) {
+  state.baseMap = mode;
+  localStorage.setItem("mviz-basemap", mode);
+  refreshMapPills();
+  for (const p of globePanes()) applyBaseMapToPane(p, quiet);
+}
+
 async function setTerrain(on, quiet) {
   state.terrainOn = on;
   for (const p of globePanes()) {
@@ -1123,39 +1514,56 @@ const cursorPlugin = {
   },
 };
 
+// one dataset per pane.series entry; a selected period restricts the data shown
+function plotDatasets(pane) {
+  const out = [];
+  for (const s of pane.series || []) {
+    const topic = findTopic(s.partId, s.topicName);
+    if (!topic) continue;
+    const key = topicKey(s.partId, s.topicName);
+    const color = topicColor(s.partId, s.topicName);
+    const ser = topic.series;
+    let arr, label;
+    if (topic.type === "position_lla") {
+      arr = s.comp === "lat" ? ser.lat : s.comp === "lon" ? ser.lon : ser.alt;
+      label = `${s.partId}/position:${s.comp} (${s.comp === "alt" ? "m" : "deg"})`;
+    } else {
+      arr = ser.v;
+      label = `${s.partId}/${topic.name} (${topicUnitsStr(topic, key)})`;
+    }
+    let data = ser.t.map((tv, i) => ({ x: tv, y: arr[i] }));
+    if (state.timeSel)
+      data = data.filter((d) => d.x >= state.timeSel.t0 - 1e-9 && d.x <= state.timeSel.t1 + 1e-9);
+    out.push({
+      label,
+      hidden: !!s.hidden,
+      data,
+      borderColor: color,
+      backgroundColor: color,
+      borderWidth: 1.5,
+      pointRadius: 2.5, // data points visible in the plot
+      pointHoverRadius: 5,
+      tension: 0.1,
+      yAxisID: s.axis || "y",
+    });
+  }
+  return out;
+}
+
 function buildPlotInto(body, pane) {
-  const topic = findTopic(pane.partId, pane.topicName);
-  if (!topic) return;
   if (typeof Chart === "undefined") {
     body.textContent = "Chart.js failed to load";
     return;
   }
-  const key = topicKey(pane.partId, pane.topicName);
-  const s = topic.series;
-  const color = topicColor(pane.partId, pane.topicName);
   const canvas = document.createElement("canvas");
   body.appendChild(canvas);
-  const mk = (arr, label, hidden) => ({
-    label,
-    hidden: !!hidden,
-    data: s.t.map((tv, i) => ({ x: tv, y: arr[i] })),
-    borderColor: color,
-    backgroundColor: color,
-    borderWidth: 1.5,
-    pointRadius: 0,
-    tension: 0.1,
-  });
-  const units = topicUnitsStr(topic, key);
-  const datasets =
-    topic.type === "position_lla"
-      ? [mk(s.alt, "alt (m)"), mk(s.lat, "lat (deg)", true), mk(s.lon, "lon (deg)", true)]
-      : [mk(s.v, `${topic.name} (${units})`)];
   const text = cssVar("--text", "#1f2328");
   const dim = cssVar("--dim", "#6b7280");
   const line = cssVar("--line", "#d8dce2");
+  pane._mk = () => plotDatasets(pane);
   pane.chart = new Chart(canvas, {
     type: "line",
-    data: { datasets },
+    data: { datasets: pane._mk() },
     options: {
       animation: false,
       responsive: true,
@@ -1163,8 +1571,22 @@ function buildPlotInto(body, pane) {
       interaction: { mode: "index", intersect: false },
       plugins: { legend: { labels: { color: text, boxWidth: 12 } } },
       scales: {
-        x: { type: "linear", title: { display: true, text: "t (s)", color: dim }, ticks: { color: dim }, grid: { color: line } },
+        x: {
+          type: "linear",
+          title: { display: true, text: "t (s)", color: dim },
+          ticks: { color: dim },
+          grid: { color: line },
+          min: state.timeSel ? state.timeSel.t0 : undefined,
+          max: state.timeSel ? state.timeSel.t1 : undefined,
+        },
         y: { ticks: { color: dim }, grid: { color: line } },
+        y1: {
+          display: pane._mk().some((d) => d.yAxisID === "y1"),
+          position: "right",
+          grid: { drawOnChartArea: false, color: line },
+          ticks: { color: dim },
+          title: { display: true, text: "y2", color: dim },
+        },
       },
       onClick: (evt, _els, chart) => {
         const v = chart.scales.x.getValueForPixel(evt.x);
@@ -1173,6 +1595,63 @@ function buildPlotInto(body, pane) {
     },
     plugins: [cursorPlugin],
   });
+  // right-click a curve → remove it / move it to the other y-axis
+  canvas.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const chart = pane.chart;
+    if (!chart || !chart.chartArea || !chart.scales.x) return;
+    const rect = canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    const tx = chart.scales.x.getValueForPixel(px);
+    if (tx == null) return;
+    // nearest visible dataset at that x (by vertical pixel distance)
+    let best = -1;
+    let bestD = 30;
+    chart.data.datasets.forEach((ds, i) => {
+      if (ds.hidden) return;
+      const pts = ds.data;
+      if (!pts.length) return;
+      let lo = 0, hi = pts.length - 1;
+      while (hi - lo > 1) {
+        const m = (lo + hi) >> 1;
+        if (pts[m].x <= tx) lo = m; else hi = m;
+      }
+      for (const k of [lo, hi]) {
+        if (k < 0 || k >= pts.length) continue;
+        const ypix = chart.scales[ds.yAxisID || "y"].getPixelForValue(pts[k].y);
+        const d = Math.abs(ypix - py);
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+    });
+    if (best < 0) return;
+    const idx = best;
+    const ds = chart.data.datasets[idx];
+    const s = (pane.series || [])[idx];
+    showCtx(e.clientX, e.clientY, [
+      [
+        { info: true, head: true, label: ds.label },
+        { label: "Remove curve", action: () => { pane.series.splice(idx, 1); renderViewports(); } },
+        {
+          label: ds.yAxisID === "y1" ? "Move to left axis (y)" : "Move to right axis (y2)",
+          action: () => { if (s) s.axis = ds.yAxisID === "y1" ? "y" : "y1"; renderViewports(); },
+        },
+      ],
+    ]);
+  });
+}
+
+// re-filter/re-color plot data without rebuilding the pane (called on selection change)
+function rebuildPlotData(p) {
+  if (!p.chart || !p._mk) return;
+  p.chart.data.datasets = p._mk();
+  p.chart.options.scales.y1.display = p.chart.data.datasets.some((d) => d.yAxisID === "y1");
+  p.chart.options.scales.x.min = state.timeSel ? state.timeSel.t0 : undefined;
+  p.chart.options.scales.x.max = state.timeSel ? state.timeSel.t1 : undefined;
+  p.chart.update("none");
 }
 
 function refreshChartTheme() {
@@ -1187,7 +1666,196 @@ function refreshChartTheme() {
     p.chart.options.scales.x.grid.color = line;
     p.chart.options.scales.y.ticks.color = dim;
     p.chart.options.scales.y.grid.color = line;
+    if (p.chart.options.scales.y1) {
+      p.chart.options.scales.y1.ticks.color = dim;
+      p.chart.options.scales.y1.title.color = dim;
+      p.chart.options.scales.y1.grid.color = line;
+    }
     p.chart.update("none");
+  }
+}
+
+// ---------------- 3D plot pane: 3 numeric topics dropped in order ----------------
+// drop order = axis 1, 2, 3, colored green / blue / red like the NED reference triad
+const AXIS3 = ["#32d74b", "#448aff", "#ff5252"];
+
+function plot3dPoints(pane) {
+  const axes = (pane.axes || []).map((a) => findTopic(a.partId, a.topicName)).filter(Boolean);
+  if (axes.length < 3) return null;
+  const t0 = axes[0].series.t;
+  const pts = [];
+  for (let i = 0; i < t0.length; i++) {
+    const t = t0[i];
+    if (state.timeSel && (t < state.timeSel.t0 - 1e-9 || t > state.timeSel.t1 + 1e-9)) continue;
+    const v = axes.map((ax) => sampleScalar(ax, t));
+    if (v.some((x) => x == null || !Number.isFinite(x))) continue;
+    pts.push({ t, v });
+  }
+  return pts;
+}
+
+function buildPlot3dInto(body, pane) {
+  const canvas = document.createElement("canvas");
+  canvas.style.cssText = "width:100%;height:100%;display:block";
+  body.appendChild(canvas);
+  pane._canvas3 = canvas;
+  pane._rot = pane._rot || { rx: -0.55, ry: 0.65, s: 1 };
+  const draw = () => drawPlot3d(pane);
+  pane._draw3d = draw;
+  let drag = null;
+  canvas.addEventListener("mousedown", (e) => {
+    drag = { x: e.clientX, y: e.clientY, rx: pane._rot.rx, ry: pane._rot.ry };
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (!drag || !pane._canvas3) return;
+    pane._rot.ry = drag.ry + (e.clientX - drag.x) * 0.01;
+    pane._rot.rx = drag.rx + (e.clientY - drag.y) * 0.01;
+    draw();
+  });
+  window.addEventListener("mouseup", () => (drag = null));
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    pane._rot.s *= e.deltaY > 0 ? 0.9 : 1.1;
+    draw();
+  }, { passive: false });
+  canvas.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const items = [{ info: true, head: true, label: "3D plot — drop order = axis 1 green, 2 blue, 3 red" }];
+    (pane.axes || []).forEach((a, i) =>
+      items.push({ label: `Remove axis ${i + 1}: ${a.partId}/${a.topicName}`, action: () => { pane.axes.splice(i, 1); renderViewports(); } })
+    );
+    items.push({ sep: true }, { label: "Clear all axes", action: () => { pane.axes = []; renderViewports(); } });
+    showCtx(e.clientX, e.clientY, [items]);
+  });
+  const ro = new ResizeObserver(() => draw());
+  ro.observe(body);
+  pane._ro3 = ro;
+  draw();
+}
+
+function drawPlot3d(pane) {
+  const canvas = pane._canvas3;
+  if (!canvas) return;
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  if (!W || !H) return;
+  if (canvas.width !== Math.round(W * dpr)) {
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = cssVar("--panel", "#fff");
+  ctx.fillRect(0, 0, W, H);
+  // legend: axis order colors
+  ctx.font = "11px sans-serif";
+  (pane.axes || []).forEach((a, i) => {
+    ctx.fillStyle = AXIS3[i];
+    ctx.fillText(`${i + 1}· ${a.partId}/${a.topicName}`, 8, 15 + i * 14);
+  });
+  if ((pane.axes || []).length < 3) {
+    ctx.fillStyle = cssVar("--dim", "#888");
+    ctx.fillText(
+      `Drop ${3 - (pane.axes || []).length} more numeric topic(s) onto this pane to build the 3D plot`,
+      8, H / 2 - 6
+    );
+    ctx.fillText("order = axis 1 green · 2 blue · 3 red (NED-style); binary/text topics are rejected", 8, H / 2 + 10);
+    return;
+  }
+  const pts = plot3dPoints(pane);
+  if (!pts || !pts.length) {
+    ctx.fillStyle = cssVar("--dim", "#888");
+    ctx.fillText("no data points in the current time selection", 8, H / 2);
+    return;
+  }
+  const mins = [0, 1, 2].map((i) => Math.min(...pts.map((p) => p.v[i])));
+  const maxs = [0, 1, 2].map((i) => Math.max(...pts.map((p) => p.v[i])));
+  const norm = pts.map((p) => ({
+    t: p.t,
+    v: p.v.map((x, i) => (maxs[i] - mins[i] < 1e-12 ? 0.5 : (x - mins[i]) / (maxs[i] - mins[i]) - 0.5)),
+  }));
+  const { rx, ry, s } = pane._rot;
+  const cy = Math.cos(ry), sy = Math.sin(ry), cx = Math.cos(rx), sx = Math.sin(rx);
+  const f = 3.2;
+  const proj = (v) => {
+    const x1 = v[0] * cy + v[2] * sy;
+    let z = -v[0] * sy + v[2] * cy;
+    const y1 = v[1] * cx - z * sx;
+    z = v[1] * sx + z * cx;
+    const k = (f / (f - z)) * s * Math.min(W, H) * 0.42;
+    return [W / 2 + x1 * k, H / 2 - y1 * k, z];
+  };
+  // unit-cube edges colored by axis direction (x green, y blue, z red)
+  const cIdx = (x, y, z) => (x + 0.5) * 4 + (y + 0.5) * 2 + (z + 0.5);
+  ctx.lineWidth = 1;
+  for (const axis of [0, 1, 2]) {
+    ctx.strokeStyle = hexToRgba(AXIS3[axis], 0.35);
+    for (const a of [-0.5, 0.5]) for (const b of [-0.5, 0.5]) {
+      const p0 = [0, 0, 0];
+      p0[(axis + 1) % 3] = a;
+      p0[(axis + 2) % 3] = b;
+      p0[axis] = -0.5;
+      const p1 = p0.slice();
+      p1[axis] = 0.5;
+      const q0 = proj(p0), q1 = proj(p1);
+      ctx.beginPath();
+      ctx.moveTo(q0[0], q0[1]);
+      ctx.lineTo(q1[0], q1[1]);
+      ctx.stroke();
+    }
+  }
+  // axis arrows from the center + labels
+  ctx.font = "bold 11px sans-serif";
+  for (const [axis, col, lab] of [[0, AXIS3[0], "1"], [1, AXIS3[1], "2"], [2, AXIS3[2], "3"]]) {
+    const d = [0, 0, 0];
+    d[axis] = 0.62;
+    const q0 = proj([0, 0, 0]), q1 = proj(d);
+    ctx.strokeStyle = col;
+    ctx.fillStyle = col;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(q0[0], q0[1]);
+    ctx.lineTo(q1[0], q1[1]);
+    ctx.stroke();
+    ctx.fillText(lab, q1[0] + 3, q1[1] + 3);
+  }
+  // trajectory line in time order
+  ctx.strokeStyle = cssVar("--dim", "#888");
+  ctx.globalAlpha = 0.55;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  norm.forEach((p, i) => {
+    const q = proj(p.v);
+    if (i === 0) ctx.moveTo(q[0], q[1]);
+    else ctx.lineTo(q[0], q[1]);
+  });
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  // data points, far to near; current-time point highlighted
+  const accent = cssVar("--accent", "#2563eb");
+  let cur = null, curD = Infinity;
+  for (const p of norm) {
+    const d = Math.abs(p.t - (state.currentT || 0));
+    if (d < curD) { curD = d; cur = p; }
+  }
+  for (const p of [...norm].sort((a, b) => proj(b.v)[2] - proj(a.v)[2])) {
+    const q = proj(p.v);
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.arc(q[0], q[1], 2.2, 0, 7);
+    ctx.fill();
+  }
+  if (cur) {
+    const q = proj(cur.v);
+    ctx.strokeStyle = cssVar("--danger", "#dc2626");
+    ctx.fillStyle = cssVar("--danger", "#dc2626");
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(q[0], q[1], 5.5, 0, 7);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(q[0], q[1], 2, 0, 7);
+    ctx.fill();
   }
 }
 
@@ -1229,15 +1897,41 @@ function onTick(clock) {
   for (const p of globePanes()) if (p.nedCanvas) drawNED(p);
   updateInfoLayers();
   updateHud(t);
+  updateCockpit(t);
   updatePlayhead(t);
   updatePinnedValues(t);
   followTick();
   for (const p of state.panes) {
-    if (p.chart && Math.abs(t - (p._lastT ?? -1)) > 0.05) {
+    if (Math.abs(t - (p._lastT ?? -1)) > 0.05) {
       p._lastT = t;
-      p.chart.update("none");
+      if (p.chart) p.chart.update("none");
+      if (p.type === "plot3d" && p._draw3d) p._draw3d();
     }
   }
+}
+
+// cockpit readout (bottom-right): alt / speed / vertical speed of the followed part
+function updateCockpit(t) {
+  const el = document.getElementById("cockpit");
+  if (!el) return;
+  const id = [...state.selection][0] || "vehicle";
+  const prop = state.partProps[id];
+  if (!prop) {
+    el.textContent = "";
+    return;
+  }
+  const jd = (dt) => Cesium.JulianDate.addSeconds(state.epoch, t + dt, new Cesium.JulianDate());
+  const p0 = prop.getValue(jd(0));
+  if (!p0) {
+    el.textContent = "";
+    return;
+  }
+  const p1 = prop.getValue(jd(-1)) || p0;
+  const c0 = Cesium.Cartographic.fromCartesian(p0);
+  const c1 = Cesium.Cartographic.fromCartesian(p1);
+  const speed = Cesium.Cartesian3.distance(p0, p1);
+  const vz = c0.height - c1.height; // per 1 s step
+  el.textContent = `${id}\nalt ${(c0.height / 1000).toFixed(2)} km · |v| ${speed.toFixed(0)} m/s · vz ${vz >= 0 ? "+" : ""}${vz.toFixed(0)} m/s`;
 }
 
 function seek(t) {
@@ -1254,6 +1948,7 @@ function seek(t) {
       p._lastT = t;
       p.chart.update("none");
     }
+    if (p.type === "plot3d" && p._draw3d) p._draw3d();
   }
 }
 
@@ -1361,6 +2056,8 @@ function toggleCompact() {
   state.compactTL = !state.compactTL;
   localStorage.setItem("mviz-compact", state.compactTL ? "1" : "0");
   document.getElementById("timeline").classList.toggle("compact", state.compactTL);
+  const b = document.querySelector(".tl-min");
+  if (b) b.textContent = state.compactTL ? "▸" : "▾";
 }
 
 function buildTimeline(rec) {
@@ -1463,6 +2160,12 @@ function renderTimeSel() {
   const span = document.getElementById("sel-time");
   applyClockConfig(); // loop/once bounds follow the selection
   highlightEvents();
+  // views show only the selected period's data
+  for (const p of state.panes) {
+    if (p.type === "plot" && p.chart) rebuildPlotData(p);
+    if (p.type === "plot3d" && p._draw3d) p._draw3d();
+  }
+  updateGlobeSelection();
   if (!state.timeSel) {
     if (span) span.style.display = "none";
     return;
@@ -1501,6 +2204,16 @@ function renderTimelineRows() {
   const axis = row("time");
   axis.querySelector(".tl-label").textContent = "time";
   const axisLane = axis.querySelector(".tl-lane");
+  // minimize button pinned in the sticky time row → compact mode (time/segments/events stay)
+  const minBtn = document.createElement("button");
+  minBtn.className = "tl-min";
+  minBtn.textContent = state.compactTL ? "▸" : "▾";
+  minBtn.title = "Minimize the timebar: keep only time / segments / events";
+  minBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleCompact();
+  });
+  axisLane.appendChild(minBtn);
   const step = niceStep(w);
   for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) {
     const lab = document.createElement("div");
@@ -1616,6 +2329,7 @@ function renderTimelineRows() {
           { label: "Select part", action: () => selectOnly(part.id) },
           { label: "Zoom to part", action: () => zoomToSelection([part.id]) },
           { label: (state.partVis[part.id] ?? true) ? "Hide on globe" : "Show on globe", action: () => setPartVisible(part.id, !(state.partVis[part.id] ?? true)) },
+          { label: (state.trace[part.id] ?? true) ? "Hide trace on globe" : "Show trace on globe", action: () => setTrace(part.id, !(state.trace[part.id] ?? true)) },
         ],
       ]);
     });
@@ -1692,7 +2406,8 @@ function renderTimelineRows() {
         lane.appendChild(line);
       }
       const s = topic.series;
-      const stride = Math.max(1, Math.ceil(s.t.length / 250));
+      // traffic density setting (sidebar pills) controls how many dots are drawn
+      const stride = Math.max(state.density, Math.ceil(s.t.length / 400));
       for (let k = 0; k < s.t.length; k += stride) {
         const tk = s.t[k];
         if (tk < topic.t_start - 1e-6 || tk > topic.t_end + 1e-6) continue;
@@ -1785,6 +2500,10 @@ function buildMenubar() {
         { label: "Part frames (TF)", checked: () => state.showTF, action: () => setShowTF(!state.showTF) },
         { label: "Graticule (lat/lon grid)", checked: () => state.showGraticule, action: () => setGraticule(!state.showGraticule) },
         { label: "Terrain (ArcGIS, needs internet)", checked: () => state.terrainOn, action: () => setTerrain(!state.terrainOn) },
+        { label: "Base map: OpenStreetMap", checked: () => state.baseMap === "osm", action: () => setBaseMap("osm") },
+        { label: "Base map: bare ellipsoid", checked: () => state.baseMap === "bare", action: () => setBaseMap("bare", true) },
+        { sep: true },
+        { label: "New 3D plot pane (drop 3 numeric topics in order)", action: new3DPlotPane },
         { sep: true },
         ...Object.keys(LAYER_STYLE).map((key) => ({
           label: `Layer: ${key.split("|")[1]}`,
@@ -1792,7 +2511,7 @@ function buildMenubar() {
           action: () => setInfoLayer(key, !state.infoLayers[key]),
         })),
         { sep: true },
-        { label: "Side panel", checked: () => state.showSidebar, action: () => { state.showSidebar = !state.showSidebar; document.getElementById("app").classList.toggle("hide-sidebar", !state.showSidebar); } },
+        { label: "Settings panel (right)", checked: () => state.showSidebar, action: () => toggleSidebar(!state.showSidebar) },
         { label: "Timeline", checked: () => state.showTimeline, action: () => { state.showTimeline = !state.showTimeline; document.getElementById("app").classList.toggle("hide-timeline", !state.showTimeline); } },
         { label: "Compact timeline (only time/segments/events)", checked: () => state.compactTL, action: () => toggleCompact() },
         { label: "Reset time zoom", action: () => setTView(0, state.rec.duration_s) },
@@ -1895,6 +2614,7 @@ function applyTheme(name) {
   document.getElementById("btn-theme").textContent = "Theme: " + (name === "night" ? "Dark" : "Light");
   for (const p of globePanes()) applyThemeToViewer(p.viewer);
   refreshChartTheme();
+  refreshThemePills();
 }
 function applyMode() {
   const dur = state.rec.duration_s;
@@ -1954,6 +2674,59 @@ function wireFileInput() {
     else alert("Could not load recording: " + (await r.json()).detail);
     input.value = "";
   });
+}
+
+// ---------------- right settings panel: pills, checkboxes, minimize ----------------
+function refreshThemePills() {
+  document.querySelectorAll("#pills-theme button").forEach((b) => b.classList.toggle("active", b.dataset.v === state.theme));
+}
+function refreshMapPills() {
+  document.querySelectorAll("#pills-map button").forEach((b) => b.classList.toggle("active", b.dataset.v === state.baseMap));
+}
+function refreshDensityPills() {
+  document.querySelectorAll("#pills-density button").forEach((b) => b.classList.toggle("active", +b.dataset.v === state.density));
+}
+function toggleSidebar(on) {
+  state.showSidebar = on;
+  localStorage.setItem("mviz-sidebar", on ? "1" : "0");
+  document.getElementById("app").classList.toggle("hide-sidebar", !on);
+}
+function wireSidebar() {
+  document.querySelectorAll("#pills-theme button").forEach((b) =>
+    b.addEventListener("click", () => applyTheme(b.dataset.v))
+  );
+  document.querySelectorAll("#pills-map button").forEach((b) =>
+    b.addEventListener("click", () => setBaseMap(b.dataset.v))
+  );
+  document.querySelectorAll("#pills-density button").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.density = parseInt(b.dataset.v, 10) || 1;
+      localStorage.setItem("mviz-density", String(state.density));
+      refreshDensityPills();
+      renderTimelineRows();
+    })
+  );
+  const chkT = document.getElementById("chk-terrain");
+  if (chkT) {
+    chkT.checked = state.terrainOn;
+    chkT.addEventListener("change", () => setTerrain(chkT.checked));
+  }
+  const chkG = document.getElementById("chk-grat");
+  if (chkG) {
+    chkG.checked = state.showGraticule;
+    chkG.addEventListener("change", () => setGraticule(chkG.checked));
+  }
+  document.getElementById("btn-reset-cam").addEventListener("click", () =>
+    globePanes().forEach((p) => {
+      p.viewer.trackedEntity = undefined;
+      frameAllTracks(p.viewer);
+    })
+  );
+  document.getElementById("btn-side-min").addEventListener("click", () => toggleSidebar(false));
+  document.getElementById("btn-side-open").addEventListener("click", () => toggleSidebar(true));
+  refreshThemePills();
+  refreshMapPills();
+  refreshDensityPills();
 }
 
 if (window.Cesium) {

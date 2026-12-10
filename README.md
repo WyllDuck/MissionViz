@@ -37,44 +37,57 @@ Cesium/Chart.js CDN (needs internet once).
 
 ## Webapp
 
-Professional ParaView/RVIZ-style console UI (system sans-serif, flat panels,
-1px borders, blue accent) with a **light/dark theme toggle** (persisted in
-localStorage; globe, scene and plots follow the theme).
+Professional console UI matching the reference design: **light theme by
+default** (dark toggle persisted), white **right-side settings panel** with
+grouped sections (Display: theme/map pills, terrain, graticule, blue primary
+"Reset cameras"; Traffic density: Normal/Busy/Very busy pills controlling the
+timeline dot density), system sans-serif, flat panels, 1 px borders, blue
+accent for primary actions.
 
 - **Menu bar**: **File** (Open recording… via upload, Reload, Download JSON),
-  **Edit** (clear selection, select all parts, unpin all), **View** (split
-  vertically/horizontally, single view, zoom to selection / all, follow
-  selection, toggle side panel & timeline, reset cameras), **Settings**
-  (theme, loop playback), **Help** (about).
-- **Top toolbar**: transport (▶ Play / ❚❚ Pause, Reset), playback rate
-  (1×/10×/20×/60×), playback **mode** (Loop / Once / Backwards), an editable
-  exact-time field (type to seek), editable selection bounds when a period is
-  selected, theme toggle, live status line.
-- **Left — side panel**: recording info, **pinned topics** with live values
-  at the cursor (persisted), and an **editable properties panel** for the
-  selected part/topic (color, units, visibility, pin — persisted in
-  localStorage and applied to tracks, models, bars and plots).
-- **Center — splittable viewports**: each pane is a 3D globe (Cesium) or a
-  plot pane (Chart.js); all panes share the time cursor. Plot panes show a
-  red cursor at the current time and click-to-seek. Pane headers allow
-  reverting to 3D or closing the pane. Each 3D pane has a **camera tool
-  cluster bottom-left** (`FIT` = fit the selected part into the window,
-  `FRM` = camera rigidly follows the part's reference frame for as long as it
-  is engaged, `FRZ` = freeze the reference frame at its current position) and
-  a **NED axes widget** in the corner showing the current viewing orientation.
-  Selecting a part in the timeline centers the view on it (multi-select =
-  average position). Each part renders as a cylinder+cone model (exaggerated
-  ×100) whose orientation is driven by its `TF` quaternion topic, with the
-  ROS-style X(red)/Y(green)/Z(blue) frame arrows (View > Part frames), plus
-  its track and marker; dead parts freeze at their last sample. **Hovering a
-  trajectory on the 3D map highlights it** (thicker, brighter track + bigger
-  marker, and the part's timeline row lights up; hovering the timeline row
-  highlights the 3D track too). Layers
-  (View menu): graticule (default on), terrain with depth (ArcGIS
-  WorldElevation3D, default on when online — the offline Docker image keeps
-  the plain ellipsoid), TF axes, and **information layers** that tint the
-  globe from earth topics (sun illumination → night shading, humidity, wind,
-  pressure, temperature) at the current time.
+  **Edit**, **View** (splits, zooms, follow, layers, OSM/bare base map, new 3D
+  plot pane, settings panel, compact timebar, reset cameras), **Settings**,
+  **Help**.
+- **Top toolbar**: transport (blue primary ▶ Play / ❚❚ Pause, Reset), rate,
+  mode (Loop/Once/Backwards), editable T+ time and selection bounds, theme
+  toggle, status line.
+- **Right — settings panel** (minimizable via ⟨, re-open from the rail):
+  Display pills, traffic density, recording info, **pinned topics** with live
+  values, and an **editable inspector** for the selected part/topic (color,
+  units, visibility, trace on globe, pin — persisted in localStorage).
+- **Center — splittable viewports**: each pane is a 3D globe (Cesium), a 2D
+  plot (Chart.js) or a 3D plot (custom canvas); all share the time cursor.
+  - **3D globe**: base map = **OpenStreetMap** (token-free, default when
+    online; bare ellipsoid fallback offline), plus optional terrain with
+    depth (ArcGIS), graticule, TF frame arrows and info layers (sun, humidity,
+    wind, pressure, temperature). Parts render as cylinder+cone models
+    (×100, oriented by their `TF` quaternion), markers, **traces with data
+    points**, hover cross-highlight with the timeline. Camera tools
+    bottom-left (FIT/FRM/FRZ), **NED widget** in the corner, **bottom-center
+    view tabs** (Home / Top view / Orbit) plus KSP-style chips (Labels /
+    Traces / Points / Frames), and a **cockpit readout** bottom-right (alt,
+    |v|, vz of the followed part).
+  - **2D plot panes**: drop several topics onto one pane for **multi-curve
+    plots**; curves with different units automatically go to a **second
+    right-hand y-axis** (right-click a curve to remove it or move axes).
+    Data points are shown; a red cursor marks the current time; click seeks.
+  - **3D plot panes** (View menu, or shift-drop): drop **3 numeric topics in
+    drop order** → 3D scatter/line; axes are colored green/blue/red in drop
+    order (NED-style triad); binary (0/1) and text topics are rejected with a
+    hint. Drag to rotate, wheel to zoom, right-click removes an axis.
+  - Plot/3D panes **float over the globe** (⤢ button next to ✕, draggable,
+    press again to dock back). A floating **altitude profile** plot opens
+    bottom-left by default.
+- **Bottom — timeline** (minimize ▾ button keeps only time/segments/events =
+  compact mode; those rows are sticky while scrolling): part rows (click =
+  select/follow, checkbox = show on globe, right-click = info + trace toggle)
+  and topic rows (drag onto a view to plot, right-click for details & pin,
+  lifetime line + data-point dots). Time axis, segment bar (click = select
+  period, dblclick = focus), event markers (fade on overlap, light up in the
+  selection). Wheel scrubs time over lanes (list scrolls over names),
+  Ctrl+wheel/Ctrl+drag zooms, drag rubber-band selects a period — **when a
+  period is selected, all views (globe tracks, 2D/3D plots) show only that
+  time data** and playback loops inside it.
 - **Bottom — timeline owns the parts/topics list**: part header rows (click
   label = select/follow, shift-click = multi-select → camera follows the
   average position; checkbox = show/hide on globe; right-click = part info)

@@ -55,16 +55,46 @@ body {
 #app {
   display: grid;
   height: 100vh;
-  grid-template-columns: 300px 1fr;
+  grid-template-columns: 1fr 300px;
   grid-template-rows: 30px 44px 1fr 230px;
 }
 
 #app.hide-sidebar {
-  grid-template-columns: 0 1fr;
+  grid-template-columns: 1fr 26px;
 }
 
 #app.hide-sidebar #sidebar {
   display: none;
+}
+
+/* slim rail to bring the minimized settings panel back */
+#sidebar-rail {
+  grid-column: 2;
+  grid-row: 3;
+  display: none;
+  border-left: 1px solid var(--line);
+  background: var(--panel);
+}
+
+#app.hide-sidebar #sidebar-rail {
+  display: flex;
+  justify-content: center;
+  padding-top: 6px;
+}
+
+#sidebar-rail button {
+  border: none;
+  background: transparent;
+  color: var(--dim);
+  font-size: 14px;
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+
+#sidebar-rail button:hover {
+  color: var(--accent);
+  background: var(--hover);
 }
 
 #app.hide-timeline {
@@ -193,14 +223,20 @@ select:hover {
   background: var(--hover);
 }
 
+/* blue primary action */
+.btn-primary,
 #btn-play {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-contrast);
   font-weight: 600;
+}
+
+#btn-play {
   min-width: 86px;
 }
 
+.btn-primary:hover,
 #btn-play:hover {
   filter: brightness(1.08);
   background: var(--accent);
@@ -225,14 +261,99 @@ select:hover {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- left: recording info + pinned topics ---------- */
+/* ---------- right: settings / inspector panel ---------- */
 #sidebar {
-  grid-column: 1;
+  grid-column: 2;
   grid-row: 3;
   background: var(--panel);
-  border-right: 1px solid var(--line);
-  padding: 10px;
+  border-left: 1px solid var(--line);
+  padding: 8px 10px;
   overflow: auto;
+}
+
+.side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 2px 8px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+}
+
+.side-title {
+  font-weight: 700;
+  font-size: 13px;
+}
+
+#btn-side-min {
+  border: none;
+  background: transparent;
+  color: var(--dim);
+  font-size: 14px;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+#btn-side-min:hover {
+  color: var(--accent);
+  background: var(--hover);
+}
+
+.side-sec {
+  margin-bottom: 10px;
+}
+
+/* segmented pill buttons (active pill = blue primary) */
+.seg-pills {
+  display: flex;
+  gap: 2px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 2px;
+  margin-bottom: 6px;
+}
+
+.seg-pills button {
+  flex: 1;
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  padding: 4px 6px;
+  font-size: 12px;
+  color: var(--dim);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.seg-pills button:hover {
+  color: var(--text);
+}
+
+.seg-pills button.active {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: 600;
+}
+
+.chk {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text);
+  padding: 3px 2px;
+  cursor: pointer;
+}
+
+.chk input {
+  accent-color: var(--accent);
+}
+
+#btn-reset-cam {
+  width: 100%;
+  margin-top: 6px;
+  padding: 5px 8px;
 }
 
 .tree-title {
@@ -327,7 +448,7 @@ select:hover {
 
 /* ---------- center: viewports (splittable panes) ---------- */
 #viewports {
-  grid-column: 2;
+  grid-column: 1;
   grid-row: 3;
   position: relative;
   display: grid;
@@ -335,6 +456,31 @@ select:hover {
   background: var(--line);
   min-width: 0;
   min-height: 0;
+}
+
+/* floating plot panes live above the pane grid */
+#float-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+}
+
+.pane.floating {
+  position: absolute;
+  pointer-events: auto;
+  z-index: 40;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  resize: both;
+}
+
+.pane.floating .pane-head {
+  cursor: move;
+  user-select: none;
 }
 
 .pane {
@@ -416,6 +562,84 @@ select:hover {
   font-size: 10.5px;
   padding: 1px 7px;
   border-radius: 4px;
+}
+
+/* bottom-center view tabs (Home / Top view / Orbit) + KSP-style option chips */
+.view-tabs {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--hud-bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 3px;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(4px);
+  z-index: 6;
+}
+
+.view-tabs button {
+  border: none;
+  background: transparent;
+  padding: 3px 9px;
+  font-size: 11px;
+  border-radius: 5px;
+  color: var(--dim);
+}
+
+.view-tabs button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.view-tabs button.active {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: 600;
+}
+
+.view-tabs .chip {
+  font-size: 10.5px;
+  padding: 2px 7px;
+  opacity: 0.55;
+}
+
+.view-tabs .chip.active {
+  opacity: 1;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+
+.view-tabs .vt-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--line);
+  margin: 0 2px;
+}
+
+/* cockpit readout, bottom-right of the viewports */
+#cockpit {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  z-index: 10;
+  background: var(--hud-bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  padding: 7px 12px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  pointer-events: none;
+  backdrop-filter: blur(4px);
+  white-space: pre;
+  line-height: 1.55;
 }
 
 .pane-body {
@@ -510,6 +734,26 @@ select:hover {
 #timeline.compact .tl-row.part,
 #timeline.compact .tl-row.topic {
   display: none;
+}
+
+/* minimize button pinned in the sticky time row: collapses to compact mode */
+.tl-min {
+  position: absolute;
+  right: 6px;
+  top: 2px;
+  z-index: 5;
+  border: none;
+  background: transparent;
+  color: var(--dim);
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.tl-min:hover {
+  color: var(--accent);
+  background: var(--hover);
 }
 
 .tl-row.part {
@@ -791,4 +1035,28 @@ input[type="color"] {
   border-right: 1px solid var(--accent);
   pointer-events: none;
   z-index: 4;
+}
+
+/* transient hint toast (rejected drops, offline layers, ...) */
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: 250px;
+  transform: translateX(-50%);
+  background: var(--hud-bg);
+  border: 1px solid var(--line);
+  color: var(--text);
+  padding: 6px 12px;
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  opacity: 0;
+  transition: opacity 0.2s;
+  pointer-events: none;
+  z-index: 300;
+  font-size: 12px;
+  max-width: 70vw;
+}
+
+#toast.show {
+  opacity: 1;
 }

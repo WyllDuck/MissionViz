@@ -134,19 +134,28 @@ podman build -t missionviz-mvp . && podman run -d --name missionviz -p 8000:8000
 - `.gitignore` excludes `.venv/`, `__pycache__/`, `.pytest_cache/`, and the vendored
   `app/static/cesium/`, `app/static/chartjs/` (built into the image, not committed).
 
-## Feature backlog (user-approved)
-1. OSM base map layer (`Cesium.OpenStreetMapImageryProvider`, token-free), toggleable; ellipsoid fallback offline.
-2. Right-side settings panel restyled to the reference screenshot: light theme, grouped sections
-   (Display / Traffic density), segmented pill buttons, blue primary actions; bottom-center view tabs
-   (Home / Top view / Orbit) on the globe; bottom-left floating profile plot; bottom-right cockpit readout.
-3. Multi-curve per 2D plot + dual y-axis (drop several topics on one plot pane; different units → right axis).
-4. 3D plot: drop 3 **numeric** topics in order onto a pane → 3D plot pane, axes colored green/blue/red
-   in drop order (NED-style); binary/text topics rejected with a hint.
-5. Plot/3D panes can float over the globe (button next to ✕), press again to dock back.
-6. Minimizable sidebar and timebar — the timebar keeps time/segments/events visible (compact mode).
-7. Per-part trace on/off; when a segment/period is selected, views show only that time data.
-8. Data points visible in all views (timeline dots, plot point markers, globe track points);
-   right-click a curve to remove it.
-9. KSP-style 3D view options (camera presets + labels/traces/points/frames toggles).
+## Feature status (user-approved list — all implemented & browser-verified)
+1. ✅ OSM base map (`new Cesium.OpenStreetMapImageryProvider({url})` — **no `fromUrl` static in 1.148**;
+   constructor-based), toggleable OSM/Bare pills; bare-ellipsoid fallback offline. Race guard:
+   after `await readyPromise` re-check `p.viewer === v` (panes get rebuilt on split/drop).
+2. ✅ Right settings panel (minimizable ⟨/rail), grouped sections + segmented pills + blue primary;
+   bottom-center view tabs (Home/Top/Orbit) + chips; bottom-left floating profile plot (default
+   `fpos {left:12, bottom:208}` — above the FIT/NED cluster); bottom-right cockpit readout.
+3. ✅ Multi-curve 2D plots + dual y-axis (different units → `y1` right axis; right-click curve =
+   remove / move axis; lookup is manual pixel-nearest, not getElementsAtEventForMode).
+4. ✅ 3D plot: shift-drop or View menu → drop 3 numeric topics in order; axes green/blue/red
+   (`AXIS3`) in drop order; custom 2D-canvas renderer (drag rotate / wheel zoom / right-click remove).
+   `isNumericTopic`: scalar + all finite numbers + NOT values ⊆ {0,1} (binary). A step signal
+   (0 / 2.2e6) is allowed; unknown topics get their own hint.
+5. ✅ Floating panes: ⤢ button next to ✕ moves the pane into `#float-layer` (draggable header,
+   CSS resize), press again to dock (re-inserted at its grid index).
+6. ✅ Sidebar minimize button + rail; timebar ▾ button in the sticky time row = compact mode.
+7. ✅ Per-part trace toggle (context menu + inspector); a selected period filters globe track
+   positions, track points, 2D plot data and 3D plot points to [t0,t1] (`updateGlobeSelection`,
+   `rebuildPlotData`).
+8. ✅ Data points in all views: timeline dots (density pill stride), plot `pointRadius: 2.5`,
+   globe track sample points (`pane.trackPts`, ≤150/part, tagged `_isTrackPt`).
+9. ✅ KSP-style view options on each globe pane: Home/Top/Orbit tabs + Labels/Traces/Points/Frames
+   chips (`pane.opts`, applied by `applyEntityVisibility`).
 
 FELIN and everything outside `project_earthviz/` are explicitly out of scope.
