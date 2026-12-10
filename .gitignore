@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+app/static/cesium/   # vendored web libs (built into the Docker image, not committed)
+app/static/chartjs/

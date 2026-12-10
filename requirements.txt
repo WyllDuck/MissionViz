@@ -1,0 +1,6 @@
+fastapi==0.165.2
+uvicorn[standard]==0.55.0
+numpy==2.5.5
+# test-only deps
+httpx2==2.18.0
+pytest==9.2.0

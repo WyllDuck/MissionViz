@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MissionViz — Flight Console</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <!-- Cesium + Chart.js widget CSS/JS: vendored in the Docker image (offline),
+       pinned CDN fallback for local dev without npm -->
+  <link rel="stylesheet" href="/static/cesium/Widgets/widgets.css"
+        onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/Widgets/widgets.css'" />
+  <script>
+    window.CESIUM_BASE_URL = "/static/cesium/";
+    function loadScript(src, onload) {
+      const s = document.createElement("script");
+      s.src = src;
+      if (onload) s.onload = onload;
+      document.head.appendChild(s);
+    }
+    function loadCesiumFromCDN() {
+      window.CESIUM_BASE_URL = "https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/";
+      loadScript(window.CESIUM_BASE_URL + "Cesium.js", () => window.dispatchEvent(new Event("cesium-ready")));
+    }
+  </script>
+  <script src="/static/cesium/Cesium.js" onerror="loadCesiumFromCDN()"></script>
+  <script src="/static/chartjs/chart.umd.js"
+          onerror="loadScript('https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.js')"></script>
+</head>
+<body>
+  <div id="app">
+    <div id="menubar"></div>
+    <div id="toolbar">
+      <span id="brand"><span class="accent">MissionViz</span><span class="dim"> — Flight Console v0.2</span></span>
+      <button id="btn-play" title="Play / pause">❚❚ Pause</button>
+      <button id="btn-reset" title="Back to T+0">Reset</button>
+      <label class="ctl">Rate
+        <select id="sel-rate">
+          <option value="1">1×</option>
+          <option value="10">10×</option>
+          <option value="20" selected>20×</option>
+          <option value="60">60×</option>
+        </select>
+      </label>
+      <label class="ctl">Mode
+        <select id="sel-mode">
+          <option value="loop" selected>Loop</option>
+          <option value="once">Once</option>
+          <option value="back">Backwards</option>
+        </select>
+      </label>
+      <span class="ctl">T+ <input id="inp-time" class="prop-input" style="width:64px" value="0.0" title="current time — type to seek"> s</span>
+      <span class="ctl" id="sel-time" style="display:none">sel <input id="inp-t0" class="prop-input" style="width:56px" title="selection start (s)"> – <input id="inp-t1" class="prop-input" style="width:56px" title="selection end (s)"> s</span>
+      <button id="btn-theme" title="Toggle light / dark theme">Theme: Light</button>
+      <span id="status"></span>
+    </div>
+    <div id="sidebar">
+      <div class="tree-title">Recording</div>
+      <div id="rec-meta"></div>
+      <div class="tree-title">Pinned topics</div>
+      <ul id="pinned-list"></ul>
+      <div class="tree-title">Properties</div>
+      <div id="props"></div>
+      <div class="hint">Timeline: click a part row to follow it (shift = multi). Drag a topic
+        row onto a view to plot it; right-click for details &amp; pin. Ctrl+wheel / Ctrl+drag
+        zooms the time window; double-click resets it.</div>
+    </div>
+    <div id="viewports">
+      <div id="hud">
+        <span class="hud-label">MissionViz</span>
+        <span id="hud-time">T+ 0.0 s</span>
+        <span id="hud-vehicle"></span>
+        <span id="hud-sel"></span>
+      </div>
+    </div>
+    <div id="timeline"></div>
+  </div>
+  <input type="file" id="file-input" accept=".json,application/json" hidden />
+  <script src="/static/app.js"></script>
+</body>
+</html>
