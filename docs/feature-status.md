@@ -54,6 +54,17 @@ Last updated: 2026-12-11. Statuses: ✅ done & browser-verified · 🟡 partial 
 | Slim top bar | ✅ | menubar + transport merged into one 33 px row (was 74 px) |
 | Events as colored shapes (circle/square/triangle/…) customizable per sublevel, top-4 when collapsed, drag&drop to order | ✅ | one sublevel per event `kind`, 8 shapes + color picker (right-click), legend chips draggable, collapsed (or compact mode) shows top 4 only |
 
+## UI refinements (2026-12-11 round 2)
+| Request | Status | Where |
+|---|---|---|
+| Non-compactable timebar part (time/segments/events) has its own color, translucent when compact | ✅ | accent-tinted bg; `#timeline.compact` → 68% translucent + blur |
+| Expanded timebar = half the screen height | ✅ | `#app` row `50vh` (compact → auto) |
+| Event icons overflow fixed, event sublevels 70% taller | ✅ | 25 px sublevels, 13 px icons, `overflow:hidden` |
+| Colliding event names hidden, hover reveals full name | ✅ | `.ev-name.faded {opacity:0}`, hover → 1 + bg |
+| Day/night toggle as icon + MissionViz logo | ✅ | inline SVG logo in `#brand`; sun/moon icon button (CSS-driven by theme) |
+| Top-left 3D overlay customizable: click HUD → settings topic picker; topics stack as name + value@T + units; translucent box, highlight on hover | ✅ | `#hud` (z-50, translucent, hover ring), `mviz-hud`, settings "HUD overlay" section, `renderHudTopics` in `clock.js` |
+| Timebar left column: type icon + name + units per topic (position/quaternion/float/int/bool/text/image/sound/…) | ✅ | `topicDtype` + `typeIcon` in `state.js`, shown in every topic row |
+
 ## Known limitations / open
 - 2D plots convert to 3D automatically at the 3rd numeric topic (per spec); more than 2 curves on a 2D plot is done by mixing non-numeric topics (e.g. position) — say the word if you want N-curve 2D plots instead.
 - OSM/terrain tiles need internet; the offline container falls back to the bare ellipsoid (by design).
