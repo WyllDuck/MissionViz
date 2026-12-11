@@ -136,7 +136,35 @@ function updateHud(t) {
       if (document.activeElement !== i1) i1.value = state.timeSel.t1.toFixed(1);
     } else selSpan.style.display = "none";
   }
+  updateHudTopicValues(t);
+}
+
+// HUD topic rows: name + value (with units) at the selected time, stacked in
+// the translucent box at the top-left of the 3D view. Which topics appear is
+// chosen in the settings panel (click the HUD box to jump there).
+function renderHudTopics() {
+  const el = document.getElementById("hud-topics");
+  if (!el) return;
+  el.innerHTML = "";
+  state.hudRows = [];
+  for (const key of state.hudTopics) {
+    const [partId, name] = key.split("|");
+    const topic = findTopic(partId, name);
+    if (!topic) continue;
+    const row = document.createElement("div");
+    row.className = "hud-topic";
+    row.innerHTML = `<span class="ht-name" title="${key}">${key}</span><span class="ht-val"></span>`;
+    el.appendChild(row);
+    state.hudRows.push({ key, partId, topicName: name, valEl: row.querySelector(".ht-val") });
+  }
+  updateHudTopicValues(state.currentT || 0);
+}
+function updateHudTopicValues(t) {
+  for (const r of state.hudRows || []) {
+    const topic = findTopic(r.partId, r.topicName);
+    if (topic) r.valEl.textContent = topicValueAt(topic, t, r.key);
+  }
 }
 
 
-export { applyClockConfig, rewireClock, onTick, updateCockpit, seek, updateHud };
+export { applyClockConfig, rewireClock, onTick, updateCockpit, seek, updateHud, renderHudTopics, updateHudTopicValues };

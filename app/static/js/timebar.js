@@ -1,4 +1,4 @@
-import { state, partColor, topicColor, topicKey, topicUnitsStr, SHAPES, shapeSVG, globePanes, hexToRgba, PALETTE } from './state.js';
+import { state, partColor, topicColor, topicKey, topicUnitsStr, SHAPES, shapeSVG, globePanes, hexToRgba, PALETTE, topicDtype, typeIcon } from './state.js';
 import { onPartClick, selectOnly, zoomToSelection, setPartVisible, setTrace, refreshSelectionClasses, updateGlobeSelection, setHoverPart } from './selection.js';
 import { showCtx, topicInfoLines, partInfoLines } from './ctxmenu.js';
 import { togglePin, renderProperties } from './settings.js';
@@ -283,7 +283,7 @@ function renderTimelineRows() {
   const manyLevels = order.length > 4;
   evRow.classList.toggle("collapsed", evCollapsed && manyLevels);
   const visN = evCollapsed && manyLevels ? 4 : order.length;
-  evRow.style.height = Math.max(38, 6 + visN * 15) + "px";
+  evRow.style.height = Math.max(38, 4 + visN * 25) + "px"; // sublevels are 25px tall
   evLabel.classList.add("events-label");
   evLabel.innerHTML =
     `<span>events</span><button class="ev-toggle" title="collapse / expand event sublevels">${evCollapsed ? "▸" : "▾"}</button>` +
@@ -291,7 +291,7 @@ function renderTimelineRows() {
     order
       .map(
         (k) =>
-          `<div class="ev-leg-item" draggable="true" data-kind="${k}" title="drag to reorder (top 4 show when collapsed) — right-click to change shape / color">${shapeSVG(state.evStyle[k].shape, state.evStyle[k].color, 10)}<span>${k}</span></div>`
+          `<div class="ev-leg-item" draggable="true" data-kind="${k}" title="drag to reorder (top 4 show when collapsed) — right-click to change shape / color">${shapeSVG(state.evStyle[k].shape, state.evStyle[k].color, 12)}<span>${k}</span></div>`
       )
       .join("") +
     `</div>`;
@@ -351,7 +351,7 @@ function renderTimelineRows() {
     const st = state.evStyle[k];
     const sub = document.createElement("div");
     sub.className = "ev-sublevel";
-    sub.style.top = 3 + li * 15 + "px";
+    sub.style.top = 2 + li * 25 + "px";
     sub.dataset.kind = k;
     for (const ev of rec.events) {
       if ((ev.kind || "event") !== k || ev.t < t0 || ev.t > t1) continue;
@@ -359,7 +359,7 @@ function renderTimelineRows() {
       const mk = document.createElement("div");
       mk.className = "ev-mark";
       mk.style.left = pct(ev.t) + "%";
-      mk.innerHTML = shapeSVG(st.shape, st.color, 11);
+      mk.innerHTML = shapeSVG(st.shape, st.color, 13);
       mk.title = title;
       mk.dataset.t = ev.t;
       mk.addEventListener("click", () => seek(ev.t));
@@ -463,9 +463,10 @@ function renderTimelineRows() {
       const r = row("topic");
       r.dataset.topic = key;
       const lab = r.querySelector(".tl-label");
-      lab.innerHTML = `<span class="tname">${topic.name}</span><span class="units">${topicUnitsStr(topic, key)}</span>`;
+      const dtype = topicDtype(topic);
+      lab.innerHTML = `<span class="ticon" title="type: ${topic.type} · dtype: ${dtype}">${typeIcon(dtype)}</span><span class="tname">${topic.name}</span><span class="units">${topicUnitsStr(topic, key)}</span>`;
       lab.draggable = true;
-      lab.title = `${topic.type} [T+${topic.t_start}s, T+${topic.t_end}s] — drag onto a view to plot, right-click for details`;
+      lab.title = `${topic.type} · ${dtype} · [T+${topic.t_start}s, T+${topic.t_end}s] — drag onto a view to plot, right-click for details`;
       lab.addEventListener("dragstart", (e) => {
         e.dataTransfer.setData("application/x-mviz-topic", JSON.stringify({ part: part.id, topic: topic.name }));
         e.dataTransfer.effectAllowed = "copy";

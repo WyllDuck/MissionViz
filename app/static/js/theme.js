@@ -10,7 +10,7 @@ function applyTheme(name) {
   state.theme = name;
   document.documentElement.dataset.theme = name;
   localStorage.setItem("mviz-theme", name);
-  document.getElementById("btn-theme").textContent = "Theme: " + (name === "night" ? "Dark" : "Light");
+  document.getElementById("btn-theme").title = name === "night" ? "Switch to day (light)" : "Switch to night (dark)";
   for (const p of globePanes()) applyThemeToViewer(p.viewer);
   refreshChartTheme();
   refreshThemePills();

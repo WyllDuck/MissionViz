@@ -1,4 +1,5 @@
-import { state, findPart, findTopic, topicKey, partColor, topicColor, topicUnitsStr, topicValueAt, globePanes } from './state.js';
+import { state, findPart, findTopic, topicKey, partColor, topicColor, topicUnitsStr, topicValueAt, globePanes, topicDtype, typeIcon } from './state.js';
+import { renderHudTopics } from './clock.js';
 import { renderTimelineRows } from './timebar.js';
 import { rebuildPlotData } from './plot2d.js';
 import { plotTitle, renderViewports } from './panes.js';
@@ -222,11 +223,37 @@ function toggleSidebar(on) {
   localStorage.setItem("mviz-sidebar", on ? "1" : "0");
   document.getElementById("app").classList.toggle("hide-sidebar", !on);
 }
+// topic picker for the HUD overlay (top-left box of the 3D view)
+function renderHudTopicList() {
+  const el = document.getElementById("hud-topic-list");
+  if (!el || !state.rec) return;
+  el.innerHTML = "";
+  for (const part of state.rec.parts) {
+    for (const topic of part.topics) {
+      const key = topicKey(part.id, topic.name);
+      const lab = document.createElement("label");
+      lab.className = "chk hud-topic-pick";
+      lab.innerHTML =
+        `<input type="checkbox" ${state.hudTopics.includes(key) ? "checked" : ""}>` +
+        `<span class="ticon">${typeIcon(topicDtype(topic))}</span>` +
+        `<span class="ht-pick-name" title="${key}">${key}</span>`;
+      lab.querySelector("input").addEventListener("change", (e) => {
+        if (e.target.checked) state.hudTopics.push(key);
+        else state.hudTopics = state.hudTopics.filter((k) => k !== key);
+        localStorage.setItem("mviz-hud", JSON.stringify(state.hudTopics));
+        renderHudTopics();
+      });
+      el.appendChild(lab);
+    }
+  }
+}
+
 function wireSidebar() {
   // keep the panel from auto-scrolling when a control inside gets focus
   document.getElementById("sidebar").addEventListener("mousedown", (e) => {
     if (e.target.closest("button, select, input")) e.preventDefault();
   });
+  renderHudTopicList();
   document.querySelectorAll("#pills-theme button").forEach((b) =>
     b.addEventListener("click", () => applyTheme(b.dataset.v))
   );
@@ -264,4 +291,4 @@ function wireSidebar() {
   refreshDensityPills();
 }
 
-export { buildSidePanel, togglePin, renderPinned, updatePinnedValues, propRow, renderProperties, renderPaneProps, saveOverride, applyOverrides, refreshThemePills, refreshMapPills, refreshDensityPills, toggleSidebar, wireSidebar };
+export { buildSidePanel, togglePin, renderPinned, updatePinnedValues, propRow, renderProperties, renderPaneProps, saveOverride, applyOverrides, refreshThemePills, refreshMapPills, refreshDensityPills, toggleSidebar, wireSidebar, renderHudTopicList };

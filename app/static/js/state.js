@@ -32,6 +32,7 @@ const state = {
   evCollapsed: false,
   nedMode: localStorage.getItem("mviz-ned") || "ned", // "ned" | "enu" | "ecef"
   selPane: null, // pane selected for the inspector (plot settings)
+  hudTopics: JSON.parse(localStorage.getItem("mviz-hud") || "[]"), // topicKeys stacked in the HUD box
 };
 const SHAPES = ["circle", "square", "triangle", "diamond", "star", "cross", "pentagon", "hexagon"];
 function polyPoints(n, c, r, rot = -Math.PI / 2, inner = null) {
@@ -92,6 +93,33 @@ function isNumericTopic(topic) {
   const binary = s.size <= 2 && [...s].every((x) => x === 0 || x === 1);
   return !binary;
 }
+// best-effort dtype of a topic: position / quaternion / float / int / bool /
+// text / image / sound ... (future topic types pass through)
+function topicDtype(topic) {
+  if (!topic) return "unknown";
+  if (topic.type === "position_lla") return "position";
+  if (topic.type === "quaternion") return "quaternion";
+  if (["text", "image", "sound", "video", "blob"].includes(topic.type)) return topic.type;
+  const v = topic.series.v || [];
+  if (v.length && v.every((x) => typeof x === "string")) return "text";
+  if (v.length && v.every((x) => Number.isInteger(x))) {
+    const s = new Set(v);
+    return s.size <= 2 && [...s].every((x) => x === 0 || x === 1) ? "bool" : "int";
+  }
+  return "float";
+}
+const DTYPE_STYLE = {
+  float: ["#5e5ce6", "ƒ"], int: ["#2563eb", "#"], bool: ["#ff9500", "0/1"],
+  text: ["#6b7280", "T"], image: ["#af52de", "▣"], sound: ["#32d74b", "♪"],
+  video: ["#ff3b30", "▶"], blob: ["#8a919c", "⬢"], position: ["#dc2626", "◎"],
+  quaternion: ["#0a84ff", "Q"], unknown: ["#8a919c", "?"],
+};
+// small colored badge with a letter, shown in the timebar's left column
+function typeIcon(dtype) {
+  const [color, letter] = DTYPE_STYLE[dtype] || DTYPE_STYLE.unknown;
+  return `<svg viewBox="0 0 16 16" width="13" height="13"><rect x="0.5" y="0.5" width="15" height="15" rx="3.5" fill="${color}"/><text x="8" y="11.5" text-anchor="middle" font-size="9" font-weight="700" fill="#fff" font-family="sans-serif">${letter}</text></svg>`;
+}
+
 function sampleScalar(topic, t) {
   const arr = topic.series.t;
   let lo = 0, hi = arr.length - 1;
@@ -175,4 +203,4 @@ function enuAxes(pos) {
 }
 
 
-export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, globePanes, findPart, findTopic, assignColors, cssVar, brighten, topicKey, hexToRgba, partColor, topicColor, topicUnitsStr, enuAxes, topicValueAt };
+export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, topicDtype, typeIcon, globePanes, findPart, findTopic, assignColors, cssVar, brighten, topicKey, hexToRgba, partColor, topicColor, topicUnitsStr, enuAxes, topicValueAt };

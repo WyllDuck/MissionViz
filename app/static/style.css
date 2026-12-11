@@ -56,7 +56,7 @@ body {
   display: grid;
   height: 100vh;
   grid-template-columns: 1fr 300px;
-  grid-template-rows: 34px 1fr 230px;
+  grid-template-rows: 34px 1fr 50vh; /* expanded timebar = half the screen */
 }
 
 /* compact timebar: the row shrinks to just time + segments + events (top 4
@@ -671,23 +671,126 @@ select:hover {
   display: block;
 }
 
+/* HUD overlay, top-left of the 3D view: translucent, highlights on hover,
+   click to pick which topics are stacked here */
 #hud {
   position: absolute;
-  top: 34px;
+  top: 10px;
   left: 12px;
-  z-index: 10;
+  z-index: 50; /* above floating plot panes (float-layer is z-30) */
   display: flex;
   gap: 16px;
   align-items: center;
-  background: var(--hud-bg);
+  flex-wrap: wrap;
+  max-width: 70%;
+  background: color-mix(in srgb, var(--panel) 62%, transparent);
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: 8px;
   box-shadow: var(--shadow);
   padding: 8px 14px;
   font-size: 12.5px;
-  backdrop-filter: blur(4px);
-  pointer-events: none;
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+#hud:hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), var(--shadow);
+}
+
+#hud-topics {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex-basis: 100%;
+}
+
+.hud-topic {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 12px;
+}
+
+.hud-topic .ht-name {
+  color: var(--dim);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud-topic .ht-val {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* logo + day/night icon in the top bar */
+#brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#brand .logo {
+  flex: 0 0 auto;
+}
+
+#btn-theme {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 7px;
+}
+
+[data-theme="light"] #btn-theme .moon {
+  display: none;
+}
+
+[data-theme="night"] #btn-theme .sun {
+  display: none;
+}
+
+/* topic type icon in the timebar's left column */
+.ticon {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.ticon svg {
+  display: block;
+}
+
+/* HUD topic picker in the settings panel */
+#hud-topic-list {
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px;
+}
+
+.hud-topic-pick {
+  font-size: 11.5px;
+}
+
+.hud-topic-pick .ht-pick-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* flash the settings section when the HUD box is clicked */
+@keyframes secflash {
+  0% { background: var(--sel); }
+  100% { background: transparent; }
+}
+
+.side-sec.flash {
+  animation: secflash 1.2s ease-out;
+  border-radius: 6px;
 }
 
 .hud-label {
@@ -726,26 +829,44 @@ select:hover {
   min-height: 38px;
 }
 
-/* time / segments / events stay visible while scrolling the parts list */
+/* time / segments / events (the non-compactable part of the timebar) stay
+   visible while scrolling the parts list, on their own distinct accent-tinted
+   background (different from the part/topic rows) */
+.tl-row.time,
+.tl-row.segments,
+.tl-row.events {
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel2));
+}
+
 .tl-row.time {
   position: sticky;
   top: 0;
   z-index: 4;
-  background: var(--panel);
 }
 
 .tl-row.segments {
   position: sticky;
   top: 24px;
   z-index: 4;
-  background: var(--panel);
 }
 
 .tl-row.events {
   position: sticky;
   top: 46px;
   z-index: 4;
-  background: var(--panel);
+  overflow: hidden;
+}
+
+/* when the timebar is compact, the always-visible part becomes translucent */
+#timeline.compact {
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+}
+
+#timeline.compact .tl-row.time,
+#timeline.compact .tl-row.segments,
+#timeline.compact .tl-row.events {
+  background: color-mix(in srgb, color-mix(in srgb, var(--accent) 8%, var(--panel2)) 68%, transparent);
+  backdrop-filter: blur(6px);
 }
 
 /* compact mode: only time / segments / events remain */
@@ -1162,8 +1283,8 @@ input[type="color"] {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 10px;
-  line-height: 14px;
+  font-size: 11px;
+  line-height: 24px;
   color: var(--dim);
   cursor: grab;
   padding: 0 2px;
@@ -1184,7 +1305,7 @@ input[type="color"] {
   position: absolute;
   left: 0;
   right: 0;
-  height: 15px;
+  height: 25px; /* 70% taller than before, so event icons fit comfortably */
 }
 
 .ev-mark {
@@ -1202,8 +1323,8 @@ input[type="color"] {
 .ev-name {
   position: absolute;
   top: 50%;
-  transform: translate(4px, -50%);
-  font-size: 10px;
+  transform: translate(5px, -50%);
+  font-size: 11px;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -1217,17 +1338,21 @@ input[type="color"] {
   filter: drop-shadow(0 0 3px var(--accent));
 }
 
-/* overlapping event names fade (full opacity on hover) */
+/* colliding event names are hidden; hovering one reveals the full name */
 .ev-name {
   transition: opacity 0.15s;
 }
 
 .ev-name.faded {
-  opacity: 0.15;
+  opacity: 0;
 }
 
 .ev-name.faded:hover {
   opacity: 1;
+  z-index: 6;
+  background: var(--panel);
+  border-radius: 3px;
+  padding: 0 3px;
 }
 
 /* collapsed events bar: only the top 4 sublevels remain visible */
