@@ -1,7 +1,7 @@
 import { state, globePanes } from './state.js';
 import { splitV, splitH, singleView, new3DPlotPane } from './panes.js';
 import { zoomToSelection, followNow, setShowTF, refreshSelectionClasses } from './selection.js';
-import { frameAllTracks, setGraticule, setTerrain, setBaseMap, setInfoLayer, LAYER_STYLE } from './view3d.js';
+import { frameAllTracks, setGraticule, setTerrain, setBaseMap, setBuildings, setInfoLayer, LAYER_STYLE } from './view3d.js';
 import { toggleCompact, setTView, renderTimelineRows } from './timebar.js';
 import { toggleSidebar, renderPinned, renderProperties } from './settings.js';
 import { applyTheme } from './theme.js';
@@ -54,7 +54,9 @@ function buildMenubar() {
         { label: "Graticule (lat/lon grid)", checked: () => state.showGraticule, action: () => setGraticule(!state.showGraticule) },
         { label: "Terrain (ArcGIS, needs internet)", checked: () => state.terrainOn, action: () => setTerrain(!state.terrainOn) },
         { label: "Base map: OpenStreetMap", checked: () => state.baseMap === "osm", action: () => setBaseMap("osm") },
+        { label: "Base map: satellite imagery (Esri)", checked: () => state.baseMap === "sat", action: () => setBaseMap("sat") },
         { label: "Base map: bare ellipsoid", checked: () => state.baseMap === "bare", action: () => setBaseMap("bare", true) },
+        { label: "3D buildings (OpenStreetMap/Overpass)", checked: () => state.buildingsOn, action: () => setBuildings(!state.buildingsOn) },
         { sep: true },
         { label: "New 3D plot pane (drop 3 numeric topics in order)", action: new3DPlotPane },
         { sep: true },

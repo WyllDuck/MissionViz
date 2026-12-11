@@ -1,6 +1,6 @@
-import { state, globePanes, findTopic, topicKey, topicValueAt } from './state.js';
+import { state, globePanes, findTopic, topicKey, topicValueAt, topicValueLines } from './state.js';
 import { updateInfoLayers, drawNED } from './view3d.js';
-import { updatePinnedValues } from './settings.js';
+import { updatePinnedValues, toggleSidebar } from './settings.js';
 import { followTick, followNow } from './selection.js';
 import { updatePlayhead } from './timebar.js';
 import { rebuildPlotData } from './plot2d.js';
@@ -139,32 +139,101 @@ function updateHud(t) {
   updateHudTopicValues(t);
 }
 
-// HUD topic rows: name + value (with units) at the selected time, stacked in
-// the translucent box at the top-left of the 3D view. Which topics appear is
-// chosen in the settings panel (click the HUD box to jump there).
+// HUD overlay: a dark translucent table (name | value | unit) at the top-left of
+// the 3D view. Draggable anywhere, fully minimizable to a pill, click a row to
+// expand complex variables into multiple lines; click the frame to pick topics.
 function renderHudTopics() {
-  const el = document.getElementById("hud-topics");
-  if (!el) return;
-  el.innerHTML = "";
+  const tbl = document.getElementById("hud-table");
+  if (!tbl) return;
+  tbl.innerHTML = "";
   state.hudRows = [];
   for (const key of state.hudTopics) {
     const [partId, name] = key.split("|");
     const topic = findTopic(partId, name);
     if (!topic) continue;
-    const row = document.createElement("div");
-    row.className = "hud-topic";
-    row.innerHTML = `<span class="ht-name" title="${key}">${key}</span><span class="ht-val"></span>`;
-    el.appendChild(row);
-    state.hudRows.push({ key, partId, topicName: name, valEl: row.querySelector(".ht-val") });
+    const tb = document.createElement("tbody");
+    tb.className = "hud-topic";
+    tb.dataset.key = key;
+    tb.title = "click to expand all components";
+    tb.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (state.hudExpanded.has(key)) state.hudExpanded.delete(key);
+      else state.hudExpanded.add(key);
+      renderHudTopics();
+    });
+    tbl.appendChild(tb);
+    state.hudRows.push({ key, partId, topicName: name, tbody: tb });
   }
   updateHudTopicValues(state.currentT || 0);
 }
 function updateHudTopicValues(t) {
   for (const r of state.hudRows || []) {
     const topic = findTopic(r.partId, r.topicName);
-    if (topic) r.valEl.textContent = topicValueAt(topic, t, r.key);
+    if (!topic) continue;
+    const lines = topicValueLines(topic, t, r.key);
+    const expanded = state.hudExpanded.has(r.key);
+    const rows = expanded ? lines : [lines[0] || { name: r.key, value: "—", unit: "" }];
+    r.tbody.innerHTML = rows
+      .map(
+        (ln, i) =>
+          `<tr><td class="ht-name">${i === 0 ? r.key : ln.name}</td><td class="ht-val">${ln.value}</td><td class="ht-unit">${ln.unit}</td></tr>`
+      )
+      .join("");
   }
 }
 
+function minimizeHud(on) {
+  localStorage.setItem("mviz-hudmin", on ? "1" : "0");
+  document.getElementById("hud").style.display = on ? "none" : "";
+  document.getElementById("hud-pill").style.display = on ? "flex" : "none";
+}
 
-export { applyClockConfig, rewireClock, onTick, updateCockpit, seek, updateHud, renderHudTopics, updateHudTopicValues };
+function wireHud() {
+  const hud = document.getElementById("hud");
+  // restore position + minimized state
+  try {
+    const p = JSON.parse(localStorage.getItem("mviz-hudpos") || "null");
+    if (p) {
+      hud.style.left = p.left + "px";
+      hud.style.top = p.top + "px";
+    }
+  } catch (_) {}
+  if (localStorage.getItem("mviz-hudmin") === "1") minimizeHud(true);
+  // drag anywhere on the HUD; a plain click (no drag) opens the settings picker
+  let drag = null;
+  hud.addEventListener("mousedown", (e) => {
+    if (e.target.closest("button")) return;
+    const r = hud.getBoundingClientRect();
+    drag = { ox: e.clientX - r.left, oy: e.clientY - r.top, sx: e.clientX, sy: e.clientY, moved: false };
+    e.preventDefault();
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (!drag) return;
+    if (Math.abs(e.clientX - drag.sx) + Math.abs(e.clientY - drag.sy) > 4) drag.moved = true;
+    if (drag.moved) {
+      hud.style.left = e.clientX - drag.ox + "px";
+      hud.style.top = e.clientY - drag.oy + "px";
+    }
+  });
+  window.addEventListener("mouseup", (e) => {
+    if (!drag) return;
+    if (drag.moved) {
+      const r = hud.getBoundingClientRect();
+      const vp = document.getElementById("viewports").getBoundingClientRect();
+      localStorage.setItem("mviz-hudpos", JSON.stringify({ left: Math.round(r.left - vp.left), top: Math.round(r.top - vp.top) }));
+    } else if (!e.target.closest("button") && !e.target.closest(".hud-topic")) {
+      if (!state.showSidebar) toggleSidebar(true);
+      const sec = document.getElementById("sec-hud");
+      if (sec) {
+        sec.scrollIntoView({ behavior: "smooth", block: "center" });
+        sec.classList.add("flash");
+        setTimeout(() => sec.classList.remove("flash"), 1300);
+      }
+    }
+    drag = null;
+  });
+  document.getElementById("hud-min").addEventListener("click", () => minimizeHud(true));
+  document.getElementById("hud-pill").addEventListener("click", () => minimizeHud(false));
+}
+
+export { applyClockConfig, rewireClock, onTick, updateCockpit, seek, updateHud, renderHudTopics, updateHudTopicValues, wireHud };

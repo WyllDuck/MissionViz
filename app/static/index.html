@@ -48,6 +48,8 @@
           <option value="10">10×</option>
           <option value="20" selected>20×</option>
           <option value="60">60×</option>
+          <option value="240">240×</option>
+          <option value="600">600×</option>
         </select>
       </label>
       <label class="ctl">Mode
@@ -67,13 +69,20 @@
       </div>
     </div>
     <div id="viewports">
-      <div id="hud" title="Click to choose which topics are shown here">
-        <span class="hud-label">MissionViz</span>
-        <span id="hud-time">T+ 0.0 s</span>
-        <span id="hud-vehicle"></span>
-        <span id="hud-sel"></span>
-        <div id="hud-topics"></div>
+      <div id="hud" title="Drag anywhere to move it · click the frame to pick topics · click a row to expand its components">
+        <div id="hud-head">
+          <span class="hud-grip">⠿</span>
+          <span class="hud-label">MissionViz</span>
+          <span id="hud-time">T+ 0.0 s</span>
+          <span id="hud-vehicle"></span>
+          <span id="hud-sel"></span>
+          <button id="hud-min" title="Minimize the HUD overlay">–</button>
+        </div>
+        <table id="hud-table"></table>
       </div>
+      <button id="hud-pill" title="Show the HUD overlay">
+        <svg viewBox="0 0 32 32" width="16" height="16"><circle cx="16" cy="16" r="7" fill="#5b8cff"/><ellipse cx="16" cy="16" rx="14" ry="5" fill="none" stroke="#9aa0a6" stroke-width="1.6" transform="rotate(-24 16 16)"/></svg>
+      </button>
       <div id="cockpit"></div>
       <div id="float-layer"></div>
     </div>
@@ -85,10 +94,11 @@
           <button data-v="light">Light</button><button data-v="night">Dark</button>
         </div>
         <div class="seg-pills" id="pills-map">
-          <button data-v="osm" title="OpenStreetMap base map (needs internet)">OSM map</button><button data-v="bare" title="Plain ellipsoid">Bare</button>
+          <button data-v="osm" title="OpenStreetMap base map (needs internet)">OSM map</button><button data-v="sat" title="Esri World Imagery satellite (token-free, needs internet)">Satellite</button><button data-v="bare" title="Plain ellipsoid">Bare</button>
         </div>
         <label class="chk"><input type="checkbox" id="chk-terrain"> Terrain (depth)</label>
         <label class="chk"><input type="checkbox" id="chk-grat"> Graticule</label>
+        <label class="chk"><input type="checkbox" id="chk-bld" title="3D buildings from OpenStreetMap (Overpass), extruded by their height tag"> 3D buildings (OSM)</label>
         <button id="btn-reset-cam" class="btn-primary">Reset cameras</button>
       </div>
       <div class="side-sec">

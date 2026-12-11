@@ -671,61 +671,134 @@ select:hover {
   display: block;
 }
 
-/* HUD overlay, top-left of the 3D view: translucent, highlights on hover,
-   click to pick which topics are stacked here */
+/* HUD overlay, top-left of the 3D view: DARK and translucent; on hover it
+   becomes less translucent. Draggable anywhere, minimizable to a pill.
+   Content = table with name | value | unit columns. */
 #hud {
   position: absolute;
   top: 10px;
   left: 12px;
   z-index: 50; /* above floating plot panes (float-layer is z-30) */
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  flex-wrap: wrap;
-  max-width: 70%;
-  background: color-mix(in srgb, var(--panel) 62%, transparent);
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  background: rgba(13, 15, 20, 0.48);
+  color: #e8eaed;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
   box-shadow: var(--shadow);
-  padding: 8px 14px;
-  font-size: 12.5px;
-  backdrop-filter: blur(6px);
+  padding: 6px 10px 7px;
+  font-size: 12px;
+  backdrop-filter: blur(8px);
   pointer-events: auto;
-  cursor: pointer;
-  transition: border-color 0.15s, box-shadow 0.15s;
+  cursor: grab;
+  user-select: none;
+  max-width: 72%;
+  transition: background 0.15s, border-color 0.15s;
 }
 
 #hud:hover {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent), var(--shadow);
+  background: rgba(13, 15, 20, 0.85); /* less translucent on hover */
+  border-color: rgba(255, 255, 255, 0.35);
 }
 
-#hud-topics {
+#hud-head {
   display: flex;
-  flex-direction: column;
-  gap: 1px;
-  flex-basis: 100%;
-}
-
-.hud-topic {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  font-size: 12px;
-}
-
-.hud-topic .ht-name {
-  color: var(--dim);
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  align-items: center;
+  gap: 10px;
   white-space: nowrap;
 }
 
-.hud-topic .ht-val {
+.hud-grip {
+  color: #9aa0a6;
+  cursor: grab;
+  font-size: 12px;
+}
+
+.hud-label {
+  font-weight: 700;
+  color: #ffffff;
+}
+
+#hud-time,
+#hud-vehicle,
+#hud-sel {
+  color: #c8ccd2;
+  font-variant-numeric: tabular-nums;
+}
+
+#hud-min {
+  margin-left: auto;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: transparent;
+  color: #c8ccd2;
+  border-radius: 4px;
+  padding: 0 7px;
+  font-size: 13px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+#hud-min:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+#hud-table {
+  border-collapse: collapse;
+  margin-top: 4px;
+}
+
+#hud-table td {
+  padding: 1px 10px 1px 0;
+  white-space: nowrap;
+}
+
+#hud-table .ht-name {
+  color: #9aa0a6;
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#hud-table .ht-val {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
+  color: #ffffff;
+  text-align: right;
+}
+
+#hud-table .ht-unit {
+  color: #9aa0a6;
+}
+
+#hud-table tbody.hud-topic {
+  cursor: pointer;
+}
+
+#hud-table tbody.hud-topic:hover td {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* minimized HUD: a small round pill with the logo */
+#hud-pill {
+  display: none;
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  z-index: 50;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(13, 15, 20, 0.6);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+#hud-pill:hover {
+  border-color: var(--accent);
 }
 
 /* logo + day/night icon in the top bar */
@@ -761,6 +834,31 @@ select:hover {
 
 .ticon svg {
   display: block;
+}
+
+/* constant topics: gray zebra at 45° across the row's lane */
+.tl-row.topic.const .tl-lane {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--panel2) 0 7px,
+    var(--line) 7px 8px
+  );
+}
+
+.tl-row.topic.const .tl-label {
+  background: var(--panel2);
+}
+
+.const-tag {
+  margin-left: auto;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 0 3px;
 }
 
 /* HUD topic picker in the settings panel */
@@ -875,19 +973,25 @@ select:hover {
   display: none;
 }
 
-/* minimize button pinned in the sticky time row: collapses to compact mode */
+/* minimize button at the LEFT of the sticky time row (inside its label),
+   pointing down: collapses the timebar to compact mode */
 .tl-min {
-  position: absolute;
-  right: 6px;
-  top: 2px;
-  z-index: 5;
-  border: none;
-  background: transparent;
+  border: 1px solid var(--line);
+  background: var(--panel);
   color: var(--dim);
   font-size: 11px;
-  padding: 1px 7px;
+  line-height: 1;
+  padding: 2px 6px;
+  margin-right: 5px;
   border-radius: 4px;
   cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.tl-min:hover {
+  color: var(--accent-contrast);
+  background: var(--accent);
+  border-color: var(--accent);
 }
 
 .tl-min:hover {
@@ -1005,7 +1109,7 @@ select:hover {
 .seg {
   position: absolute;
   top: 3px;
-  bottom: 3px;
+  height: 15px; /* stacked in lanes when segments overlap; top set inline */
   background: var(--seg);
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -1013,7 +1117,7 @@ select:hover {
   overflow: hidden;
   white-space: nowrap;
   font-size: 11px;
-  line-height: 16px;
+  line-height: 14px;
   color: var(--dim);
   cursor: pointer;
 }

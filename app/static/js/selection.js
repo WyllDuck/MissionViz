@@ -243,7 +243,7 @@ function fitPane(p) {
     if (want.pts.length === 1) {
       const partId = [...state.selection][0];
       const mdl = findPart(partId)?.model;
-      const r = mdl ? Math.max(mdl.body_radius, (mdl.body_length + mdl.nose_length) / 2) * MODEL_SCALE : 250;
+      const r = mdl ? Math.max(mdl.body_radius || 1, ((mdl.body_length || 10) + (mdl.nose_length || 0)) / 2) * MODEL_SCALE : 250;
       v.camera.lookAt(want.pts[0], new Cesium.HeadingPitchRange(0, -1.35, r * 3.2));
     } else {
       const bs = Cesium.BoundingSphere.fromPoints(want.pts);

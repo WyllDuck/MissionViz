@@ -47,7 +47,8 @@ function plotDatasets(pane) {
   const out = [];
   for (const s of pane.series || []) {
     const topic = findTopic(s.partId, s.topicName);
-    if (!topic) continue;
+    if (!topic || topic.type === "text") continue; // text topics are not plottable
+    if (topic.type === "scalar" && (topic.series.v || []).some((x) => typeof x !== "number")) continue;
     const key = topicKey(s.partId, s.topicName);
     const color = topicColor(s.partId, s.topicName);
     const ser = topic.series;
@@ -72,6 +73,8 @@ function plotDatasets(pane) {
       pointRadius: pane.showPoints === false ? 0 : 2.5, // data points visible in the plot
       pointHoverRadius: 5,
       tension: 0.1,
+      // sparse/step topics (sample only on change) render as a step line
+      stepped: topic.interp === "step" || topic.const ? "before" : false,
       yAxisID: s.axis || "y",
     });
   }

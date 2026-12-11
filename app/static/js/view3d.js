@@ -1,4 +1,4 @@
-import { state, MODEL_SCALE, TERRAIN_URL, partColor, enuAxes, cssVar, findTopic, showHint, globePanes } from './state.js';
+import { state, MODEL_SCALE, TERRAIN_URL, partColor, enuAxes, cssVar, findTopic, showHint, globePanes, sampleScalar } from './state.js';
 import { applyEntityVisibility, setHoverPart, wireHover, selectionPoints, avgOf } from './selection.js';
 import { refreshMapPills } from './settings.js';
 function frameAllTracks(viewer) {
@@ -27,6 +27,148 @@ function frameAllTracks(viewer) {
       Cesium.Math.toDegrees(north) + 2
     ),
   });
+}
+
+// axis-angle quaternion helper (w,x,y,z)
+function qa(axis, ang) {
+  const n = Math.hypot(axis[0], axis[1], axis[2]) || 1;
+  const h = ang / 2;
+  const s = Math.sin(h);
+  return new Cesium.Quaternion(Math.cos(h), (axis[0] / n) * s, (axis[1] / n) * s, (axis[2] / n) * s);
+}
+// Build the 3D model of a part by kind. All sub-entities are placed in the part's
+// body frame (via the composed ENU∘TF quaternion), so they follow the real attitude.
+function buildPartModel(viewer, part, prop, orient, composedQuat, color, mdl, kind, S) {
+  const Q_FLIP_X = qa([1, 0, 0], Math.PI); // apex/axis pointing down (lazy: Cesium may load after this module)
+  const ents = [];
+  const mat = new Cesium.ColorMaterialProperty(color);
+  const dark = new Cesium.ColorMaterialProperty(Cesium.Color.fromCssColorString("#4b5563"));
+  const localPos = (local) =>
+    new Cesium.CallbackProperty((time) => {
+      const p = prop.getValue(time);
+      if (!p) return undefined;
+      const q = composedQuat(time);
+      const R = q ? Cesium.Matrix3.fromQuaternion(q, new Cesium.Matrix3()) : Cesium.Matrix3.IDENTITY;
+      return Cesium.Cartesian3.add(p, Cesium.Matrix3.multiplyByVector(R, local, new Cesium.Cartesian3()), new Cesium.Cartesian3());
+    }, false);
+  const Z = (v) => new Cesium.Cartesian3(0, 0, v);
+
+  if (kind === "rocket" || kind === "fairing") {
+    const L = mdl.body_length * S;
+    const r = mdl.body_radius * S;
+    // body
+    ents.push(viewer.entities.add({ position: prop, orientation: orient, cylinder: { length: L, topRadius: r, bottomRadius: r, material: mat } }));
+    // nose cone (rockets)
+    if (kind === "rocket" && mdl.nose_length > 0) {
+      ents.push(viewer.entities.add({
+        position: localPos(Z(L / 2)),
+        orientation: orient,
+        cone: { length: mdl.nose_length * S, bottomRadius: r, topRadius: 0, material: mat },
+      }));
+    }
+    if (kind === "rocket") {
+      // engine nozzles with TVC gimbal (tilt while the engine is thrusting)
+      const n = mdl.engines || 1;
+      const thrustTopic = part.topics.find((tp) => /thrust/.test(tp.name));
+      const nozzleLen = r * 1.1;
+      for (let e = 0; e < n; e++) {
+        const ang = (e / Math.max(n, 1)) * Math.PI * 2;
+        const rr = n > 1 ? r * 0.55 : 0;
+        const off = new Cesium.Cartesian3(Math.cos(ang) * rr, Math.sin(ang) * rr, -L / 2 - nozzleLen / 2);
+        const nozzleOrient = new Cesium.CallbackProperty((time) => {
+          const q = composedQuat(time);
+          if (!q) return undefined;
+          let lq = Q_FLIP_X;
+          if (thrustTopic) {
+            const tt = Cesium.JulianDate.secondsDifference(time, state.epoch);
+            if ((sampleScalar(thrustTopic, tt) || 0) > 0) {
+              // TVC: small gimbal oscillation while thrusting
+              const gx = 0.07 * Math.sin(2 * Math.PI * 2.7 * tt);
+              const gy = 0.07 * Math.cos(2 * Math.PI * 3.1 * tt);
+              lq = Cesium.Quaternion.multiply(lq, qa([1, 0, 0], gx), new Cesium.Quaternion());
+              lq = Cesium.Quaternion.multiply(lq, qa([0, 1, 0], gy), new Cesium.Quaternion());
+            }
+          }
+          return Cesium.Quaternion.multiply(q, lq, new Cesium.Quaternion());
+        }, false);
+        ents.push(viewer.entities.add({
+          position: localPos(off),
+          orientation: nozzleOrient,
+          cone: { length: nozzleLen, bottomRadius: r * 0.32, topRadius: r * 0.12, material: dark },
+        }));
+      }
+      // grid fins on the booster
+      if (mdl.fins) {
+        const finH = L * 0.18;
+        for (let f = 0; f < 4; f++) {
+          const a = Math.PI / 4 + (f * Math.PI) / 2;
+          const off = new Cesium.Cartesian3(Math.cos(a) * r * 0.95, Math.sin(a) * r * 0.95, -L / 2 + finH / 2);
+          ents.push(viewer.entities.add({
+            position: localPos(off),
+            orientation: orient,
+            box: { dimensions: new Cesium.Cartesian3(0.08 * S, r * 0.9, finH), material: dark },
+          }));
+        }
+      }
+      // landing legs: deploy when descending low (the return phase)
+      if (mdl.legs) {
+        const legLen = r * 3;
+        for (let f = 0; f < 4; f++) {
+          const a = Math.PI / 4 + (f * Math.PI) / 2;
+          const off = new Cesium.Cartesian3(Math.cos(a) * r * 1.3, Math.sin(a) * r * 1.3, -L / 2);
+          const radial = [Math.cos(a), Math.sin(a), 0];
+          const legOrient = new Cesium.CallbackProperty((time) => {
+            const q = composedQuat(time);
+            if (!q) return undefined;
+            const tilt = qa(radial, 0.6); // ~34 deg outward
+            return Cesium.Quaternion.multiply(q, Cesium.Quaternion.multiply(Q_FLIP_X, tilt, new Cesium.Quaternion()), new Cesium.Quaternion());
+          }, false);
+          const leg = viewer.entities.add({
+            position: localPos(off),
+            orientation: legOrient,
+            cylinder: { length: legLen, topRadius: 0.07 * S, bottomRadius: 0.07 * S, material: dark },
+          });
+          leg.show = new Cesium.CallbackProperty((time) => {
+            const p0 = prop.getValue(time);
+            const p1 = prop.getValue(Cesium.JulianDate.addSeconds(time, -1, new Cesium.JulianDate()));
+            if (!p0 || !p1) return false;
+            const h0 = Cesium.Cartographic.fromCartesian(p0).height;
+            const h1 = Cesium.Cartographic.fromCartesian(p1).height;
+            return h0 < 8000 && h0 - h1 < 0; // low and descending
+          }, false);
+          ents.push(leg);
+        }
+      }
+    }
+  } else if (kind === "satellite") {
+    const b = mdl.body_radius * S;
+    const L = mdl.body_length * S;
+    const span = (mdl.panel_span || 6) * S;
+    ents.push(viewer.entities.add({ position: prop, orientation: orient, box: { dimensions: new Cesium.Cartesian3(2 * b, 2 * b, L), material: mat } }));
+    const panelMat = new Cesium.ColorMaterialProperty(Cesium.Color.fromCssColorString("#1d4ed8"));
+    for (const side of [-1, 1]) {
+      ents.push(viewer.entities.add({
+        position: localPos(new Cesium.Cartesian3(side * (b + span / 2), 0, 0)),
+        orientation: orient,
+        box: { dimensions: new Cesium.Cartesian3(span, 0.12 * S, L * 0.9), material: panelMat },
+      }));
+    }
+  } else if (kind === "boat") {
+    const L = mdl.body_length;
+    const W = mdl.body_radius * 2;
+    const H = mdl.deck_height || 6;
+    ents.push(viewer.entities.add({ position: localPos(Z(H / 2)), orientation: orient, box: { dimensions: new Cesium.Cartesian3(L, W, H), material: mat } }));
+    ents.push(viewer.entities.add({ position: localPos(new Cesium.Cartesian3(-L * 0.2, 0, H + (H * 0.6) / 2)), orientation: orient, box: { dimensions: new Cesium.Cartesian3(L * 0.35, W * 0.6, H * 0.6), material: dark } }));
+    ents.push(viewer.entities.add({ position: localPos(new Cesium.Cartesian3(L * 0.3, 0, H + 8)), orientation: orient, cylinder: { length: 16, topRadius: 0.4, bottomRadius: 0.4, material: dark } }));
+  } else if (kind === "building") {
+    const w = mdl.width || 30;
+    const dp = mdl.depth || 20;
+    const h = mdl.height || 20;
+    ents.push(viewer.entities.add({ position: localPos(Z(h / 2)), orientation: orient, box: { dimensions: new Cesium.Cartesian3(w, dp, h), material: mat } }));
+    if (mdl.antenna)
+      ents.push(viewer.entities.add({ position: localPos(Z(h + mdl.antenna / 2)), orientation: orient, cylinder: { length: mdl.antenna, topRadius: 0.5, bottomRadius: 0.5, material: dark } }));
+  }
+  return ents;
 }
 
 function initGlobeInto(container, pane) {
@@ -101,10 +243,13 @@ function initGlobeInto(container, pane) {
       },
     });
 
-    // 3D model: cylinder body + cone nose, exaggerated. Orientation = ENU frame
-    // at the part composed with the part's TF topic quaternion (w,x,y,z).
-    const mdl = part.model || { body_length: 10, body_radius: 1.5, nose_length: 0 };
-    const S = MODEL_SCALE;
+    // ---- 3D model, by kind (rocket / fairing / satellite / boat / building) ----
+    // Position = the part's position topic (LLA -> ECEF, i.e. relative to Earth).
+    // Orientation = ENU frame at the part composed with the TF quaternion topic,
+    // so the model really pitches/turns with the TF data.
+    const mdl = part.model || { kind: "rocket", body_length: 10, body_radius: 1.5, nose_length: 0 };
+    const kind = mdl.kind || "rocket";
+    const S = kind === "boat" || kind === "building" ? 1 : MODEL_SCALE; // ground/sea vehicles at real size
     const tfTopic = part.topics.find((tp) => tp.name === "TF");
     const tfQuatAt = (time) => {
       if (!tfTopic) return null;
@@ -128,38 +273,7 @@ function initGlobeInto(container, pane) {
       return q ? Cesium.Quaternion.multiply(enuQ, q, new Cesium.Quaternion()) : enuQ;
     };
     const orient = new Cesium.CallbackProperty((time) => composedQuat(time), false);
-    const body = viewer.entities.add({
-      position: prop,
-      orientation: orient,
-      cylinder: {
-        length: mdl.body_length * S,
-        topRadius: mdl.body_radius * S,
-        bottomRadius: mdl.body_radius * S,
-        material: new Cesium.ColorMaterialProperty(color),
-      },
-    });
-    let nose = null;
-    if (mdl.nose_length > 0) {
-      nose = viewer.entities.add({
-        position: new Cesium.CallbackProperty((time) => {
-          const p = prop.getValue(time);
-          if (!p) return undefined;
-          const up = enuAxes(p).up;
-          return Cesium.Cartesian3.add(
-            p,
-            Cesium.Cartesian3.multiplyByScalar(up, (mdl.body_length / 2) * S, new Cesium.Cartesian3()),
-            new Cesium.Cartesian3()
-          );
-        }, false),
-        orientation: orient,
-        cone: {
-          length: mdl.nose_length * S,
-          bottomRadius: mdl.body_radius * S,
-          topRadius: 0.0,
-          material: new Cesium.ColorMaterialProperty(color),
-        },
-      });
-    }
+    const modelEnts = buildPartModel(viewer, part, prop, orient, composedQuat, color, mdl, kind, S);
 
     // TF visualization: ROS-style X(red)/Y(green)/Z(blue) arrows of the part's
     // body frame (ENU at the part, rotated by the TF topic quaternion)
@@ -191,7 +305,7 @@ function initGlobeInto(container, pane) {
     }
 
     marker._isMarker = true;
-    pane.byPart[part.id] = [track, marker, body, nose, ...tf, ...pts].filter(Boolean);
+    pane.byPart[part.id] = [track, marker, ...modelEnts, ...tf, ...pts].filter(Boolean);
     applyEntityVisibility(pane, part.id);
   }
 
@@ -209,7 +323,8 @@ function initGlobeInto(container, pane) {
   if (state.showGraticule) addGraticule(viewer, pane);
   for (const key in state.infoLayers) if (state.infoLayers[key]) createOverlay(pane, key);
   wireHover(pane);
-  applyBaseMapToPane(pane, true); // OpenStreetMap base layer when online
+  applyBaseMapToPane(pane, true); // base map (OSM / satellite) when online
+  if (state.buildingsOn) setBuildings(true); // re-attach to the new pane
   frameAllTracks(viewer);
   const doResize = () => {
     if (viewer.cesiumWidget) viewer.cesiumWidget.resize();
@@ -325,28 +440,40 @@ function setGraticule(on) {
     if (on) addGraticule(p.viewer, p);
   }
 }
-// ---------------- base map: OpenStreetMap (token-free) with bare-ellipsoid fallback ----------------
+// ------------- base map: OpenStreetMap / Esri satellite (token-free), bare-ellipsoid fallback -------------
+// modes: "osm" (OpenStreetMap vector-ish tiles), "sat" (Esri World Imagery), "bare"
+const BASE_MAPS = {
+  osm: () => new Cesium.OpenStreetMapImageryProvider({ url: "https://tile.openstreetmap.org/" }),
+  // Esri World Imagery via tile URL template (ArcGISMapServerImageryProvider was
+  // removed in Cesium 1.148; UrlTemplateImageryProvider works token-free)
+  sat: () =>
+    new Cesium.UrlTemplateImageryProvider({
+      url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      maximumLevel: 19,
+    }),
+};
 async function applyBaseMapToPane(p, quiet) {
   const v = p.viewer;
   if (!v) return;
-  if (p._osmLayer) {
-    try { v.imageryLayers.remove(p._osmLayer, false); } catch (_) {}
-    p._osmLayer = null;
+  if (p._baseLayer) {
+    try { v.imageryLayers.remove(p._baseLayer, false); } catch (_) {}
+    p._baseLayer = null;
   }
-  if (state.baseMap !== "osm") return;
+  const mk = BASE_MAPS[state.baseMap];
+  if (!mk) return;
   try {
-    // Cesium 1.148: constructor-based provider (the fromUrl static was removed)
-    const prov = new Cesium.OpenStreetMapImageryProvider({ url: "https://tile.openstreetmap.org/" });
+    // Cesium 1.148: constructor-based providers (the fromUrl static was removed)
+    const prov = mk();
     await prov.readyPromise;
     // pane may have been rebuilt (split/close/drop) while awaiting: only touch the live viewer
-    if (p.viewer !== v || state.baseMap !== "osm") return;
-    p._osmLayer = v.imageryLayers.addImageryProvider(prov, 0);
+    if (p.viewer !== v || BASE_MAPS[state.baseMap] !== mk) return;
+    p._baseLayer = v.imageryLayers.addImageryProvider(prov, 0);
   } catch (err) {
-    if (p.viewer === v && state.baseMap === "osm" && globePanes()[0] === p) {
+    if (p.viewer === v && state.baseMap !== "bare" && globePanes()[0] === p) {
       state.baseMap = "bare";
       localStorage.setItem("mviz-basemap", "bare");
       refreshMapPills();
-      if (!quiet) showHint("OSM tiles unavailable (offline?) — using the bare ellipsoid");
+      if (!quiet) showHint(`${state.baseMap === "bare" ? "" : ""}Map tiles unavailable (offline?) — using the bare ellipsoid`);
     }
   }
 }
@@ -355,6 +482,122 @@ function setBaseMap(mode, quiet) {
   localStorage.setItem("mviz-basemap", mode);
   refreshMapPills();
   for (const p of globePanes()) applyBaseMapToPane(p, quiet);
+}
+
+// ------------- 3D buildings from OpenStreetMap (Overpass API + Cesium extrusion) -------------
+// NOTE: Cesium's official CesiumOSMBuildings tileset requires a Cesium ion token,
+// which we don't use. Token-free route: query OSM building ways in the current view
+// rectangle via Overpass and extrude them with their `height` tag (fallback:
+// building:levels*3, else 8 m) as Cesium polygons.
+const OVERPASS_URLS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+  "https://overpass.nchc.org.tw/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+];
+function buildingColor(h) {
+  return Cesium.Color.fromHsl(0.58, 0.28, Math.min(0.78, 0.42 + h / 350));
+}
+async function loadBuildings(pane) {
+  const v = pane.viewer;
+  if (!v) return;
+  if (pane._bld) {
+    pane._bld.forEach((e) => v.entities.remove(e));
+    pane._bld = null;
+  }
+  // query a bbox around the camera's ground point, clamped to a max span
+  // (computeViewRectangle can be huge when looking at the horizon)
+  const camCarto = Cesium.Cartographic.fromCartesian(v.camera.positionWC);
+  const clat = Cesium.Math.toDegrees(camCarto.latitude);
+  const clon = Cesium.Math.toDegrees(camCarto.longitude);
+  pane._bldAt = [clat, clon];
+  let halfLat = 0.02;
+  let halfLon = 0.02;
+  try {
+    const rect = v.camera.computeViewRectangle(v.scene.globe.ellipsoid);
+    halfLat = Math.min(Cesium.Math.toDegrees(rect.height) / 2, 0.1);
+    halfLon = Math.min(Cesium.Math.toDegrees(rect.width) / 2, 0.1);
+  } catch (_) {}
+  const bbox = `${clat - halfLat},${clon - halfLon},${clat + halfLat},${clon + halfLon}`;
+  const query = `[out:json][timeout:15];way["building"](${bbox});out geom 800;`; // cap server-side response size
+  let data = null;
+  let lastErr = null;
+  for (const url of OVERPASS_URLS) {
+    for (let attempt = 0; attempt < 2 && !data; attempt++) {
+      try {
+        const r = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: "data=" + encodeURIComponent(query),
+        });
+        if (r.status === 429 || r.status === 502 || r.status === 504) throw new Error("Overpass busy (HTTP " + r.status + ")");
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const txt = await r.text();
+        data = JSON.parse(txt); // throws on HTML error pages
+        break;
+      } catch (e) {
+        lastErr = e;
+        await new Promise((res) => setTimeout(res, 800)); // small backoff before retry/next mirror
+      }
+    }
+    if (data) break;
+  }
+  try {
+    if (!data) throw lastErr || new Error("no Overpass response");
+    const ents = [];
+    for (const el of data.elements || []) {
+      if (el.type !== "way" || !el.geometry || el.geometry.length < 3) continue;
+      const tags = el.tags || {};
+      let hgt = parseFloat(tags.height);
+      if (!Number.isFinite(hgt)) hgt = (parseFloat(tags["building:levels"]) || 3) * 3.0;
+      const pos = el.geometry.map((g) => Cesium.Cartesian3.fromDegrees(g.lon, g.lat, 0));
+      ents.push(
+        v.entities.add({
+          polygon: {
+            hierarchy: pos,
+            extrusionHeight: hgt,
+            material: buildingColor(hgt),
+            outline: false,
+          },
+        })
+      );
+      if (ents.length >= 3000) break;
+    }
+    pane._bld = ents;
+  } catch (e) {
+    showHint("OSM 3D buildings unavailable (offline?): " + e.message);
+  }
+}
+function setBuildings(on) {
+  state.buildingsOn = on;
+  localStorage.setItem("mviz-buildings", on ? "1" : "0");
+  for (const p of globePanes()) {
+    if (on) {
+      if (!p._bldHandler && p.viewer) {
+        p._bldHandler = () => {
+          clearTimeout(p._bldTimer);
+          p._bldTimer = setTimeout(() => {
+            // skip reloads for tiny camera moves (bbox cache would be identical)
+            const c = Cesium.Cartographic.fromCartesian(p.viewer.camera.positionWC);
+            const la = Cesium.Math.toDegrees(c.latitude);
+            const lo = Cesium.Math.toDegrees(c.longitude);
+            if (p._bldAt && Math.abs(la - p._bldAt[0]) < 0.004 && Math.abs(lo - p._bldAt[1]) < 0.004) return;
+            if (state.buildingsOn && p.viewer) loadBuildings(p);
+          }, 1200);
+        };
+        p.viewer.camera.changed.addEventListener(p._bldHandler);
+      }
+      loadBuildings(p);
+    } else {
+      if (p._bldHandler && p.viewer) p.viewer.camera.changed.removeEventListener(p._bldHandler);
+      p._bldHandler = null;
+      clearTimeout(p._bldTimer);
+      if (p._bld && p.viewer) {
+        p._bld.forEach((e) => p.viewer.entities.remove(e));
+        p._bld = null;
+      }
+    }
+  }
 }
 
 async function setTerrain(on, quiet) {
@@ -451,4 +694,4 @@ function applyThemeToViewer(v) {
   }
 }
 
-export { frameAllTracks, initGlobeInto, drawNED, addGraticule, setGraticule, applyBaseMapToPane, setBaseMap, setTerrain, LAYER_STYLE, createOverlay, setInfoLayer, updateInfoLayers, applyThemeToViewer };
+export { frameAllTracks, initGlobeInto, drawNED, addGraticule, setGraticule, applyBaseMapToPane, setBaseMap, setTerrain, loadBuildings, setBuildings, LAYER_STYLE, createOverlay, setInfoLayer, updateInfoLayers, applyThemeToViewer };

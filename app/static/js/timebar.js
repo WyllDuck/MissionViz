@@ -52,7 +52,7 @@ function toggleCompact() {
   document.getElementById("app").classList.toggle("compact-tl", state.compactTL);
   renderTimelineRows(); // events sublevels collapse to the top 4 + row height updates
   const b = document.querySelector(".tl-min");
-  if (b) b.textContent = state.compactTL ? "▸" : "▾";
+  if (b) b.textContent = state.compactTL ? "▴" : "▾";
 }
 
 function buildTimeline(rec) {
@@ -206,18 +206,20 @@ function renderTimelineRows() {
 
   // time axis
   const axis = row("time");
-  axis.querySelector(".tl-label").textContent = "time";
-  const axisLane = axis.querySelector(".tl-lane");
-  // minimize button pinned in the sticky time row → compact mode (time/segments/events stay)
+  const axisLab = axis.querySelector(".tl-label");
+  // minimize button at the LEFT of the sticky time row, pointing down → compact mode
+  // (time/segments/events stay visible)
   const minBtn = document.createElement("button");
   minBtn.className = "tl-min";
-  minBtn.textContent = state.compactTL ? "▸" : "▾";
-  minBtn.title = "Minimize the timebar: keep only time / segments / events";
+  minBtn.textContent = state.compactTL ? "▴" : "▾"; // down = collapse, up = expand back
+  minBtn.title = "Minimize the timebar (keep time / segments / events) — click again to expand";
   minBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     toggleCompact();
   });
-  axisLane.appendChild(minBtn);
+  axisLab.insertBefore(minBtn, axisLab.firstChild);
+  axisLab.appendChild(document.createTextNode("time"));
+  const axisLane = axis.querySelector(".tl-lane");
   const step = niceStep(w);
   for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) {
     const lab = document.createElement("div");
@@ -232,18 +234,34 @@ function renderTimelineRows() {
   }
   add(axis);
 
-  // segments (clamped to the visible window)
+  // segments (clamped to the visible window). Segments may OVERLAP (e.g. the
+  // booster return burn runs while stage-2/kick burns continue) — overlapping
+  // ones are packed into stacked lanes with a greedy interval assignment.
   const segRow = row("segments");
   segRow.querySelector(".tl-label").textContent = "segments";
   const segLane = segRow.querySelector(".tl-lane");
-  for (const s of rec.segments) {
-    const a = Math.max(s.t_start, t0);
-    const b = Math.min(s.t_end, t1);
-    if (b <= a) continue;
+  const visSegs = rec.segments
+    .map((s) => ({ ...s, a: Math.max(s.t_start, t0), b: Math.min(s.t_end, t1) }))
+    .filter((s) => s.b > s.a)
+    .sort((x, y) => x.t_start - y.t_start || x.t_end - y.t_end);
+  const laneEnds = [];
+  for (const s of visSegs) {
+    let lane = laneEnds.findIndex((end) => end <= s.t_start + 1e-9);
+    if (lane < 0) {
+      laneEnds.push(s.t_end);
+      lane = laneEnds.length - 1;
+    } else laneEnds[lane] = s.t_end;
+    s.lane = lane;
+  }
+  const nLanes = Math.max(1, laneEnds.length);
+  const segRowH = Math.max(22, 4 + nLanes * 17);
+  segRow.style.height = segRowH + "px";
+  for (const s of visSegs) {
     const el = document.createElement("div");
     el.className = "seg";
-    el.style.left = Math.max(0, pct(a)) + "%";
-    el.style.width = Math.min(100, pct(b)) - Math.max(0, pct(a)) + "%";
+    el.style.left = Math.max(0, pct(s.a)) + "%";
+    el.style.width = Math.min(100, pct(s.b)) - Math.max(0, pct(s.a)) + "%";
+    el.style.top = 2 + s.lane * 17 + "px";
     el.textContent = s.name;
     el.dataset.t0 = s.t_start;
     el.dataset.t1 = s.t_end;
@@ -263,11 +281,14 @@ function renderTimelineRows() {
     segLane.appendChild(el);
   }
   add(segRow);
+  // the events row sticks right below the (now variable-height) segments row
+  const evStickyTop = 24 + segRowH;
 
   // events: one sublevel per kind (its own shape + color, user-customizable);
   // sublevels are reordered by dragging their legend chips — when collapsed
   // (or in compact timebar mode) only the top 4 sublevels stay visible
   const evRow = row("events");
+  evRow.style.top = evStickyTop + "px"; // sticky offset below the variable-height segments row
   const evLabel = evRow.querySelector(".tl-label");
   const evLane = evRow.querySelector(".tl-lane");
   const kinds = [...new Set(rec.events.map((e) => e.kind || "event"))];
@@ -462,9 +483,10 @@ function renderTimelineRows() {
       const key = topicKey(part.id, topic.name);
       const r = row("topic");
       r.dataset.topic = key;
+      if (topic.const) r.classList.add("const"); // constant variable -> 45° gray zebra
       const lab = r.querySelector(".tl-label");
       const dtype = topicDtype(topic);
-      lab.innerHTML = `<span class="ticon" title="type: ${topic.type} · dtype: ${dtype}">${typeIcon(dtype)}</span><span class="tname">${topic.name}</span><span class="units">${topicUnitsStr(topic, key)}</span>`;
+      lab.innerHTML = `<span class="ticon" title="type: ${topic.type} · dtype: ${dtype}${topic.const ? " · constant" : ""}${topic.interp === "step" ? " · step (sparse samples)" : ""}">${typeIcon(dtype)}</span><span class="tname">${topic.name}</span><span class="units">${topicUnitsStr(topic, key)}</span>${topic.const ? '<span class="const-tag">const</span>' : ""}`;
       lab.draggable = true;
       lab.title = `${topic.type} · ${dtype} · [T+${topic.t_start}s, T+${topic.t_end}s] — drag onto a view to plot, right-click for details`;
       lab.addEventListener("dragstart", (e) => {

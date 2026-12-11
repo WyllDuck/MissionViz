@@ -51,7 +51,11 @@ container. Post-processing only — no simulation, no live streams, no control.
       "t_start": 0.0, "t_end": 600.0,
       "series": { "t": [...], "lat": [...], "lon": [...], "alt": [...] }
       // scalar:      series { t, v }            (v: numbers; int dtype ⇒ bool-like/binary)
-      // quaternion:  series { t, q: [[w,x,y,z],...] }   (topic name "TF", frame "body")
+      //   optional flags: "interp": "step" = sparse (sample only on change; viewer holds
+      //   last value, plots stepped) · "const": true = constant (single sample → gray 45°
+      //   zebra row in the timeline) · "max_points" = per-topic server decimation cap
+      // quaternion:  series { t, q: [[w,x,y,z],...] }   (topic name "TF", frame "body" — REAL
+      //   attitude in the demo data: the generator pitches/tumbles/spins, the model turns)
     }]
   }]
 }
@@ -125,6 +129,14 @@ container. Post-processing only — no simulation, no live streams, no control.
 - `localhost` is IPv6-flaky with pasta/podman port forwarding — use `http://127.0.0.1:8000`.
 - Docker daemon socket is root-only here → build/run with **rootless podman**
   (`podman build -t missionviz-mvp .` / `podman run -d --name missionviz -p 8000:8000 localhost/missionviz-mvp`).
+- Cesium 1.148 removed several provider `fromUrl` statics AND the constructors of some providers:
+  use `new OpenStreetMapImageryProvider({url})`, `new UrlTemplateImageryProvider({url})` for satellite
+  tiles (Esri World Imagery tile URL; `ArcGISMapServerImageryProvider` is NOT a constructor anymore).
+- 3D buildings: `CesiumOSMBuildings` needs a Cesium ion token (we don't use one) → we query OSM via
+  **Overpass** (`view3d.js loadBuildings`, 4 mirrors + retry) and extrude polygons with the `height`
+  tag (fallback levels*3 / 8 m). Overpass is flaky under load (502/429) — graceful hint on failure.
+- ES modules load deferred; never touch `Cesium` at module top level (CDN fallback may not be ready) —
+  build quaternions lazily inside functions.
 
 ## Run / test / package
 

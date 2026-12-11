@@ -347,10 +347,10 @@ function closePane(p) {
 function plotTitle(p) {
   return (p.series || []).map((s) => `${s.partId}/${s.topicName}${s.comp ? ":" + s.comp : ""}`).join("  ");
 }
-// series entries for a freshly dropped topic; quaternion topics can't be plotted
+// series entries for a freshly dropped topic; quaternion/text topics can't be plotted
 function seriesForTopic(partId, topicName) {
   const topic = findTopic(partId, topicName);
-  if (!topic || topic.type === "quaternion") return [];
+  if (!topic || topic.type === "quaternion" || topic.type === "text") return [];
   if (topic.type === "position_lla")
     return [
       { partId, topicName, comp: "alt" },
@@ -362,8 +362,8 @@ function seriesForTopic(partId, topicName) {
 function addSeriesToPlot(p, data) {
   const topic = findTopic(data.part, data.topic);
   if (!topic) return;
-  if (topic.type === "quaternion") {
-    showHint(`cannot plot ${data.part}/${data.topic} (quaternion topic)`);
+  if (topic.type === "quaternion" || topic.type === "text") {
+    showHint(`cannot plot ${data.part}/${data.topic} (${topic.type} topic)`);
     return;
   }
   p.series = p.series || [];

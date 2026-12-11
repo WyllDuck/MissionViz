@@ -18,7 +18,7 @@ BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 DATA_FILE = BASE_DIR.parent / "data" / "recording.json"
 
-MAX_POINTS = 2000  # per topic series served to the browser (LOD, v0)
+MAX_POINTS = 2000  # default per-topic series cap served to the browser (LOD, v0)
 
 
 def decimate_series(series: dict, max_points: int = MAX_POINTS) -> dict:
@@ -30,7 +30,13 @@ def decimate_series(series: dict, max_points: int = MAX_POINTS) -> dict:
 
 
 def prepare(rec: dict) -> dict:
-    """Validate + decimate a recording dict."""
+    """Validate + decimate a recording dict.
+
+    Topics may declare their own "max_points" (e.g. a satellite trajectory with a
+    fine time step). Topics may also be sparse ("interp": "step" — a sample only
+    when the value changes) or constant ("const": true); the browser renders
+    those as step plots / zebra rows.
+    """
     if not isinstance(rec.get("parts"), list) or not rec["parts"]:
         raise HTTPException(400, "recording must have a non-empty 'parts' list")
     for part in rec["parts"]:
@@ -38,7 +44,7 @@ def prepare(rec: dict) -> dict:
             s = topic.get("series")
             if not isinstance(s, dict) or "t" not in s:
                 raise HTTPException(400, f"topic {part.get('id')}/{topic.get('name')} has no series.t")
-            topic["series"] = decimate_series(s)
+            topic["series"] = decimate_series(s, int(topic.get("max_points", MAX_POINTS)))
     return rec
 
 

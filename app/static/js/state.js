@@ -22,7 +22,8 @@ const state = {
   showSidebar: localStorage.getItem("mviz-sidebar") !== "0",
   showTimeline: true,
   compactTL: localStorage.getItem("mviz-compact") === "1",
-  baseMap: localStorage.getItem("mviz-basemap") || "osm", // "osm" | "bare"
+  baseMap: localStorage.getItem("mviz-basemap") || "osm", // "osm" | "sat" | "bare"
+  buildingsOn: localStorage.getItem("mviz-buildings") === "1", // 3D buildings from OSM
   density: parseInt(localStorage.getItem("mviz-density") || "1", 10) || 1, // timeline dot stride
   trace: {}, // partId -> bool (show the part's track on the globe; default true)
   infoLayers: JSON.parse(localStorage.getItem("mviz-layers") || "{}"), // topicKey -> bool
@@ -33,6 +34,7 @@ const state = {
   nedMode: localStorage.getItem("mviz-ned") || "ned", // "ned" | "enu" | "ecef"
   selPane: null, // pane selected for the inspector (plot settings)
   hudTopics: JSON.parse(localStorage.getItem("mviz-hud") || "[]"), // topicKeys stacked in the HUD box
+  hudExpanded: new Set(), // HUD rows expanded to show every component (multi-line)
 };
 const SHAPES = ["circle", "square", "triangle", "diamond", "star", "cross", "pentagon", "hexagon"];
 function polyPoints(n, c, r, rot = -Math.PI / 2, inner = null) {
@@ -120,15 +122,66 @@ function typeIcon(dtype) {
   return `<svg viewBox="0 0 16 16" width="13" height="13"><rect x="0.5" y="0.5" width="15" height="15" rx="3.5" fill="${color}"/><text x="8" y="11.5" text-anchor="middle" font-size="9" font-weight="700" fill="#fff" font-family="sans-serif">${letter}</text></svg>`;
 }
 
-function sampleScalar(topic, t) {
+// value of a topic at time t as display lines [{name, value, unit}].
+// Complex variables (position_lla, quaternion) produce one line per component.
+function topicValueLines(topic, t, key) {
+  const s = topic.series;
+  if (!s.t || !s.t.length) return [{ name: topic.name, value: "—", unit: "" }];
+  const nearest = () => {
+    const arr = s.t;
+    let lo = 0, hi = arr.length - 1;
+    while (hi - lo > 1) {
+      const m = (lo + hi) >> 1;
+      if (arr[m] <= t) lo = m; else hi = m;
+    }
+    return Math.abs(arr[lo] - t) <= Math.abs(arr[hi] - t) ? lo : hi;
+  };
+  if (topic.type === "position_lla") {
+    const i = nearest();
+    return [
+      { name: "lat", value: s.lat[i].toFixed(4), unit: "deg" },
+      { name: "lon", value: s.lon[i].toFixed(4), unit: "deg" },
+      { name: "alt", value: (s.alt[i] / 1000).toFixed(2), unit: "km" },
+    ];
+  }
+  if (topic.type === "quaternion") {
+    const i = nearest();
+    const names = ["w", "x", "y", "z"];
+    return s.q[i].map((x, k) => ({ name: names[k], value: x.toFixed(4), unit: "1" }));
+  }
+  const i = sampleIndexAt(topic, t);
+  if (i < 0) return [{ name: topic.name, value: "—", unit: "" }];
+  const v = s.v[i];
+  const unit = topicUnitsStr(topic, key) || "";
+  if (typeof v === "string") return [{ name: topic.name, value: v, unit }];
+  return [{ name: topic.name, value: v.toFixed(2), unit }];
+}
+
+// sample a scalar topic at time t. Sparse/step topics ("interp": "step" or
+// "const": true) hold their last value (a sample is emitted only when the
+// value changes); others use the nearest sample.
+function sampleIndexAt(topic, t) {
   const arr = topic.series.t;
+  if (!arr.length) return -1;
+  if (topic.interp === "step" || topic.const) {
+    if (arr[arr.length - 1] <= t) return arr.length - 1;
+    let lo = 0, hi = arr.length - 1;
+    while (hi - lo > 1) {
+      const m = (lo + hi) >> 1;
+      if (arr[m] <= t) lo = m; else hi = m;
+    }
+    return lo;
+  }
   let lo = 0, hi = arr.length - 1;
   while (hi - lo > 1) {
     const m = (lo + hi) >> 1;
     if (arr[m] <= t) lo = m; else hi = m;
   }
-  const i = Math.abs(arr[lo] - t) <= Math.abs(arr[hi] - t) ? lo : hi;
-  return topic.series.v[i];
+  return Math.abs(arr[lo] - t) <= Math.abs(arr[hi] - t) ? lo : hi;
+}
+function sampleScalar(topic, t) {
+  const i = sampleIndexAt(topic, t);
+  return i < 0 ? undefined : topic.series.v[i];
 }
 
 function globePanes() {
@@ -178,19 +231,24 @@ function topicValueAt(topic, t, key) {
   const s = topic.series;
   const arr = s.t;
   if (!arr.length) return "—";
-  let lo = 0, hi = arr.length - 1;
-  while (hi - lo > 1) {
-    const m = (lo + hi) >> 1;
-    if (arr[m] <= t) lo = m; else hi = m;
-  }
-  const i = Math.abs(arr[lo] - t) <= Math.abs(arr[hi] - t) ? lo : hi;
+  const i = topic.type === "scalar" ? sampleIndexAt(topic, t) : (() => {
+    let lo = 0, hi = arr.length - 1;
+    while (hi - lo > 1) {
+      const m = (lo + hi) >> 1;
+      if (arr[m] <= t) lo = m; else hi = m;
+    }
+    return Math.abs(arr[lo] - t) <= Math.abs(arr[hi] - t) ? lo : hi;
+  })();
+  if (i < 0) return "—";
   if (topic.type === "position_lla") {
     return `lat ${s.lat[i].toFixed(4)}°, lon ${s.lon[i].toFixed(4)}°, alt ${(s.alt[i] / 1000).toFixed(1)} km`;
   }
   if (topic.type === "quaternion") {
     return `q=[${s.q[i].map((x) => x.toFixed(3)).join(",")}] (w,x,y,z)`;
   }
-  return `${s.v[i].toFixed(2)} ${topicUnitsStr(topic, key)}`;
+  const v = s.v[i];
+  if (typeof v === "string") return v; // text topics
+  return `${v.toFixed(2)} ${topicUnitsStr(topic, key)}`;
 }
 
 function enuAxes(pos) {
@@ -203,4 +261,4 @@ function enuAxes(pos) {
 }
 
 
-export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, topicDtype, typeIcon, globePanes, findPart, findTopic, assignColors, cssVar, brighten, topicKey, hexToRgba, partColor, topicColor, topicUnitsStr, enuAxes, topicValueAt };
+export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, globePanes, findPart, findTopic, assignColors, cssVar, brighten, topicKey, hexToRgba, partColor, topicColor, topicUnitsStr, enuAxes, topicValueAt };

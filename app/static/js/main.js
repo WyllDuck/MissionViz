@@ -7,13 +7,12 @@ import { buildSidePanel, renderPinned, renderProperties, wireSidebar } from "./s
 import { buildMenubar } from "./menubar.js";
 import { setTerrain } from "./view3d.js";
 import { buildTimeline, renderTimelineRows, toggleCompact } from "./timebar.js";
-import { seek, renderHudTopics } from "./clock.js";
+import { seek, renderHudTopics, wireHud } from "./clock.js";
 import { selectOnly, setTrace } from "./selection.js";
 import { setBaseMap } from "./view3d.js";
 import { applyTheme } from "./theme.js";
 import { initTheme } from "./theme.js";
 import { wireToolbar, wireFileInput } from "./toolbar.js";
-import { toggleSidebar } from "./settings.js";
 
 async function start() {
   const rec = await (await fetch("/api/recording")).json();
@@ -46,16 +45,7 @@ async function start() {
     }
   }
   renderHudTopics();
-  // clicking the HUD box opens the settings panel at the HUD topic picker
-  document.getElementById("hud").addEventListener("click", () => {
-    if (!state.showSidebar) toggleSidebar(true);
-    const sec = document.getElementById("sec-hud");
-    if (sec) {
-      sec.scrollIntoView({ behavior: "smooth", block: "center" });
-      sec.classList.add("flash");
-      setTimeout(() => sec.classList.remove("flash"), 1300);
-    }
-  });
+  wireHud(); // HUD drag/minimize/click-to-pick-topics
   document.getElementById("app").classList.toggle("hide-sidebar", !state.showSidebar);
   document.getElementById("app").classList.toggle("compact-tl", state.compactTL);
   state.started = true;

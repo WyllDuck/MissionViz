@@ -65,6 +65,22 @@ Last updated: 2026-12-11. Statuses: ✅ done & browser-verified · 🟡 partial 
 | Top-left 3D overlay customizable: click HUD → settings topic picker; topics stack as name + value@T + units; translucent box, highlight on hover | ✅ | `#hud` (z-50, translucent, hover ring), `mviz-hud`, settings "HUD overlay" section, `renderHudTopics` in `clock.js` |
 | Timebar left column: type icon + name + units per topic (position/quaternion/float/int/bool/text/image/sound/…) | ✅ | `topicDtype` + `typeIcon` in `state.js`, shown in every topic row |
 
+## Round 3 (2026-12-11): orbit, vehicles, map layers, sparse/const data, HUD, segment lanes
+| Request | Status | Where |
+|---|---|---|
+| Simulation runs past SECO: real orbit visible (T+6000 s, ~1.1 orbits, two-body Kepler propagation) | ✅ | generator propagates ECEF after SECO; rates up to 600× |
+| Kick stage as its own vehicle (separates at SECO, lower orbit) | ✅ | part `kick_stage` |
+| Satellite orbit with finer time step (0.25 s, max_points 24000) | ✅ | part `satellite`, 292–535 km elliptical |
+| Better rocket models: TVC gimbal nozzles, engine count, grid fins, landing legs (deploy on low descent), satellite with solar panels, boat, control center building | ✅ | `buildPartModel` in `view3d.js`, model `kind` field |
+| TF actually drives orientation (pitch-over, retro flip, tumble, spin) | ✅ | generator emits real quaternions; renderer composes ENU∘TF |
+| 3D buildings from OpenStreetMap | ✅ (token-free) | Overpass + Cesium polygon extrusion, height-tagged, colored by height; NOTE: Cesium's official `CesiumOSMBuildings` tileset requires an ion token — that's why we use Overpass |
+| Satellite imagery base map | ✅ | Esri World Imagery via UrlTemplateImageryProvider (token-free); pills OSM/Satellite/Bare |
+| Sparse data (sample only on change) + per-topic time step | ✅ | `interp: "step"` hold-last-value sampling, stepped plot lines, per-topic `max_points` decimation in `main.py` |
+| Constant variables shown with topics, gray 45° zebra | ✅ | `const: true` topics (aero/Cd, satellite name/mass, staff count, fw version) → zebra row + `const` tag |
+| Overlapping segments (e.g. return burn during other activities) | ✅ | segments packed into stacked lanes (greedy interval assignment), variable-height sticky row |
+| HUD overlay as a table (name\|value\|unit), multi-line for complex vars, draggable anywhere, fully minimizable, dark + translucent, less translucent on hover | ✅ | `#hud` dark rgba(13,15,20,.48→.85 hover), `#hud-table`, `wireHud` drag/minimize (persisted `mviz-hudpos`/`mviz-hudmin`), click row expands components |
+| Compact timebar button: left side, pointing down | ✅ | `.tl-min` in the time row's label, ▾/▴ |
+
 ## Known limitations / open
 - 2D plots convert to 3D automatically at the 3rd numeric topic (per spec); more than 2 curves on a 2D plot is done by mixing non-numeric topics (e.g. position) — say the word if you want N-curve 2D plots instead.
 - OSM/terrain tiles need internet; the offline container falls back to the bare ellipsoid (by design).

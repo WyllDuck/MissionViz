@@ -6,7 +6,7 @@ import { plotTitle, renderViewports } from './panes.js';
 import { AXIS3 } from './plot3d.js';
 import { setPartVisible, setTrace } from './selection.js';
 import { applyTheme } from './theme.js';
-import { setBaseMap, setTerrain, setGraticule, frameAllTracks } from './view3d.js';
+import { setBaseMap, setTerrain, setGraticule, setBuildings, frameAllTracks } from './view3d.js';
 function buildSidePanel(rec) {
   const nTopics = rec.parts.reduce((a, p) => a + p.topics.length, 0);
   document.getElementById("rec-meta").innerHTML =
@@ -202,6 +202,7 @@ function applyOverrides() {
       for (const en of p.byPart[id]) {
         if (en.cylinder) en.cylinder.material = new Cesium.ColorMaterialProperty(c);
         if (en.cone) en.cone.material = new Cesium.ColorMaterialProperty(c);
+        if (en.box && (findPart(id)?.model?.kind === "boat" || findPart(id)?.model?.kind === "building")) en.box.material = new Cesium.ColorMaterialProperty(c);
         if (en.point) en.point.color = c;
         if (en.polyline && !en._isTF && !en._isHit) en.polyline.material = c;
       }
@@ -277,6 +278,11 @@ function wireSidebar() {
   if (chkG) {
     chkG.checked = state.showGraticule;
     chkG.addEventListener("change", () => setGraticule(chkG.checked));
+  }
+  const chkB = document.getElementById("chk-bld");
+  if (chkB) {
+    chkB.checked = state.buildingsOn;
+    chkB.addEventListener("change", () => setBuildings(chkB.checked));
   }
   document.getElementById("btn-reset-cam").addEventListener("click", () =>
     globePanes().forEach((p) => {
