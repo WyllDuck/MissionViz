@@ -1,0 +1,190 @@
+import { state, findTopic, sampleScalar, cssVar, hexToRgba } from './state.js';
+import { showCtx } from './ctxmenu.js';
+import { renderViewports } from './panes.js';
+const AXIS3 = ["#32d74b", "#448aff", "#ff5252"];
+
+function plot3dPoints(pane) {
+  const axes = (pane.axes || []).map((a) => findTopic(a.partId, a.topicName)).filter(Boolean);
+  if (axes.length < 3) return null;
+  const t0 = axes[0].series.t;
+  const pts = [];
+  for (let i = 0; i < t0.length; i++) {
+    const t = t0[i];
+    if (state.timeSel && (t < state.timeSel.t0 - 1e-9 || t > state.timeSel.t1 + 1e-9)) continue;
+    const v = axes.map((ax) => sampleScalar(ax, t));
+    if (v.some((x) => x == null || !Number.isFinite(x))) continue;
+    pts.push({ t, v });
+  }
+  return pts;
+}
+
+function buildPlot3dInto(body, pane) {
+  const canvas = document.createElement("canvas");
+  canvas.style.cssText = "width:100%;height:100%;display:block";
+  body.appendChild(canvas);
+  pane._canvas3 = canvas;
+  pane._rot = pane._rot || { rx: -0.55, ry: 0.65, s: 1 };
+  const draw = () => drawPlot3d(pane);
+  pane._draw3d = draw;
+  let drag = null;
+  canvas.addEventListener("mousedown", (e) => {
+    drag = { x: e.clientX, y: e.clientY, rx: pane._rot.rx, ry: pane._rot.ry };
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (!drag || !pane._canvas3) return;
+    pane._rot.ry = drag.ry + (e.clientX - drag.x) * 0.01;
+    pane._rot.rx = drag.rx + (e.clientY - drag.y) * 0.01;
+    draw();
+  });
+  window.addEventListener("mouseup", () => (drag = null));
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    pane._rot.s *= e.deltaY > 0 ? 0.9 : 1.1;
+    draw();
+  }, { passive: false });
+  canvas.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const items = [{ info: true, head: true, label: "3D plot — drop order = axis 1 green, 2 blue, 3 red" }];
+    (pane.axes || []).forEach((a, i) =>
+      items.push({ label: `Remove axis ${i + 1}: ${a.partId}/${a.topicName}`, action: () => { pane.axes.splice(i, 1); renderViewports(); } })
+    );
+    items.push({ sep: true }, { label: "Clear all axes", action: () => { pane.axes = []; renderViewports(); } });
+    showCtx(e.clientX, e.clientY, [items]);
+  });
+  const ro = new ResizeObserver(() => draw());
+  ro.observe(body);
+  pane._ro3 = ro;
+  draw();
+}
+
+function drawPlot3d(pane) {
+  const canvas = pane._canvas3;
+  if (!canvas) return;
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  if (!W || !H) return;
+  if (canvas.width !== Math.round(W * dpr)) {
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = cssVar("--panel", "#fff");
+  ctx.fillRect(0, 0, W, H);
+  // legend: axis order colors
+  ctx.font = "11px sans-serif";
+  (pane.axes || []).forEach((a, i) => {
+    ctx.fillStyle = AXIS3[i];
+    ctx.fillText(`${i + 1}· ${a.partId}/${a.topicName}`, 8, 15 + i * 14);
+  });
+  if ((pane.axes || []).length < 3) {
+    ctx.fillStyle = cssVar("--dim", "#888");
+    ctx.fillText(
+      `Drop ${3 - (pane.axes || []).length} more numeric topic(s) onto this pane to build the 3D plot`,
+      8, H / 2 - 6
+    );
+    ctx.fillText("order = axis 1 green · 2 blue · 3 red (NED-style); binary/text topics are rejected", 8, H / 2 + 10);
+    return;
+  }
+  const pts = plot3dPoints(pane);
+  if (!pts || !pts.length) {
+    ctx.fillStyle = cssVar("--dim", "#888");
+    ctx.fillText("no data points in the current time selection", 8, H / 2);
+    return;
+  }
+  const mins = [0, 1, 2].map((i) => Math.min(...pts.map((p) => p.v[i])));
+  const maxs = [0, 1, 2].map((i) => Math.max(...pts.map((p) => p.v[i])));
+  const norm = pts.map((p) => ({
+    t: p.t,
+    v: p.v.map((x, i) => (maxs[i] - mins[i] < 1e-12 ? 0.5 : (x - mins[i]) / (maxs[i] - mins[i]) - 0.5)),
+  }));
+  const { rx, ry, s } = pane._rot;
+  const cy = Math.cos(ry), sy = Math.sin(ry), cx = Math.cos(rx), sx = Math.sin(rx);
+  const f = 3.2;
+  const proj = (v) => {
+    const x1 = v[0] * cy + v[2] * sy;
+    let z = -v[0] * sy + v[2] * cy;
+    const y1 = v[1] * cx - z * sx;
+    z = v[1] * sx + z * cx;
+    const k = (f / (f - z)) * s * Math.min(W, H) * 0.42;
+    return [W / 2 + x1 * k, H / 2 - y1 * k, z];
+  };
+  // unit-cube edges colored by axis direction (x green, y blue, z red)
+  const cIdx = (x, y, z) => (x + 0.5) * 4 + (y + 0.5) * 2 + (z + 0.5);
+  ctx.lineWidth = 1;
+  for (const axis of [0, 1, 2]) {
+    ctx.strokeStyle = hexToRgba(AXIS3[axis], 0.35);
+    for (const a of [-0.5, 0.5]) for (const b of [-0.5, 0.5]) {
+      const p0 = [0, 0, 0];
+      p0[(axis + 1) % 3] = a;
+      p0[(axis + 2) % 3] = b;
+      p0[axis] = -0.5;
+      const p1 = p0.slice();
+      p1[axis] = 0.5;
+      const q0 = proj(p0), q1 = proj(p1);
+      ctx.beginPath();
+      ctx.moveTo(q0[0], q0[1]);
+      ctx.lineTo(q1[0], q1[1]);
+      ctx.stroke();
+    }
+  }
+  // axis arrows from the center + labels
+  ctx.font = "bold 11px sans-serif";
+  for (const [axis, col, lab] of [[0, AXIS3[0], "1"], [1, AXIS3[1], "2"], [2, AXIS3[2], "3"]]) {
+    const d = [0, 0, 0];
+    d[axis] = 0.62;
+    const q0 = proj([0, 0, 0]), q1 = proj(d);
+    ctx.strokeStyle = col;
+    ctx.fillStyle = col;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(q0[0], q0[1]);
+    ctx.lineTo(q1[0], q1[1]);
+    ctx.stroke();
+    ctx.fillText(lab, q1[0] + 3, q1[1] + 3);
+  }
+  // trajectory line in time order
+  ctx.strokeStyle = cssVar("--dim", "#888");
+  ctx.globalAlpha = 0.55;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  norm.forEach((p, i) => {
+    const q = proj(p.v);
+    if (i === 0) ctx.moveTo(q[0], q[1]);
+    else ctx.lineTo(q[0], q[1]);
+  });
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  // data points, far to near; current-time point highlighted
+  const accent = cssVar("--accent", "#2563eb");
+  let cur = null, curD = Infinity;
+  for (const p of norm) {
+    const d = Math.abs(p.t - (state.currentT || 0));
+    if (d < curD) { curD = d; cur = p; }
+  }
+  for (const p of [...norm].sort((a, b) => proj(b.v)[2] - proj(a.v)[2])) {
+    const q = proj(p.v);
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.arc(q[0], q[1], 2.2, 0, 7);
+    ctx.fill();
+  }
+  if (cur) {
+    const q = proj(cur.v);
+    ctx.strokeStyle = cssVar("--danger", "#dc2626");
+    ctx.fillStyle = cssVar("--danger", "#dc2626");
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(q[0], q[1], 5.5, 0, 7);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(q[0], q[1], 2, 0, 7);
+    ctx.fill();
+  }
+}
+
+// ---------------- clock ----------------
+// clock bounds = the selected period if any, else the full recording;
+// range/multiplier follow the playback mode. This is what makes looping
+
+export { AXIS3, plot3dPoints, buildPlot3dInto, drawPlot3d };

@@ -1,6 +1,6 @@
 ---
 name: missionviz
-description: MissionViz data-processing structure and UI style guide. Use when adding importers/recordings, touching app/static/app.js, style.css, or the server — keep the data contract and the visual style consistent.
+description: MissionViz data-processing structure and UI style guide. Use when adding importers/recordings, touching app/static/js/ (ES modules), style.css, or the server — keep the data contract and the visual style consistent.
 ---
 
 # MissionViz skill
@@ -8,7 +8,7 @@ description: MissionViz data-processing structure and UI style guide. Use when a
 ## 1. Data processing structure
 
 **One file = one recording.** The pipeline is: producer script → `data/recording.json`
-→ FastAPI (`app/main.py`, decimates series to ≤2000 points) → browser (`app.js`).
+→ FastAPI (`app/main.py`, decimates series to ≤2000 points) → browser (ES modules in `app/static/js/`, entry `main.js`).
 There is no database; `POST /api/recording` swaps the in-memory recording (File > Open).
 
 Recording schema v0 (`data/recording.json`):
@@ -61,4 +61,4 @@ Professional mission-console look, **light theme by default** (dark toggle kept)
   right-click a curve → remove it.
 
 Keep all colors behind CSS variables in `style.css` (`[data-theme="light"]` / `[data-theme="night"]`)
-so both themes stay consistent; charts read the vars via `cssVar()` in `app.js`.
+so both themes stay consistent; charts read the vars via `cssVar()` in `js/state.js`.

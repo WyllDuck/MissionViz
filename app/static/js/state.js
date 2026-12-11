@@ -1,0 +1,178 @@
+/* global Cesium */
+// shared state + small helpers used by every module
+let paneSeq = 1;
+export function nextPaneId() { return paneSeq++; }
+const PALETTE = ["#ff9500", "#ff3b30", "#af52de", "#5e5ce6", "#32d74b", "#64d2ff"];
+const MODEL_SCALE = 100; // exaggeration so part models are visible when following
+const TERRAIN_URL =
+  "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer";
+const state = {
+  rec: null, epoch: null, parts: {}, partProps: {},
+  dragging: false, theme: "light", started: false,
+  panes: [], cols: 1, rows: 1,
+  master: null, tickHandler: null, currentT: 0,
+  selection: new Set(), follow: true,
+  tView: { t0: 0, t1: 600 }, timeDrag: null, timeSel: null, selDrag: null,
+  mode: localStorage.getItem("mviz-mode") || "loop", rate: 20,
+  pinned: new Set(JSON.parse(localStorage.getItem("mviz-pins") || "[]")),
+  overrides: JSON.parse(localStorage.getItem("mviz-props") || "{}"),
+  contracted: new Set(JSON.parse(localStorage.getItem("mviz-collapsed") || "[]")),
+  partVis: {}, showTF: false, showGraticule: true, terrainOn: false,
+  selected: null, // { kind: 'part'|'topic', partId, topicName? }
+  showSidebar: localStorage.getItem("mviz-sidebar") !== "0",
+  showTimeline: true,
+  compactTL: localStorage.getItem("mviz-compact") === "1",
+  baseMap: localStorage.getItem("mviz-basemap") || "osm", // "osm" | "bare"
+  density: parseInt(localStorage.getItem("mviz-density") || "1", 10) || 1, // timeline dot stride
+  trace: {}, // partId -> bool (show the part's track on the globe; default true)
+  infoLayers: JSON.parse(localStorage.getItem("mviz-layers") || "{}"), // topicKey -> bool
+  // events bar: sublevel per event kind, ordered (drag&drop), shape+color per kind
+  evOrder: JSON.parse(localStorage.getItem("mviz-evorder") || "[]"), // kind[]
+  evStyle: JSON.parse(localStorage.getItem("mviz-evstyle") || "{}"), // kind -> {shape, color}
+  evCollapsed: false,
+  nedMode: localStorage.getItem("mviz-ned") || "ned", // "ned" | "enu" | "ecef"
+  selPane: null, // pane selected for the inspector (plot settings)
+};
+const SHAPES = ["circle", "square", "triangle", "diamond", "star", "cross", "pentagon", "hexagon"];
+function polyPoints(n, c, r, rot = -Math.PI / 2, inner = null) {
+  const pts = [];
+  const steps = inner != null ? n * 2 : n; // star alternates outer/inner radius
+  for (let i = 0; i < steps; i++) {
+    const a = rot + (i * 2 * Math.PI) / steps;
+    const rr = inner != null && i % 2 ? inner : r;
+    pts.push(`${(c + rr * Math.cos(a)).toFixed(1)},${(c + rr * Math.sin(a)).toFixed(1)}`);
+  }
+  return pts.join(" ");
+}
+function shapeSVG(shape, color, size) {
+  const s = size, c = s / 2, r = c - 1;
+  let body;
+  if (shape === "square")
+    body = `<rect x="1.5" y="1.5" width="${s - 3}" height="${s - 3}" fill="${color}"/>`;
+  else if (shape === "cross")
+    body = `<path d="M ${c - 1.6},1 h3.2 v ${c - 1.6} h${c - 1.6} v3.2 h-${c - 1.6} v${c - 1.6} h-3.2 v-${c - 1.6} h-${c - 1.6} z" fill="${color}"/>`;
+  else if (shape === "circle")
+    body = `<circle cx="${c}" cy="${c}" r="${r}" fill="${color}"/>`;
+  else if (shape === "star")
+    body = `<polygon points="${polyPoints(5, c, r, -Math.PI / 2, r * 0.45)}" fill="${color}"/>`;
+  else if (shape === "triangle")
+    body = `<polygon points="${polyPoints(3, c, r)}" fill="${color}"/>`;
+  else if (shape === "diamond")
+    body = `<polygon points="${polyPoints(4, c, r, -Math.PI / 2)}" fill="${color}"/>`;
+  else if (shape === "pentagon")
+    body = `<polygon points="${polyPoints(5, c, r)}" fill="${color}"/>`;
+  else if (shape === "hexagon")
+    body = `<polygon points="${polyPoints(6, c, r, 0)}" fill="${color}"/>`;
+  else body = `<circle cx="${c}" cy="${c}" r="${r}" fill="${color}"/>`;
+  return `<svg width="${s}" height="${s}" viewBox="0 0 ${s} ${s}">${body}</svg>`;
+}
+
+// transient hint toast (rejected drops, offline layers, ...)
+function showHint(msg) {
+  let t = document.getElementById("toast");
+  if (!t) {
+    t = document.createElement("div");
+    t.id = "toast";
+    document.body.appendChild(t);
+  }
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove("show"), 2800);
+}
+
+// a topic usable as a 3D-plot axis: numeric scalar, not binary/bool-like, not text.
+// binary = values only in {0, 1} (e.g. sun/illumination); a step signal like
+// thrust (0 / 2.2e6) is numeric and allowed.
+function isNumericTopic(topic) {
+  if (!topic || topic.type !== "scalar") return false;
+  const v = topic.series.v || [];
+  if (!v.length || !v.every((x) => typeof x === "number" && Number.isFinite(x))) return false;
+  const s = new Set(v);
+  const binary = s.size <= 2 && [...s].every((x) => x === 0 || x === 1);
+  return !binary;
+}
+function sampleScalar(topic, t) {
+  const arr = topic.series.t;
+  let lo = 0, hi = arr.length - 1;
+  while (hi - lo > 1) {
+    const m = (lo + hi) >> 1;
+    if (arr[m] <= t) lo = m; else hi = m;
+  }
+  const i = Math.abs(arr[lo] - t) <= Math.abs(arr[hi] - t) ? lo : hi;
+  return topic.series.v[i];
+}
+
+function globePanes() {
+  return state.panes.filter((p) => p.type === "globe" && p.viewer);
+}
+function findPart(partId) {
+  return state.rec.parts.find((x) => x.id === partId);
+}
+function findTopic(partId, name) {
+  const p = findPart(partId);
+  return p && p.topics.find((t) => t.name === name);
+}
+function assignColors(rec) {
+  rec.parts.forEach((part, i) => {
+    state.parts[part.id] = { color: PALETTE[i % PALETTE.length] };
+    state.partVis[part.id] = true;
+  });
+}
+function cssVar(name, fallback) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
+function brighten(hex, f) {
+  const c = Cesium.Color.fromCssColorString(hex);
+  return new Cesium.Color(Math.min(1, c.red * f), Math.min(1, c.green * f), Math.min(1, c.blue * f), 1);
+}
+
+function topicKey(partId, name) {
+  return partId + "|" + name;
+}
+function hexToRgba(hex, a) {
+  const h = hex.replace("#", "");
+  const n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+function partColor(partId) {
+  return state.overrides[partId]?.color || state.parts[partId]?.color || "#2563eb";
+}
+function topicColor(partId, name) {
+  return state.overrides[topicKey(partId, name)]?.color || partColor(partId);
+}
+function topicUnitsStr(topic, key) {
+  const u = key && state.overrides[key]?.units;
+  if (u) return u;
+  return Array.isArray(topic.units) ? topic.units.join(",") : topic.units;
+}
+function topicValueAt(topic, t, key) {
+  const s = topic.series;
+  const arr = s.t;
+  if (!arr.length) return "—";
+  let lo = 0, hi = arr.length - 1;
+  while (hi - lo > 1) {
+    const m = (lo + hi) >> 1;
+    if (arr[m] <= t) lo = m; else hi = m;
+  }
+  const i = Math.abs(arr[lo] - t) <= Math.abs(arr[hi] - t) ? lo : hi;
+  if (topic.type === "position_lla") {
+    return `lat ${s.lat[i].toFixed(4)}°, lon ${s.lon[i].toFixed(4)}°, alt ${(s.alt[i] / 1000).toFixed(1)} km`;
+  }
+  if (topic.type === "quaternion") {
+    return `q=[${s.q[i].map((x) => x.toFixed(3)).join(",")}] (w,x,y,z)`;
+  }
+  return `${s.v[i].toFixed(2)} ${topicUnitsStr(topic, key)}`;
+}
+
+function enuAxes(pos) {
+  const m = Cesium.Transforms.eastNorthUpToFixedFrame(pos);
+  return {
+    east: Cesium.Matrix3.getColumn(m, 0, new Cesium.Cartesian3()),
+    north: Cesium.Matrix3.getColumn(m, 1, new Cesium.Cartesian3()),
+    up: Cesium.Matrix3.getColumn(m, 2, new Cesium.Cartesian3()),
+  };
+}
+
+
+export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, globePanes, findPart, findTopic, assignColors, cssVar, brighten, topicKey, hexToRgba, partColor, topicColor, topicUnitsStr, enuAxes, topicValueAt };

@@ -1,0 +1,208 @@
+import { state, findTopic, topicKey, topicColor, topicUnitsStr, cssVar } from './state.js';
+import { seek } from './clock.js';
+import { showCtx } from './ctxmenu.js';
+import { renderViewports } from './panes.js';
+const cursorPlugin = {
+  id: "cursor",
+  afterDraw(chart) {
+    if (state.currentT == null || !chart.scales.x || !chart.chartArea) return;
+    const x = chart.scales.x.getPixelForValue(state.currentT);
+    if (x == null) return;
+    const { ctx, chartArea } = chart;
+    ctx.save();
+    ctx.strokeStyle = cssVar("--danger", "#dc2626");
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x, chartArea.top);
+    ctx.lineTo(x, chartArea.bottom);
+    ctx.stroke();
+    // current-data point on every visible curve at the selected time
+    const ring = cssVar("--panel", "#fff");
+    for (const ds of chart.data.datasets) {
+      if (ds.hidden || !ds.data.length) continue;
+      const pts = ds.data;
+      let lo = 0, hi = pts.length - 1;
+      while (hi - lo > 1) {
+        const m = (lo + hi) >> 1;
+        if (pts[m].x <= state.currentT) lo = m; else hi = m;
+      }
+      const i = Math.abs(pts[lo].x - state.currentT) <= Math.abs(pts[hi].x - state.currentT) ? lo : hi;
+      const px = chart.scales.x.getPixelForValue(pts[i].x);
+      const py = chart.scales[ds.yAxisID || "y"].getPixelForValue(pts[i].y);
+      if (px == null || py == null) continue;
+      ctx.beginPath();
+      ctx.arc(px, py, 4.5, 0, 7);
+      ctx.fillStyle = ds.borderColor;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = ring;
+      ctx.stroke();
+    }
+    ctx.restore();
+  },
+};
+
+// one dataset per pane.series entry; a selected period restricts the data shown
+function plotDatasets(pane) {
+  const out = [];
+  for (const s of pane.series || []) {
+    const topic = findTopic(s.partId, s.topicName);
+    if (!topic) continue;
+    const key = topicKey(s.partId, s.topicName);
+    const color = topicColor(s.partId, s.topicName);
+    const ser = topic.series;
+    let arr, label;
+    if (topic.type === "position_lla") {
+      arr = s.comp === "lat" ? ser.lat : s.comp === "lon" ? ser.lon : ser.alt;
+      label = `${s.partId}/position:${s.comp} (${s.comp === "alt" ? "m" : "deg"})`;
+    } else {
+      arr = ser.v;
+      label = `${s.partId}/${topic.name} (${topicUnitsStr(topic, key)})`;
+    }
+    let data = ser.t.map((tv, i) => ({ x: tv, y: arr[i] }));
+    if (state.timeSel)
+      data = data.filter((d) => d.x >= state.timeSel.t0 - 1e-9 && d.x <= state.timeSel.t1 + 1e-9);
+    out.push({
+      label,
+      hidden: !!s.hidden,
+      data,
+      borderColor: color,
+      backgroundColor: color,
+      borderWidth: 1.5,
+      pointRadius: pane.showPoints === false ? 0 : 2.5, // data points visible in the plot
+      pointHoverRadius: 5,
+      tension: 0.1,
+      yAxisID: s.axis || "y",
+    });
+  }
+  return out;
+}
+
+function buildPlotInto(body, pane) {
+  if (typeof Chart === "undefined") {
+    body.textContent = "Chart.js failed to load";
+    return;
+  }
+  const canvas = document.createElement("canvas");
+  body.appendChild(canvas);
+  const text = cssVar("--text", "#1f2328");
+  const dim = cssVar("--dim", "#6b7280");
+  const line = cssVar("--line", "#d8dce2");
+  pane._mk = () => plotDatasets(pane);
+  pane.chart = new Chart(canvas, {
+    type: "line",
+    data: { datasets: pane._mk() },
+    options: {
+      animation: false,
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: { legend: { labels: { color: text, boxWidth: 12 } } },
+      scales: {
+        x: {
+          type: "linear",
+          title: { display: true, text: "t (s)", color: dim },
+          ticks: { color: dim },
+          grid: { color: line },
+          min: state.timeSel ? state.timeSel.t0 : undefined,
+          max: state.timeSel ? state.timeSel.t1 : undefined,
+        },
+        y: { ticks: { color: dim }, grid: { color: line } },
+        y1: {
+          display: pane._mk().some((d) => d.yAxisID === "y1"),
+          position: "right",
+          grid: { drawOnChartArea: false, color: line },
+          ticks: { color: dim },
+          title: { display: true, text: "y2", color: dim },
+        },
+      },
+      onClick: (evt, _els, chart) => {
+        const v = chart.scales.x.getValueForPixel(evt.x);
+        if (v != null) seek(v);
+      },
+    },
+    plugins: [cursorPlugin],
+  });
+  // right-click a curve → remove it / move it to the other y-axis
+  canvas.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const chart = pane.chart;
+    if (!chart || !chart.chartArea || !chart.scales.x) return;
+    const rect = canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    const tx = chart.scales.x.getValueForPixel(px);
+    if (tx == null) return;
+    // nearest visible dataset at that x (by vertical pixel distance)
+    let best = -1;
+    let bestD = 30;
+    chart.data.datasets.forEach((ds, i) => {
+      if (ds.hidden) return;
+      const pts = ds.data;
+      if (!pts.length) return;
+      let lo = 0, hi = pts.length - 1;
+      while (hi - lo > 1) {
+        const m = (lo + hi) >> 1;
+        if (pts[m].x <= tx) lo = m; else hi = m;
+      }
+      for (const k of [lo, hi]) {
+        if (k < 0 || k >= pts.length) continue;
+        const ypix = chart.scales[ds.yAxisID || "y"].getPixelForValue(pts[k].y);
+        const d = Math.abs(ypix - py);
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+    });
+    if (best < 0) return;
+    const idx = best;
+    const ds = chart.data.datasets[idx];
+    const s = (pane.series || [])[idx];
+    showCtx(e.clientX, e.clientY, [
+      [
+        { info: true, head: true, label: ds.label },
+        { label: "Remove curve", action: () => { pane.series.splice(idx, 1); renderViewports(); } },
+        {
+          label: ds.yAxisID === "y1" ? "Move to left axis (y)" : "Move to right axis (y2)",
+          action: () => { if (s) s.axis = ds.yAxisID === "y1" ? "y" : "y1"; renderViewports(); },
+        },
+      ],
+    ]);
+  });
+}
+
+// re-filter/re-color plot data without rebuilding the pane (called on selection change)
+function rebuildPlotData(p) {
+  if (!p.chart || !p._mk) return;
+  p.chart.data.datasets = p._mk();
+  p.chart.options.scales.y1.display = p.chart.data.datasets.some((d) => d.yAxisID === "y1");
+  p.chart.options.scales.x.min = state.timeSel ? state.timeSel.t0 : undefined;
+  p.chart.options.scales.x.max = state.timeSel ? state.timeSel.t1 : undefined;
+  p.chart.update("none");
+}
+
+function refreshChartTheme() {
+  const text = cssVar("--text", "#1f2328");
+  const dim = cssVar("--dim", "#6b7280");
+  const line = cssVar("--line", "#d8dce2");
+  for (const p of state.panes) {
+    if (!p.chart) continue;
+    p.chart.options.plugins.legend.labels.color = text;
+    p.chart.options.scales.x.title.color = dim;
+    p.chart.options.scales.x.ticks.color = dim;
+    p.chart.options.scales.x.grid.color = line;
+    p.chart.options.scales.y.ticks.color = dim;
+    p.chart.options.scales.y.grid.color = line;
+    if (p.chart.options.scales.y1) {
+      p.chart.options.scales.y1.ticks.color = dim;
+      p.chart.options.scales.y1.title.color = dim;
+      p.chart.options.scales.y1.grid.color = line;
+    }
+    p.chart.update("none");
+  }
+}
+
+// ---------------- 3D plot pane: 3 numeric topics dropped in order ----------------
+
+export { cursorPlugin, plotDatasets, buildPlotInto, rebuildPlotData, refreshChartTheme };

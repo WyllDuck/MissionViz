@@ -123,7 +123,10 @@ accent for primary actions.
 ├── scripts/make_trajectory.py        # generates the invented multipart launch
 ├── data/recording.json               # THE data file: parts, topics, events, segments
 ├── app/main.py                       # FastAPI: GET/POST /api/recording + static webapp
-├── app/static/                       # index.html + app.js + style.css (menus, panes, globe, plots, timeline)
+├── app/static/                       # index.html + style.css + js/ ES modules (no build step):
+│   │                                 #   main assembles state, ctxmenu, selection, panes, view3d,
+│   │                                 #   plot2d, plot3d, timebar, clock, settings, menubar, theme, toolbar
+├── app/static/js/                   # one module per visualization area (see AGENTS.md)
 ├── tests/test_api.py                 # pytest smoke tests (TestClient)
 └── docs/                             # full product spec, schema v0, repo skeleton (from planning)
 ```

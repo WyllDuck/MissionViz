@@ -1,0 +1,557 @@
+import { state, partColor, topicColor, topicKey, topicUnitsStr, SHAPES, shapeSVG, globePanes, hexToRgba, PALETTE } from './state.js';
+import { onPartClick, selectOnly, zoomToSelection, setPartVisible, setTrace, refreshSelectionClasses, updateGlobeSelection, setHoverPart } from './selection.js';
+import { showCtx, topicInfoLines, partInfoLines } from './ctxmenu.js';
+import { togglePin, renderProperties } from './settings.js';
+import { plotTopicInNewPane } from './panes.js';
+import { seek, applyClockConfig } from './clock.js';
+import { rebuildPlotData } from './plot2d.js';
+function toggleContract(partId) {
+  state.contracted.has(partId) ? state.contracted.delete(partId) : state.contracted.add(partId);
+  localStorage.setItem("mviz-collapsed", JSON.stringify([...state.contracted]));
+  renderTimelineRows();
+}
+function pct(t) {
+  return ((t - state.tView.t0) / (state.tView.t1 - state.tView.t0)) * 100;
+}
+function tFromEvent(e) {
+  const lane = document.querySelector("#timeline .tl-lane");
+  const rect = lane.getBoundingClientRect();
+  const f = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+  return state.tView.t0 + f * (state.tView.t1 - state.tView.t0);
+}
+function setTView(t0, t1) {
+  state.tView = { t0, t1 };
+  renderTimelineRows();
+  renderTimeSel();
+  updatePlayhead(state.currentT);
+}
+function zoomTimeAround(t, f) {
+  const dur = state.rec.duration_s;
+  const w = Math.min(dur, Math.max(1, (state.tView.t1 - state.tView.t0) * f));
+  let t0 = t - (t - state.tView.t0) * f;
+  t0 = Math.max(0, Math.min(dur - w, t0));
+  setTView(t0, t0 + w);
+}
+function niceStep(w) {
+  for (const s of [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]) if (w / s <= 12) return s;
+  return 3600;
+}
+
+function row(kind) {
+  const r = document.createElement("div");
+  r.className = "tl-row " + kind;
+  r.innerHTML = `<div class="tl-label"></div><div class="tl-lane"></div>`;
+  return r;
+}
+
+function toggleCompact() {
+  state.compactTL = !state.compactTL;
+  localStorage.setItem("mviz-compact", state.compactTL ? "1" : "0");
+  document.getElementById("timeline").classList.toggle("compact", state.compactTL);
+  // compact timebar frees its grid row (auto height = time+segments+events only)
+  document.getElementById("app").classList.toggle("compact-tl", state.compactTL);
+  renderTimelineRows(); // events sublevels collapse to the top 4 + row height updates
+  const b = document.querySelector(".tl-min");
+  if (b) b.textContent = state.compactTL ? "▸" : "▾";
+}
+
+function buildTimeline(rec) {
+  const tl = document.getElementById("timeline");
+  tl.innerHTML = "";
+  tl.classList.toggle("compact", state.compactTL);
+  const ph = document.createElement("div");
+  ph.id = "playhead";
+  tl.appendChild(ph);
+
+  // Wheel over the timeline (trackpad scroll) scrubs time; Ctrl+wheel zooms the
+  // time window around the cursor. Ctrl+drag: zoom into dragged region.
+  // Plain drag: rubber-band SELECT a period (shown on top, typeable). Click: seek.
+  // Double-click on the selection: focus (zoom) into it; elsewhere: reset to full.
+  tl.addEventListener(
+    "wheel",
+    (e) => {
+      // over the topic/part name column: let the list scroll, don't scrub time
+      if (e.target.closest(".tl-label") && !e.ctrlKey && !e.metaKey) return;
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        zoomTimeAround(tFromEvent(e), e.deltaY > 0 ? 1.25 : 0.8);
+      } else {
+        // trackpad scroll over the timebar controls the time being looked at
+        e.preventDefault();
+        const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        seek(state.currentT + d * 0.05);
+      }
+    },
+    { passive: false }
+  );
+  tl.addEventListener("mousedown", (e) => {
+    if (e.target.closest(".tl-label") || e.target.closest(".ev-mark") || e.target.closest(".ev-name") || e.target.closest(".seg")) return;
+    if (e.ctrlKey || e.metaKey) {
+      state.timeDrag = { tA: tFromEvent(e) };
+      e.preventDefault();
+      return;
+    }
+    state.selDrag = { tA: tFromEvent(e), x0: e.clientX, moved: false };
+  });
+  tl.addEventListener("dblclick", (e) => {
+    if (e.ctrlKey || e.metaKey) return;
+    const t = tFromEvent(e);
+    if (state.timeSel && t >= state.timeSel.t0 && t <= state.timeSel.t1) {
+      setTView(state.timeSel.t0, state.timeSel.t1); // focus the selected period
+      state.timeSel = null;
+      renderTimeSel();
+    } else {
+      setTView(0, state.rec.duration_s);
+    }
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (state.timeDrag) {
+      const tB = tFromEvent(e);
+      const a = Math.min(state.timeDrag.tA, tB);
+      const b = Math.max(state.timeDrag.tA, tB);
+      if (b - a > 0.5) setTView(a, b);
+    } else if (state.selDrag) {
+      if (Math.abs(e.clientX - state.selDrag.x0) > 4) {
+        state.selDrag.moved = true;
+        const tB = tFromEvent(e);
+        const a = Math.min(state.selDrag.tA, tB);
+        const b = Math.max(state.selDrag.tA, tB);
+        if (b - a > 0.05) {
+          state.timeSel = { t0: a, t1: b };
+          renderTimeSel();
+        }
+      }
+    }
+  });
+  window.addEventListener("mouseup", () => {
+    if (state.selDrag) {
+      if (!state.selDrag.moved) {
+        seek(state.selDrag.tA); // plain click = seek
+        state.timeSel = null;
+        renderTimeSel();
+      }
+      state.selDrag = null;
+    }
+    state.timeDrag = null;
+  });
+
+  renderTimelineRows();
+}
+
+// the selected period lights up across the whole timeline: event markers, the
+// segment that was clicked, and every topic data point / lifetime line inside it
+function highlightSelection() {
+  const sel = state.timeSel;
+  const inSel = (t) => sel && t >= sel.t0 - 1e-9 && t <= sel.t1 + 1e-9;
+  document.querySelectorAll(".ev-mark, .ev-name, .topic-dot").forEach((el) => {
+    const t = parseFloat(el.dataset.t);
+    el.classList.toggle("in-sel", !isNaN(t) && inSel(t));
+  });
+  document.querySelectorAll(".topic-line").forEach((el) => {
+    const a = parseFloat(el.dataset.t0), b = parseFloat(el.dataset.t1);
+    el.classList.toggle("in-sel", sel && a <= sel.t1 + 1e-9 && b >= sel.t0 - 1e-9);
+  });
+  document.querySelectorAll(".seg").forEach((el) => {
+    const a = parseFloat(el.dataset.t0), b = parseFloat(el.dataset.t1);
+    el.classList.toggle("sel", sel && Math.abs(a - sel.t0) < 0.01 && Math.abs(b - sel.t1) < 0.01);
+  });
+}
+
+function renderTimeSel() {
+  const tl = document.getElementById("timeline");
+  const old = document.getElementById("time-sel");
+  if (old) old.remove();
+  const span = document.getElementById("sel-time");
+  applyClockConfig(); // loop/once bounds follow the selection
+  highlightSelection();
+  // views show only the selected period's data
+  for (const p of state.panes) {
+    if (p.type === "plot" && p.chart) rebuildPlotData(p);
+    if (p.type === "plot3d" && p._draw3d) p._draw3d();
+  }
+  updateGlobeSelection();
+  if (!state.timeSel) {
+    if (span) span.style.display = "none";
+    return;
+  }
+  const lane = tl.querySelector(".tl-lane");
+  const ph = document.getElementById("playhead");
+  const d = document.createElement("div");
+  d.id = "time-sel";
+  const rect = lane.getBoundingClientRect();
+  const tlRect = tl.getBoundingClientRect();
+  const l = Math.min(100, Math.max(0, pct(state.timeSel.t0)));
+  const r = Math.min(100, Math.max(0, pct(state.timeSel.t1)));
+  d.style.left = rect.left - tlRect.left + (l / 100) * rect.width + "px";
+  d.style.width = Math.max(2, ((r - l) / 100) * rect.width) + "px";
+  tl.insertBefore(d, ph);
+  if (span) {
+    span.style.display = "";
+    const i0 = document.getElementById("inp-t0");
+    const i1 = document.getElementById("inp-t1");
+    if (i0) i0.value = state.timeSel.t0.toFixed(1);
+    if (i1) i1.value = state.timeSel.t1.toFixed(1);
+  }
+}
+
+function renderTimelineRows() {
+  const tl = document.getElementById("timeline");
+  const ph = document.getElementById("playhead");
+  tl.querySelectorAll(".tl-row").forEach((r) => r.remove());
+  const rec = state.rec;
+  const dur = rec.duration_s;
+  const { t0, t1 } = state.tView;
+  const w = t1 - t0;
+  const add = (r) => tl.insertBefore(r, ph);
+
+  // time axis
+  const axis = row("time");
+  axis.querySelector(".tl-label").textContent = "time";
+  const axisLane = axis.querySelector(".tl-lane");
+  // minimize button pinned in the sticky time row → compact mode (time/segments/events stay)
+  const minBtn = document.createElement("button");
+  minBtn.className = "tl-min";
+  minBtn.textContent = state.compactTL ? "▸" : "▾";
+  minBtn.title = "Minimize the timebar: keep only time / segments / events";
+  minBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleCompact();
+  });
+  axisLane.appendChild(minBtn);
+  const step = niceStep(w);
+  for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) {
+    const lab = document.createElement("div");
+    lab.className = "axis-lab";
+    lab.style.left = pct(t) + "%";
+    lab.textContent = `T+${Math.round(t)}s`;
+    axisLane.appendChild(lab);
+    const tick = document.createElement("div");
+    tick.className = "axis-tick";
+    tick.style.left = pct(t) + "%";
+    axisLane.appendChild(tick);
+  }
+  add(axis);
+
+  // segments (clamped to the visible window)
+  const segRow = row("segments");
+  segRow.querySelector(".tl-label").textContent = "segments";
+  const segLane = segRow.querySelector(".tl-lane");
+  for (const s of rec.segments) {
+    const a = Math.max(s.t_start, t0);
+    const b = Math.min(s.t_end, t1);
+    if (b <= a) continue;
+    const el = document.createElement("div");
+    el.className = "seg";
+    el.style.left = Math.max(0, pct(a)) + "%";
+    el.style.width = Math.min(100, pct(b)) - Math.max(0, pct(a)) + "%";
+    el.textContent = s.name;
+    el.dataset.t0 = s.t_start;
+    el.dataset.t1 = s.t_end;
+    el.title = `${s.name}: T+${s.t_start}s – T+${s.t_end}s — click to select this period, double-click to focus`;
+    // click = select this segment's period (shown in the top bar, events light up)
+    el.addEventListener("click", () => {
+      state.timeSel = { t0: s.t_start, t1: s.t_end };
+      renderTimeSel();
+    });
+    // double-click = focus (zoom the time window) into the segment
+    el.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      setTView(s.t_start, s.t_end);
+      state.timeSel = null;
+      renderTimeSel();
+    });
+    segLane.appendChild(el);
+  }
+  add(segRow);
+
+  // events: one sublevel per kind (its own shape + color, user-customizable);
+  // sublevels are reordered by dragging their legend chips — when collapsed
+  // (or in compact timebar mode) only the top 4 sublevels stay visible
+  const evRow = row("events");
+  const evLabel = evRow.querySelector(".tl-label");
+  const evLane = evRow.querySelector(".tl-lane");
+  const kinds = [...new Set(rec.events.map((e) => e.kind || "event"))];
+  const order = [
+    ...state.evOrder.filter((k) => kinds.includes(k)),
+    ...kinds.filter((k) => !state.evOrder.includes(k)),
+  ];
+  state.evOrder = order;
+  order.forEach((k, i) => {
+    if (!state.evStyle[k]) state.evStyle[k] = { shape: SHAPES[i % SHAPES.length], color: PALETTE[i % PALETTE.length] };
+  });
+  const evCollapsed = state.compactTL || state.evCollapsed;
+  const manyLevels = order.length > 4;
+  evRow.classList.toggle("collapsed", evCollapsed && manyLevels);
+  const visN = evCollapsed && manyLevels ? 4 : order.length;
+  evRow.style.height = Math.max(38, 6 + visN * 15) + "px";
+  evLabel.classList.add("events-label");
+  evLabel.innerHTML =
+    `<span>events</span><button class="ev-toggle" title="collapse / expand event sublevels">${evCollapsed ? "▸" : "▾"}</button>` +
+    `<div class="ev-legend">` +
+    order
+      .map(
+        (k) =>
+          `<div class="ev-leg-item" draggable="true" data-kind="${k}" title="drag to reorder (top 4 show when collapsed) — right-click to change shape / color">${shapeSVG(state.evStyle[k].shape, state.evStyle[k].color, 10)}<span>${k}</span></div>`
+      )
+      .join("") +
+    `</div>`;
+  evLabel.querySelector(".ev-toggle").addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.evCollapsed = !state.evCollapsed;
+    renderTimelineRows();
+  });
+  const evStyleMenu = (k) => [
+    { info: true, head: true, label: `event sublevel: ${k}` },
+    ...SHAPES.map((sh) => ({
+      label: `${sh}${state.evStyle[k].shape === sh ? " ✓" : ""}`,
+      action: () => {
+        state.evStyle[k].shape = sh;
+        localStorage.setItem("mviz-evstyle", JSON.stringify(state.evStyle));
+        renderTimelineRows();
+      },
+    })),
+    {
+      sep: true,
+    },
+    {
+      label: "color",
+      color: state.evStyle[k].color,
+      action: (v) => {
+        state.evStyle[k].color = v;
+        localStorage.setItem("mviz-evstyle", JSON.stringify(state.evStyle));
+        renderTimelineRows();
+      },
+    },
+  ];
+  evLabel.querySelectorAll(".ev-leg-item").forEach((item) => {
+    const k = item.dataset.kind;
+    item.addEventListener("dragstart", (e) => {
+      e.dataTransfer.setData("application/x-mviz-evkind", k);
+      e.dataTransfer.effectAllowed = "move";
+    });
+    item.addEventListener("dragover", (e) => e.preventDefault());
+    item.addEventListener("drop", (e) => {
+      e.preventDefault();
+      const dragKind = e.dataTransfer.getData("application/x-mviz-evkind");
+      if (!dragKind || dragKind === k) return;
+      const arr = [...state.evOrder];
+      arr.splice(arr.indexOf(dragKind), 1);
+      arr.splice(arr.indexOf(k), 0, dragKind);
+      state.evOrder = arr;
+      localStorage.setItem("mviz-evorder", JSON.stringify(arr));
+      renderTimelineRows();
+    });
+    item.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      showCtx(e.clientX, e.clientY, [evStyleMenu(k)]);
+    });
+  });
+  order.forEach((k, li) => {
+    if (evCollapsed && manyLevels && li >= 4) return; // hidden by CSS anyway; skip markers
+    const st = state.evStyle[k];
+    const sub = document.createElement("div");
+    sub.className = "ev-sublevel";
+    sub.style.top = 3 + li * 15 + "px";
+    sub.dataset.kind = k;
+    for (const ev of rec.events) {
+      if ((ev.kind || "event") !== k || ev.t < t0 || ev.t > t1) continue;
+      const title = `${ev.name} @ T+${ev.t.toFixed(1)}s (${k}) — click to seek, right-click to change shape/color`;
+      const mk = document.createElement("div");
+      mk.className = "ev-mark";
+      mk.style.left = pct(ev.t) + "%";
+      mk.innerHTML = shapeSVG(st.shape, st.color, 11);
+      mk.title = title;
+      mk.dataset.t = ev.t;
+      mk.addEventListener("click", () => seek(ev.t));
+      mk.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        showCtx(e.clientX, e.clientY, [evStyleMenu(k)]);
+      });
+      sub.appendChild(mk);
+      const lab = document.createElement("div");
+      lab.className = "ev-name";
+      lab.style.left = pct(ev.t) + "%";
+      lab.style.color = st.color;
+      lab.textContent = ev.name;
+      lab.title = title;
+      lab.dataset.t = ev.t;
+      lab.addEventListener("click", () => seek(ev.t));
+      sub.appendChild(lab);
+      sub._names = sub._names || [];
+      sub._names.push(lab);
+    }
+    // fade overlapping event names within this sublevel (full opacity on hover)
+    const laneW = evLane.clientWidth || 800;
+    const boxes = (sub._names || []).map((l) => ({ el: l, x: (parseFloat(l.style.left) / 100) * laneW, w: l.textContent.length * 5.6 + 8 }));
+    for (let i = 0; i < boxes.length; i++)
+      for (let j = i + 1; j < boxes.length; j++)
+        if (boxes[i].x < boxes[j].x + boxes[j].w && boxes[j].x < boxes[i].x + boxes[i].w) {
+          boxes[i].el.classList.add("faded");
+          boxes[j].el.classList.add("faded");
+        }
+    evLane.appendChild(sub);
+  });
+  add(evRow);
+
+  // parts + topics
+  for (const part of rec.parts) {
+    const color = partColor(part.id);
+    const contracted = state.contracted.has(part.id);
+    const head = row("part");
+    head.dataset.part = part.id;
+    if (part.parent) head.dataset.hasparent = "1";
+    const headLab = head.querySelector(".tl-label");
+    headLab.innerHTML =
+      `<span class="part-toggle" title="contract / expand">${contracted ? "▸" : "▾"}</span>` +
+      `<input type="checkbox" class="part-vis" ${(state.partVis[part.id] ?? true) ? "checked" : ""} data-part="${part.id}" title="show on globe">` +
+      `<span class="swatch" style="background:${color}"></span>` +
+      `<span class="part-name" title="click to select / follow (shift-click multi)">${part.label}</span>`;
+    headLab.querySelector(".part-toggle").addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleContract(part.id);
+    });
+    headLab.querySelector(".part-vis").addEventListener("change", (e) => setPartVisible(part.id, e.target.checked));
+    headLab.querySelector(".part-name").addEventListener("click", (e) => onPartClick(e, part.id));
+    // hovering a part row in the timeline highlights its 3D track
+    head.addEventListener("mouseenter", () => globePanes().forEach((p) => setHoverPart(p, part.id)));
+    head.addEventListener("mouseleave", () => globePanes().forEach((p) => setHoverPart(p, null)));
+    head.addEventListener("contextmenu", (e) => {
+      if (e.target.classList.contains("part-vis")) return;
+      e.preventDefault();
+      showCtx(e.clientX, e.clientY, [
+        partInfoLines(part),
+        [
+          { sep: true },
+          { label: "Select part", action: () => selectOnly(part.id) },
+          { label: "Zoom to part", action: () => zoomToSelection([part.id]) },
+          { label: (state.partVis[part.id] ?? true) ? "Hide on globe" : "Show on globe", action: () => setPartVisible(part.id, !(state.partVis[part.id] ?? true)) },
+          { label: (state.trace[part.id] ?? true) ? "Hide trace on globe" : "Show trace on globe", action: () => setTrace(part.id, !(state.trace[part.id] ?? true)) },
+        ],
+      ]);
+    });
+    // contracted part: density gradient of active topics per time zone
+    if (contracted) {
+      const lane = head.querySelector(".tl-lane");
+      const NB = 120;
+      const counts = new Array(NB).fill(0);
+      for (const topic of part.topics) {
+        for (let b = 0; b < NB; b++) {
+          const tb = t0 + ((b + 0.5) / NB) * w;
+          if (tb >= topic.t_start && tb <= topic.t_end) counts[b]++;
+        }
+      }
+      const max = Math.max(1, ...counts);
+      const col = partColor(part.id);
+      for (let b = 0; b < NB; b++) {
+        if (!counts[b]) continue;
+        const d = document.createElement("div");
+        d.className = "density";
+        d.style.left = (b / NB) * 100 + "%";
+        d.style.width = 100 / NB + "%";
+        d.style.background = hexToRgba(col, 0.15 + 0.75 * (counts[b] / max));
+        d.title = `${part.id}: ${counts[b]}/${part.topics.length} active topics @ T+${Math.round(t0 + ((b + 0.5) / NB) * w)}s`;
+        lane.appendChild(d);
+      }
+    }
+    add(head);
+
+    if (contracted) continue; // hide this part's topic rows
+
+    for (const topic of part.topics) {
+      const key = topicKey(part.id, topic.name);
+      const r = row("topic");
+      r.dataset.topic = key;
+      const lab = r.querySelector(".tl-label");
+      lab.innerHTML = `<span class="tname">${topic.name}</span><span class="units">${topicUnitsStr(topic, key)}</span>`;
+      lab.draggable = true;
+      lab.title = `${topic.type} [T+${topic.t_start}s, T+${topic.t_end}s] — drag onto a view to plot, right-click for details`;
+      lab.addEventListener("dragstart", (e) => {
+        e.dataTransfer.setData("application/x-mviz-topic", JSON.stringify({ part: part.id, topic: topic.name }));
+        e.dataTransfer.effectAllowed = "copy";
+      });
+      lab.addEventListener("click", () => {
+        state.selected = { kind: "topic", partId: part.id, topicName: topic.name };
+        state.selPane = null;
+        document.querySelectorAll(".pane-head").forEach((h) => h.classList.remove("sel"));
+        document.querySelectorAll(".tl-row.topic").forEach((x) => x.classList.toggle("sel", x.dataset.topic === key));
+        renderProperties();
+      });
+      r.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        showCtx(e.clientX, e.clientY, [
+          topicInfoLines(part, topic),
+          [
+            { sep: true },
+            { label: state.pinned.has(key) ? "Unpin topic" : "Pin topic", action: () => togglePin(key) },
+            { label: "Plot in new pane", action: () => plotTopicInNewPane(part.id, topic.name) },
+            { label: "Copy topic path", action: () => navigator.clipboard && navigator.clipboard.writeText(`${part.id}/${topic.name}`) },
+          ],
+        ]);
+      });
+      // thin 80%-alpha line across the whole active lifetime (clamped to the
+      // visible window), plus a dot at each data point; hover a dot for its value
+      const lane = r.querySelector(".tl-lane");
+      const pcol = topicColor(part.id, topic.name);
+      const la = Math.max(topic.t_start, t0);
+      const lb = Math.min(topic.t_end, t1);
+      if (lb > la) {
+        const line = document.createElement("div");
+        line.className = "topic-line";
+        line.style.left = Math.max(0, pct(la)) + "%";
+        line.style.width = Math.min(100, pct(lb)) - Math.max(0, pct(la)) + "%";
+        line.style.background = pcol;
+        line.title = `${key} active [T+${topic.t_start}s, T+${topic.t_end}s]`;
+        line.dataset.t0 = topic.t_start;
+        line.dataset.t1 = topic.t_end;
+        lane.appendChild(line);
+      }
+      const s = topic.series;
+      // traffic density setting (sidebar pills) controls how many dots are drawn
+      const stride = Math.max(state.density, Math.ceil(s.t.length / 400));
+      for (let k = 0; k < s.t.length; k += stride) {
+        const tk = s.t[k];
+        if (tk < topic.t_start - 1e-6 || tk > topic.t_end + 1e-6) continue;
+        if (tk < t0 || tk > t1) continue;
+        const valStr =
+          topic.type === "position_lla"
+            ? `lat ${s.lat[k].toFixed(4)}°, lon ${s.lon[k].toFixed(4)}°, alt ${(s.alt[k] / 1000).toFixed(2)} km`
+            : topic.type === "quaternion"
+            ? `q=[${s.q[k].map((x) => x.toFixed(2)).join(",")}] (w,x,y,z)`
+            : `${s.v[k]} ${topicUnitsStr(topic, key)}`;
+        const pt = document.createElement("div");
+        pt.className = "topic-dot";
+        pt.style.left = pct(tk) + "%";
+        pt.style.background = pcol;
+        pt.title = `${key}\nT+${tk}s: ${valStr}`;
+        pt.dataset.t = tk;
+        lane.appendChild(pt);
+      }
+      add(r);
+    }
+  }
+  refreshSelectionClasses();
+  document.querySelectorAll(".tl-row.topic").forEach((x) => {
+    if (state.selected?.kind === "topic" && x.dataset.topic === topicKey(state.selected.partId, state.selected.topicName))
+      x.classList.add("sel");
+  });
+  renderTimeSel();
+}
+
+function seekFromEvent(e) {
+  seek(tFromEvent(e));
+}
+
+function updatePlayhead(t) {
+  const tl = document.getElementById("timeline");
+  const lane = tl.querySelector(".tl-lane");
+  const ph = document.getElementById("playhead");
+  if (!lane || !ph) return;
+  const rect = lane.getBoundingClientRect();
+  const tlRect = tl.getBoundingClientRect();
+  const pc = Math.min(100, Math.max(0, pct(t)));
+  ph.style.left = rect.left - tlRect.left + (pc / 100) * rect.width + "px";
+}
+
+
+export { pct, tFromEvent, setTView, zoomTimeAround, niceStep, row, toggleCompact, buildTimeline, highlightSelection, renderTimeSel, renderTimelineRows, seekFromEvent, updatePlayhead, toggleContract };

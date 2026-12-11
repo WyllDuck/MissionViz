@@ -1,0 +1,520 @@
+import { state, nextPaneId, globePanes, findTopic, isNumericTopic, showHint, topicKey, topicUnitsStr } from './state.js';
+import { fitPane, followNow, selectionPoints, avgOf, frameGlobe, applyEntityVisibility } from './selection.js';
+import { initGlobeInto, frameAllTracks, drawNED } from './view3d.js';
+import { buildPlotInto } from './plot2d.js';
+import { buildPlot3dInto } from './plot3d.js';
+import { renderProperties } from './settings.js';
+import { rewireClock } from './clock.js';
+import { showCtx } from './ctxmenu.js';
+function makeProfilePane() {
+  const part =
+    state.rec.parts.find((p) => p.id === "vehicle" && p.topics.some((t) => t.type === "position_lla")) ||
+    state.rec.parts.find((p) => p.topics.some((t) => t.type === "position_lla"));
+  if (!part) return null;
+  return {
+    id: nextPaneId(), type: "plot",
+    series: [{ partId: part.id, topicName: "position", comp: "alt" }],
+    floating: true,
+    // bottom-left, above the FIT/FRM/FRZ cluster and the NED widget
+    fpos: { left: 12, bottom: 208, width: 360, height: 190 },
+  };
+}
+
+function renderViewports() {
+  if (state.master && state.tickHandler) {
+    try {
+      state.master.clock.onTick.removeEventListener(state.tickHandler);
+    } catch (_) { /* master viewer already destroyed */ }
+  }
+  state.master = null;
+  state.tickHandler = null;
+  state.partProps = {};
+  for (const p of state.panes) {
+    if (p._ro) p._ro.disconnect();
+    if (p._ro3) p._ro3.disconnect();
+    if (p._onResize) window.removeEventListener("resize", p._onResize);
+    if (p._handler) p._handler.destroy();
+    if (p.viewer) {
+      p.viewer.trackedEntity = undefined;
+      p.viewer.destroy();
+      p.viewer = null;
+    }
+    if (p.chart) {
+      p.chart.destroy();
+      p.chart = null;
+    }
+  }
+
+  const vp = document.getElementById("viewports");
+  layoutGrid();
+  vp.querySelectorAll(".pane").forEach((el) => el.remove());
+
+  for (const p of state.panes) {
+    const el = document.createElement("div");
+    el.className = "pane";
+    el.innerHTML =
+      `<div class="pane-head"><span class="pane-title"></span>` +
+      `<span class="pane-actions"><button class="pane-btn revert" title="Show the 3D globe in this pane">3D</button>` +
+      `<button class="pane-btn float" title="Float this view over the globe (press again to dock it back)">⤢</button>` +
+      `<button class="pane-btn close" title="Close this pane">✕</button></span></div><div class="pane-body"></div>`;
+    const title = el.querySelector(".pane-title");
+    const body = el.querySelector(".pane-body");
+    p.el = el;
+    p.bodyEl = body;
+    if (p.type === "globe") {
+      title.textContent = "3D view";
+      el.querySelector(".revert").style.display = "none";
+      el.querySelector(".float").style.display = "none";
+      p.camMode = p.camMode || "follow";
+      p.opts = p.opts || { labels: true, traces: true, points: true, frames: state.showTF };
+      initGlobeInto(body, p);
+      // camera tools: bottom-left of the 3D pane (NED widget sits in the corner)
+      const tools = document.createElement("div");
+      tools.className = "pane-tools";
+      tools.innerHTML =
+        `<button data-act="fit" title="Fit the selected part(s) into the window (max zoom)">FIT</button>` +
+        `<button data-act="frame" title="Follow the reference frame of the selected part">FRM</button>` +
+        `<button data-act="freeze" title="Freeze the reference frame at its current position">FRZ</button>`;
+      el.appendChild(tools);
+      tools.querySelector('[data-act="fit"]').addEventListener("click", () => fitPane(p));
+      tools.querySelector('[data-act="frame"]').addEventListener("click", (e) => {
+        p.camMode = p.camMode === "frame" ? "follow" : "frame";
+        e.target.classList.toggle("active", p.camMode === "frame");
+        if (p.camMode === "frame") {
+          p.frozenFrame = null;
+          tools.querySelector('[data-act="freeze"]').classList.remove("active");
+          if (p.viewer.trackedEntity) p.viewer.trackedEntity = undefined;
+        }
+        followNow();
+      });
+      tools.querySelector('[data-act="freeze"]').addEventListener("click", (e) => {
+        if (p.frozenFrame) {
+          p.frozenFrame = null;
+          p.camMode = "follow";
+          e.target.classList.remove("active");
+          followNow();
+        } else {
+          const want = state.selection.size ? selectionPoints(state.currentT) : null;
+          const F0 =
+            want && !want.earth && want.pts.length
+              ? Cesium.Transforms.eastNorthUpToFixedFrame(avgOf(want.pts))
+              : p.viewer.camera._transform;
+          p.frozenFrame = Cesium.Matrix4.clone(F0);
+          p.camMode = "frozen";
+          p.viewer.trackedEntity = undefined;
+          p.viewer.camera.lookAtTransform(p.frozenFrame); // rotation now pivots around the frozen frame
+          e.target.classList.add("active");
+          tools.querySelector('[data-act="frame"]').classList.remove("active");
+        }
+      });
+      // bottom-center view tabs (Home / Top view / Orbit) + KSP-style option chips
+      const vt = document.createElement("div");
+      vt.className = "view-tabs";
+      vt.innerHTML =
+        `<button data-v="home" title="Frame all tracks">Home</button>` +
+        `<button data-v="top" title="Top-down view over the selection (or the globe)">Top view</button>` +
+        `<button data-v="orbit" title="Orbit the selected part">Orbit</button>` +
+        `<span class="vt-sep"></span>` +
+        `<button class="chip" data-c="labels" title="Part labels">Labels</button>` +
+        `<button class="chip" data-c="traces" title="Trajectories (traces)">Traces</button>` +
+        `<button class="chip" data-c="points" title="Data points along the tracks">Points</button>` +
+        `<button class="chip" data-c="frames" title="Part reference frames (TF axes)">Frames</button>`;
+      el.appendChild(vt);
+      p.viewTabs = vt;
+      vt.querySelector('[data-v="home"]').addEventListener("click", () => {
+        p.viewer.trackedEntity = undefined;
+        frameAllTracks(p.viewer);
+        setVTActive(p, "home");
+      });
+      vt.querySelector('[data-v="top"]').addEventListener("click", () => {
+        p.viewer.trackedEntity = undefined;
+        const want = state.selection.size ? selectionPoints(state.currentT) : null;
+        if (want && !want.earth && want.pts.length)
+          p.viewer.camera.lookAt(avgOf(want.pts), new Cesium.HeadingPitchRange(0, -Math.PI / 2, 3e6));
+        else frameGlobe(p.viewer);
+        setVTActive(p, "top");
+      });
+      vt.querySelector('[data-v="orbit"]').addEventListener("click", () => {
+        p.camMode = "follow";
+        p.frozenFrame = null;
+        tools.querySelector('[data-act="frame"]').classList.remove("active");
+        tools.querySelector('[data-act="freeze"]').classList.remove("active");
+        followNow();
+        setVTActive(p, "orbit");
+      });
+      vt.querySelectorAll(".chip").forEach((chip) => {
+        const c = chip.dataset.c;
+        chip.classList.toggle("active", p.opts[c] ?? true);
+        chip.addEventListener("click", () => {
+          p.opts[c] = !(p.opts[c] ?? true);
+          chip.classList.toggle("active", p.opts[c]);
+          for (const id in p.byPart || {}) applyEntityVisibility(p, id);
+        });
+      });
+      // NED orientation widget in the bottom-left corner
+      const ned = document.createElement("canvas");
+      ned.className = "ned";
+      ned.width = 92;
+      ned.height = 92;
+      ned.title = "NED axes as seen in this view";
+      p.nedCanvas = ned;
+      el.appendChild(ned);
+      p.viewer.camera.percentageChanged = 0.001;
+      p.viewer.camera.changed.addEventListener(() => drawNED(p));
+      // click the widget to switch the orientation standard (NED / ENU / ECEF)
+      ned.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const labels = { ned: "NED (North-East-Down)", enu: "ENU (East-North-Up)", ecef: "ECEF (world X-Y-Z)" };
+        showCtx(e.clientX, e.clientY, [
+          [
+            { info: true, head: true, label: "Orientation indicator — click to change" },
+            ...["ned", "enu", "ecef"].map((m) => ({
+              label: labels[m] + (state.nedMode === m ? " ✓" : ""),
+              action: () => {
+                state.nedMode = m;
+                localStorage.setItem("mviz-ned", m);
+                globePanes().forEach((g) => g.nedCanvas && drawNED(g));
+              },
+            })),
+          ],
+        ]);
+      });
+    } else if (p.type === "plot3d") {
+      title.textContent = `3D plot (${(p.axes || []).length}/3 axes)`;
+      el.querySelector(".revert").style.display = "";
+      buildPlot3dInto(body, p);
+    } else {
+      title.textContent = plotTitle(p);
+      buildPlotInto(body, p);
+    }
+    el.querySelector(".close").style.display = state.panes.length > 1 ? "" : "none";
+    el.querySelector(".close").addEventListener("click", () => closePane(p));
+    el.querySelector(".revert").addEventListener("click", () => {
+      if (p.type !== "globe") {
+        p.type = "globe";
+        p.series = null;
+        p.axes = null;
+        renderViewports();
+      }
+    });
+    el.querySelector(".float").addEventListener("click", () => (p.floating ? dockPane(p) : floatPane(p)));
+    // clicking a plot pane's header selects it -> the inspector shows its settings
+    el.querySelector(".pane-head").addEventListener("click", (e) => {
+      if (e.target.closest("button") || (p.type !== "plot" && p.type !== "plot3d")) return;
+      state.selPane = p;
+      document.querySelectorAll(".pane-head").forEach((h) => h.classList.remove("sel"));
+      el.querySelector(".pane-head").classList.add("sel");
+      renderProperties();
+    });
+    body.addEventListener("dragover", (e) => {
+      if ([...e.dataTransfer.types].includes("application/x-mviz-topic")) {
+        e.preventDefault();
+        el.classList.add("drop-target");
+      }
+    });
+    body.addEventListener("dragleave", () => el.classList.remove("drop-target"));
+    body.addEventListener("drop", (e) => {
+      e.preventDefault();
+      el.classList.remove("drop-target");
+      try {
+        dropTopicOnPane(p, JSON.parse(e.dataTransfer.getData("application/x-mviz-topic")), e);
+      } catch (_) { /* ignore bad drops */ }
+    });
+    if (p.floating && p.type !== "globe") floatPane(p);
+    else vp.appendChild(el);
+  }
+  rewireClock();
+  followNow();
+}
+
+function setVTActive(p, v) {
+  if (!p.viewTabs) return;
+  p.viewTabs.querySelectorAll("[data-v]").forEach((b) => b.classList.toggle("active", b.dataset.v === v));
+}
+
+// ---------------- floating panes (plots hover over the globe) ----------------
+function floatPane(p) {
+  p.floating = true;
+  const layer = document.getElementById("float-layer");
+  if (!layer) return;
+  layer.appendChild(p.el);
+  p.el.classList.add("floating");
+  if (!p.fpos) {
+    const i = state.panes.filter((x) => x.floating).length;
+    p.fpos = { left: 60 + i * 36, top: 48 + i * 32, width: 430, height: 270 };
+  }
+  const f = p.fpos;
+  p.el.style.left = f.left != null ? f.left + "px" : "auto";
+  p.el.style.top = f.top != null ? f.top + "px" : "auto";
+  p.el.style.bottom = f.bottom != null ? f.bottom + "px" : "auto";
+  p.el.style.right = "auto";
+  p.el.style.width = f.width + "px";
+  p.el.style.height = f.height + "px";
+  // drag by the header
+  const head = p.el.querySelector(".pane-head");
+  if (head && !head._dragWired) {
+    head._dragWired = true;
+    head.addEventListener("mousedown", (e) => {
+      if (!p.floating || e.target.closest("button")) return;
+      const r = p.el.getBoundingClientRect();
+      const ox = e.clientX - r.left, oy = e.clientY - r.top;
+      const mv = (ev) => {
+        p.fpos.left = ev.clientX - ox;
+        p.fpos.top = ev.clientY - oy;
+        p.fpos.bottom = null;
+        p.el.style.left = p.fpos.left + "px";
+        p.el.style.top = p.fpos.top + "px";
+        p.el.style.bottom = "auto";
+      };
+      const up = () => {
+        window.removeEventListener("mousemove", mv);
+        window.removeEventListener("mouseup", up);
+      };
+      window.addEventListener("mousemove", mv);
+      window.addEventListener("mouseup", up);
+      e.preventDefault();
+    });
+  }
+  layoutGrid();
+}
+function dockPane(p) {
+  p.floating = false;
+  p.el.classList.remove("floating");
+  p.el.style.cssText = "";
+  const vp = document.getElementById("viewports");
+  const gridPanes = state.panes.filter((x) => x !== p && !x.floating && x.el && x.el.parentElement === vp);
+  const idx = state.panes.filter((x) => !x.floating).indexOf(p);
+  const ref = gridPanes[idx + 1];
+  if (ref) vp.insertBefore(p.el, ref.el);
+  else vp.appendChild(p.el);
+  layoutGrid();
+}
+
+function autoLayout() {
+  const n = state.panes.length;
+  if (n <= 1) {
+    state.cols = 1;
+    state.rows = 1;
+  } else if (n === 2) {
+    state.cols = 2;
+    state.rows = 1;
+  } else {
+    state.cols = 2;
+    state.rows = 2;
+  }
+}
+
+// grid layout is derived from the DOCKED panes only: when a pane floats over
+// the globe, the remaining panes re-expand to use the freed space
+function layoutGrid() {
+  const vp = document.getElementById("viewports");
+  const n = state.panes.filter((p) => !p.floating).length;
+  const cols = n <= 1 ? 1 : 2;
+  const rows = n <= 1 ? 1 : n === 2 ? 1 : 2;
+  vp.style.gridTemplateColumns = `repeat(${cols}, minmax(0,1fr))`;
+  vp.style.gridTemplateRows = `repeat(${rows}, minmax(0,1fr))`;
+}
+function splitV() {
+  if (state.panes.length < 4) state.panes.push({ id: nextPaneId(), type: "globe" });
+  if (state.cols < 2) state.cols = 2;
+  else if (state.rows < 2) state.rows = 2;
+  renderViewports();
+}
+function splitH() {
+  if (state.panes.length < 4) state.panes.push({ id: nextPaneId(), type: "globe" });
+  if (state.rows < 2) state.rows = 2;
+  else if (state.cols < 2) state.cols = 2;
+  renderViewports();
+}
+function singleView() {
+  state.panes = [{ id: nextPaneId(), type: "globe" }];
+  state.cols = 1;
+  state.rows = 1;
+  renderViewports();
+}
+function closePane(p) {
+  if (state.panes.length <= 1) return;
+  if (p.type === "globe" && globePanes().length <= 1) {
+    showHint("Keep at least one 3D view open");
+    return;
+  }
+  state.panes = state.panes.filter((x) => x !== p);
+  autoLayout();
+  renderViewports();
+}
+
+// ---------------- plot panes: multi-curve + dual axis + 3D ordered-drop ----------------
+function plotTitle(p) {
+  return (p.series || []).map((s) => `${s.partId}/${s.topicName}${s.comp ? ":" + s.comp : ""}`).join("  ");
+}
+// series entries for a freshly dropped topic; quaternion topics can't be plotted
+function seriesForTopic(partId, topicName) {
+  const topic = findTopic(partId, topicName);
+  if (!topic || topic.type === "quaternion") return [];
+  if (topic.type === "position_lla")
+    return [
+      { partId, topicName, comp: "alt" },
+      { partId, topicName, comp: "lat", hidden: true },
+      { partId, topicName, comp: "lon", hidden: true },
+    ];
+  return [{ partId, topicName }];
+}
+function addSeriesToPlot(p, data) {
+  const topic = findTopic(data.part, data.topic);
+  if (!topic) return;
+  if (topic.type === "quaternion") {
+    showHint(`cannot plot ${data.part}/${data.topic} (quaternion topic)`);
+    return;
+  }
+  p.series = p.series || [];
+  // dual y-axis: a curve with different units than the first goes to the right axis
+  const base = p.series[0];
+  const baseTopic = base && findTopic(base.partId, base.topicName);
+  const sameUnits =
+    baseTopic &&
+    baseTopic.type === topic.type &&
+    topicUnitsStr(baseTopic, topicKey(base.partId, base.topicName)) === topicUnitsStr(topic, topicKey(data.part, data.topic));
+  const axis = sameUnits ? "y" : "y1";
+  if (topic.type === "position_lla") {
+    p.series.push(
+      { partId: data.part, topicName: data.topic, comp: "alt", axis },
+      { partId: data.part, topicName: data.topic, comp: "lat", hidden: true, axis },
+      { partId: data.part, topicName: data.topic, comp: "lon", hidden: true, axis }
+    );
+  } else {
+    p.series.push({ partId: data.part, topicName: data.topic, axis });
+  }
+}
+function addAxisTo3D(p, data) {
+  const topic = findTopic(data.part, data.topic);
+  if (!isNumericTopic(topic)) {
+    showHint(`3D axis rejected — needs a numeric, non-binary scalar topic: ${data.part}/${data.topic}`);
+    return;
+  }
+  p.axes = p.axes || [];
+  if (p.axes.length >= 3) {
+    showHint("3D plot already has 3 axes — right-click the 3D view to remove one");
+    return;
+  }
+  if (p.axes.some((a) => a.partId === data.part && a.topicName === data.topic)) return;
+  p.axes.push({ partId: data.part, topicName: data.topic });
+}
+function dropTopicOnPane(p, data, ev) {
+  const shift = !!(ev && ev.shiftKey);
+  if (p.type === "plot3d") {
+    addAxisTo3D(p, data);
+    renderViewports();
+    return;
+  }
+  if (shift) {
+    // shift-drop a numeric topic = start/extend a 3D plot (drop order = axis 1,2,3)
+    const t0 = findTopic(data.part, data.topic);
+    if (!t0) {
+      showHint(`unknown topic: ${data.part}/${data.topic}`);
+      return;
+    }
+    if (!isNumericTopic(t0)) {
+      showHint(`3D plot axes need numeric scalar topics (binary/text rejected): ${data.part}/${data.topic}`);
+      return;
+    }
+    if (p.type === "globe") {
+      // if a 3D plot pane already exists, extend it instead of opening another one
+      const p3 = state.panes.find((x) => x.type === "plot3d");
+      if (p3) {
+        addAxisTo3D(p3, data);
+        renderViewports();
+        return;
+      }
+      if (state.panes.length < 4) {
+        state.panes.push({ id: nextPaneId(), type: "plot3d", axes: [{ partId: data.part, topicName: data.topic }] });
+        autoLayout();
+      } else {
+        p.type = "plot3d";
+        p.axes = [{ partId: data.part, topicName: data.topic }];
+        p.series = null;
+      }
+    } else {
+      p.type = "plot3d";
+      p.axes = [{ partId: data.part, topicName: data.topic }];
+      p.series = null;
+    }
+    renderViewports();
+    return;
+  }
+  // plain drop, by default:
+  //   1 topic  -> new 2D plot pane
+  //   2 topics -> same 2D plot, 2 curves (dual y-axis if units differ)
+  //   3 numeric topics -> converted to a 3D plot (drop order = axes, green/blue/red)
+  let target = p;
+  if (p.type === "globe") {
+    const existing = [...state.panes].reverse().find(
+      (x) => x.type === "plot" && (x.series || []).length > 0 && (x.series || []).every((s) => isNumericTopic(findTopic(s.partId, s.topicName)))
+    );
+    if (existing && existing.series.length < 3) target = existing;
+    else if (state.panes.length < 4) {
+      const ser0 = seriesForTopic(data.part, data.topic);
+      if (!ser0.length) {
+        showHint(`cannot plot ${data.part}/${data.topic} (quaternion topic)`);
+        return;
+      }
+      state.panes.push({ id: nextPaneId(), type: "plot", series: ser0 });
+      autoLayout();
+      renderViewports();
+      return;
+    }
+  }
+  if (target.type === "plot3d") {
+    addAxisTo3D(target, data);
+    renderViewports();
+    return;
+  }
+  if (target.type === "plot") {
+    const topic = findTopic(data.part, data.topic);
+    const ser = target.series || [];
+    const allNumeric = ser.length > 0 && ser.every((s) => isNumericTopic(findTopic(s.partId, s.topicName)));
+    if (topic && isNumericTopic(topic) && allNumeric && ser.length === 2) {
+      // 3rd numeric topic dropped by default -> 3D plot, drop order = axis 1,2,3
+      target.type = "plot3d";
+      target.axes = [...ser.map((s) => ({ partId: s.partId, topicName: s.topicName })), { partId: data.part, topicName: data.topic }];
+      target.series = null;
+      renderViewports();
+      return;
+    }
+    addSeriesToPlot(target, data);
+    renderViewports();
+    return;
+  }
+  // globe pane with 4 panes already: convert it into a plot pane
+  const ser = seriesForTopic(data.part, data.topic);
+  if (!ser.length) {
+    showHint(`cannot plot ${data.part}/${data.topic} (quaternion topic)`);
+    return;
+  }
+  p.type = "plot";
+  p.series = ser;
+  renderViewports();
+}
+function plotTopicInNewPane(partId, topicName) {
+  const ser = seriesForTopic(partId, topicName);
+  if (!ser.length) {
+    showHint(`cannot plot ${partId}/${topicName} (quaternion topic)`);
+    return;
+  }
+  if (state.panes.length < 4) {
+    state.panes.push({ id: nextPaneId(), type: "plot", series: ser });
+    autoLayout();
+    renderViewports();
+  } else {
+    dropTopicOnPane(state.panes[state.panes.length - 1], { part: partId, topic: topicName });
+  }
+}
+function new3DPlotPane() {
+  if (state.panes.length < 4) {
+    state.panes.push({ id: nextPaneId(), type: "plot3d", axes: [] });
+    autoLayout();
+    renderViewports();
+  } else showHint("4 panes max — close one first");
+}
+
+
+export { renderViewports, setVTActive, floatPane, dockPane, autoLayout, layoutGrid, splitV, splitH, singleView, closePane, plotTitle, seriesForTopic, addSeriesToPlot, addAxisTo3D, dropTopicOnPane, plotTopicInNewPane, new3DPlotPane, makeProfilePane };

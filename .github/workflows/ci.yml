@@ -38,8 +38,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: node --check app/static/app.js
-        run: node --check app/static/app.js
+      - name: syntax-check all frontend ES modules
+        run: |
+          for f in app/static/js/*.js; do
+            echo "checking $f"
+            node --check "$f"
+          done
 
   build-image:
     name: Build container image
