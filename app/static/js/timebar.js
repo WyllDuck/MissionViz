@@ -312,7 +312,7 @@ function renderTimelineRows() {
     order
       .map(
         (k) =>
-          `<div class="ev-leg-item" draggable="true" data-kind="${k}" title="drag to reorder (top 4 show when collapsed) — right-click to change shape / color">${shapeSVG(state.evStyle[k].shape, state.evStyle[k].color, 12)}<span>${k}</span></div>`
+          `<div class="ev-leg-item" draggable="true" data-kind="${k}" title="drag to reorder (top 4 show when collapsed) — right-click to change shape / color"><span class="grip">⠿</span>${shapeSVG(state.evStyle[k].shape, state.evStyle[k].color, 12)}<span>${k}</span></div>`
       )
       .join("") +
     `</div>`;
