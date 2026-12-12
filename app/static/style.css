@@ -993,30 +993,11 @@ select:hover {
   display: none;
 }
 
-/* minimize button at the LEFT of the sticky time row (inside its label),
-   pointing down: collapses the timebar to compact mode */
-.tl-min {
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--dim);
-  font-size: 11px;
-  line-height: 1;
-  padding: 2px 6px;
-  margin-right: 5px;
-  border-radius: 4px;
+/* the left strip of the time/segments/events rows toggles compact mode on click */
+.tl-row.time .tl-label,
+.tl-row.segments .tl-label,
+.tl-row.events .tl-label {
   cursor: pointer;
-  flex: 0 0 auto;
-}
-
-.tl-min:hover {
-  color: var(--accent-contrast);
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
-.tl-min:hover {
-  color: var(--accent);
-  background: var(--hover);
 }
 
 .tl-row.part {
@@ -1396,43 +1377,6 @@ input[type="color"] {
   background: var(--hover);
 }
 
-.ev-legend {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  overflow: hidden;
-}
-
-.ev-leg-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  line-height: 24px;
-  color: var(--dim);
-  cursor: grab;
-  padding: 0 2px;
-  border-radius: 3px;
-  white-space: nowrap;
-  border-bottom: 1px solid var(--line); /* clearly defined row + separation line */
-  text-transform: capitalize; /* capital letter for the event-type names */
-}
-
-.ev-leg-item .grip {
-  color: var(--dim);
-  opacity: 0.7;
-  font-size: 10px;
-}
-
-.ev-leg-item:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.ev-leg-item svg {
-  flex: 0 0 auto;
-}
-
 .ev-sublevel {
   position: absolute;
   left: 0;
@@ -1441,17 +1385,38 @@ input[type="color"] {
   border-bottom: 1px solid var(--line); /* horizontal separation line per event row */
 }
 
-/* grip marker on the left of every event row: the order is mutable (drag) */
-.ev-sublevel::before {
-  content: "⠿";
+/* left head of every event row: grip + shape + event-type name, to the RIGHT of
+   the label strip; its row line coincides with the events list. Draggable. */
+.ev-subhead {
   position: absolute;
-  left: 3px;
-  top: 50%;
-  transform: translateY(-50%);
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 124px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+  border-right: 1px solid var(--line);
+  background: var(--panel2);
+  cursor: grab;
+  white-space: nowrap;
+  overflow: hidden;
+  font-size: 11px;
   color: var(--dim);
-  opacity: 0.55;
+  text-transform: capitalize;
+  z-index: 2;
+}
+
+.ev-subhead .grip {
+  color: var(--dim);
+  opacity: 0.7;
   font-size: 10px;
-  pointer-events: none;
+}
+
+.ev-subhead .ev-kind {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ev-mark {

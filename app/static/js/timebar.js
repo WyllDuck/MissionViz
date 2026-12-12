@@ -51,8 +51,6 @@ function toggleCompact() {
   // compact timebar frees its grid row (auto height = time+segments+events only)
   document.getElementById("app").classList.toggle("compact-tl", state.compactTL);
   renderTimelineRows(); // events sublevels collapse to the top 4 + row height updates
-  const b = document.querySelector(".tl-min");
-  if (b) b.textContent = state.compactTL ? "▴" : "▾";
 }
 
 function buildTimeline(rec) {
@@ -84,8 +82,18 @@ function buildTimeline(rec) {
     },
     { passive: false }
   );
+  // clicking anywhere on the LEFT side (label strip) of the time/segments/events
+  // rows collapses/expands the timebar — no button needed
+  tl.addEventListener("click", (e) => {
+    const lab = e.target.closest(".tl-label");
+    if (!lab) return;
+    const r = lab.closest(".tl-row");
+    if (!r || !(r.classList.contains("time") || r.classList.contains("segments") || r.classList.contains("events"))) return;
+    if (e.target.closest("button") || e.target.closest(".ev-subhead")) return;
+    toggleCompact();
+  });
   tl.addEventListener("mousedown", (e) => {
-    if (e.target.closest(".tl-label") || e.target.closest(".ev-mark") || e.target.closest(".ev-name") || e.target.closest(".seg")) return;
+    if (e.target.closest(".tl-label") || e.target.closest(".ev-mark") || e.target.closest(".ev-name") || e.target.closest(".ev-subhead") || e.target.closest(".seg")) return;
     if (e.ctrlKey || e.metaKey) {
       state.timeDrag = { tA: tFromEvent(e) };
       e.preventDefault();
@@ -204,21 +212,12 @@ function renderTimelineRows() {
   const w = t1 - t0;
   const add = (r) => tl.insertBefore(r, ph);
 
-  // time axis
+  // time axis — no button: clicking the LEFT side of the time/segments/events
+  // rows (their label strip) collapses/expands the timebar (see buildTimeline)
   const axis = row("time");
   const axisLab = axis.querySelector(".tl-label");
-  // minimize button at the LEFT of the sticky time row, pointing down → compact mode
-  // (time/segments/events stay visible)
-  const minBtn = document.createElement("button");
-  minBtn.className = "tl-min";
-  minBtn.textContent = state.compactTL ? "▴" : "▾"; // down = collapse, up = expand back
-  minBtn.title = "Minimize the timebar (keep time / segments / events) — click again to expand";
-  minBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    toggleCompact();
-  });
-  axisLab.insertBefore(minBtn, axisLab.firstChild);
-  axisLab.appendChild(document.createTextNode("time"));
+  axisLab.textContent = "time";
+  axisLab.title = "Click the left side of the timebar to collapse / expand it (keeps time, segments, events)";
   const axisLane = axis.querySelector(".tl-lane");
   const step = niceStep(w);
   for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) {
@@ -306,16 +305,8 @@ function renderTimelineRows() {
   const visN = evCollapsed && manyLevels ? 4 : order.length;
   evRow.style.height = Math.max(38, 4 + visN * 25) + "px"; // sublevels are 25px tall
   evLabel.classList.add("events-label");
-  evLabel.innerHTML =
-    `<span>events</span><button class="ev-toggle" title="collapse / expand event sublevels">${evCollapsed ? "▸" : "▾"}</button>` +
-    `<div class="ev-legend">` +
-    order
-      .map(
-        (k) =>
-          `<div class="ev-leg-item" draggable="true" data-kind="${k}" title="drag to reorder (top 4 show when collapsed) — right-click to change shape / color"><span class="grip">⠿</span>${shapeSVG(state.evStyle[k].shape, state.evStyle[k].color, 12)}<span>${k}</span></div>`
-      )
-      .join("") +
-    `</div>`;
+  evLabel.innerHTML = `<span>events</span><button class="ev-toggle" title="collapse / expand event sublevels">${evCollapsed ? "▸" : "▾"}</button>`;
+  evLabel.title = "Click the left side of the timebar to collapse / expand it";
   evLabel.querySelector(".ev-toggle").addEventListener("click", (e) => {
     e.stopPropagation();
     state.evCollapsed = !state.evCollapsed;
@@ -344,14 +335,29 @@ function renderTimelineRows() {
       },
     },
   ];
-  evLabel.querySelectorAll(".ev-leg-item").forEach((item) => {
-    const k = item.dataset.kind;
-    item.addEventListener("dragstart", (e) => {
+  // each event row (sublevel) has a LEFT head inside the lane: grip + shape + type
+  // name — draggable to reorder (the horizontal line spans the whole row, so it
+  // coincides with the events list), right-click to change shape/color
+  const SUBHEAD_W = 128;
+  const evLeft = (t) => `calc(${SUBHEAD_W}px + (100% - ${SUBHEAD_W}px) * ${(pct(t) / 100).toFixed(5)})`;
+  order.forEach((k, li) => {
+    if (evCollapsed && manyLevels && li >= 4) return; // hidden by CSS anyway; skip markers
+    const st = state.evStyle[k];
+    const sub = document.createElement("div");
+    sub.className = "ev-sublevel";
+    sub.style.top = 2 + li * 25 + "px";
+    sub.dataset.kind = k;
+    const head = document.createElement("div");
+    head.className = "ev-subhead";
+    head.draggable = true;
+    head.innerHTML = `<span class="grip">⠿</span>${shapeSVG(st.shape, st.color, 12)}<span class="ev-kind">${k}</span>`;
+    head.title = "drag to reorder sublevels (top 4 show when collapsed) — right-click to change shape / color";
+    head.addEventListener("dragstart", (e) => {
       e.dataTransfer.setData("application/x-mviz-evkind", k);
       e.dataTransfer.effectAllowed = "move";
     });
-    item.addEventListener("dragover", (e) => e.preventDefault());
-    item.addEventListener("drop", (e) => {
+    head.addEventListener("dragover", (e) => e.preventDefault());
+    head.addEventListener("drop", (e) => {
       e.preventDefault();
       const dragKind = e.dataTransfer.getData("application/x-mviz-evkind");
       if (!dragKind || dragKind === k) return;
@@ -362,24 +368,17 @@ function renderTimelineRows() {
       localStorage.setItem("mviz-evorder", JSON.stringify(arr));
       renderTimelineRows();
     });
-    item.addEventListener("contextmenu", (e) => {
+    head.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       showCtx(e.clientX, e.clientY, [evStyleMenu(k)]);
     });
-  });
-  order.forEach((k, li) => {
-    if (evCollapsed && manyLevels && li >= 4) return; // hidden by CSS anyway; skip markers
-    const st = state.evStyle[k];
-    const sub = document.createElement("div");
-    sub.className = "ev-sublevel";
-    sub.style.top = 2 + li * 25 + "px";
-    sub.dataset.kind = k;
+    sub.appendChild(head);
     for (const ev of rec.events) {
       if ((ev.kind || "event") !== k || ev.t < t0 || ev.t > t1) continue;
       const title = `${ev.name} @ T+${ev.t.toFixed(1)}s (${k}) — click to seek, right-click to change shape/color`;
       const mk = document.createElement("div");
       mk.className = "ev-mark";
-      mk.style.left = pct(ev.t) + "%";
+      mk.style.left = evLeft(ev.t);
       mk.innerHTML = shapeSVG(st.shape, st.color, 13);
       mk.title = title;
       mk.dataset.t = ev.t;
@@ -392,7 +391,7 @@ function renderTimelineRows() {
       sub.appendChild(mk);
       const lab = document.createElement("div");
       lab.className = "ev-name";
-      lab.style.left = pct(ev.t) + "%";
+      lab.style.left = evLeft(ev.t);
       lab.style.color = st.color;
       lab.textContent = ev.name;
       lab.title = title;
@@ -404,7 +403,11 @@ function renderTimelineRows() {
     }
     // fade overlapping event names within this sublevel (full opacity on hover)
     const laneW = evLane.clientWidth || 800;
-    const boxes = (sub._names || []).map((l) => ({ el: l, x: (parseFloat(l.style.left) / 100) * laneW, w: l.textContent.length * 5.6 + 8 }));
+    const boxes = (sub._names || []).map((l) => {
+      const m = l.style.left.match(/\*\s*([\d.]+)\)$/);
+      const f = m ? parseFloat(m[1]) : parseFloat(l.style.left) / 100;
+      return { el: l, x: SUBHEAD_W + f * (laneW - SUBHEAD_W), w: l.textContent.length * 5.6 + 8 };
+    });
     for (let i = 0; i < boxes.length; i++)
       for (let j = i + 1; j < boxes.length; j++)
         if (boxes[i].x < boxes[j].x + boxes[j].w && boxes[j].x < boxes[i].x + boxes[i].w) {
