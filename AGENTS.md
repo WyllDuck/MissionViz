@@ -28,7 +28,7 @@ container. Post-processing only — no simulation, no live streams, no control.
 │   ├── plot2d.js                     # Chart.js 2D plot panes (multi-curve, dual axis, cursor+current points)
 │   ├── plot3d.js                     # 3D plot panes (3 ordered numeric topics, green/blue/red axes)
 │   ├── timebar.js                    # bottom timeline: parts/topics rows, segments, event sublevels, time zoom/selection
-│   ├── clock.js                      # master clock, tick, seek, HUD, cockpit
+│   ├── clock.js                      # master clock, tick, seek, HUD overlay
 │   ├── settings.js                   # right settings/inspector panel (pills, pinned, properties, pane props)
 │   ├── menubar.js / theme.js / toolbar.js  # top bar menus, theming, transport + File>Open
 │   └── package.json                  # {"type":"module"} so `node --check` parses the modules as ESM
@@ -165,7 +165,7 @@ podman build -t missionviz-mvp . && podman run -d --name missionviz -p 8000:8000
    after `await readyPromise` re-check `p.viewer === v` (panes get rebuilt on split/drop).
 2. ✅ Right settings panel (minimizable ⟨/rail), grouped sections + segmented pills + blue primary;
    bottom-center view tabs (Home/Top/Orbit) + chips; bottom-left floating profile plot (default
-   `fpos {left:12, bottom:208}` — above the FIT/NED cluster); bottom-right cockpit readout.
+   `fpos {left:12, bottom:208}` — above the FIT/NED cluster).
 3. ✅ Multi-curve 2D plots + dual y-axis (different units → `y1` right axis; right-click curve =
    remove / move axis; lookup is manual pixel-nearest, not getElementsAtEventForMode).
 4. ✅ 3D plot: **by default** dropping 3 numeric topics (1st → 2D pane, 2nd → 2nd curve, 3rd →

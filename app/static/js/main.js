@@ -34,16 +34,8 @@ async function start() {
   wireToolbar();
   wireFileInput();
   wireSidebar();
-  // default HUD content: the vehicle's position (or the first non-Earth part), if any
-  if (!state.hudTopics.length) {
-    const p =
-      rec.parts.find((x) => x.id === "vehicle" && x.topics.some((t) => t.type === "position_lla")) ||
-      rec.parts.find((x) => x.id !== "earth" && x.topics.some((t) => t.type === "position_lla"));
-    if (p) {
-      state.hudTopics = [p.id + "|position"];
-      localStorage.setItem("mviz-hud", JSON.stringify(state.hudTopics));
-    }
-  }
+  // HUD starts empty: only topics the user picks in the settings picker appear
+  // (the T+ time / vehicle altitude live in the top toolbar, not in the overlay)
   renderHudTopics();
   wireHud(); // HUD drag/minimize/click-to-pick-topics
   document.getElementById("app").classList.toggle("hide-sidebar", !state.showSidebar);

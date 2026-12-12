@@ -49,7 +49,7 @@ Last updated: 2026-12-11. Statuses: ✅ done & browser-verified · 🟡 partial 
 |---|---|---|
 | Light theme, white right-side settings panel, grouped sections | ✅ | `#sidebar` on the right: Display / Traffic density / Recording / Pinned / Inspector |
 | Segmented pill buttons, blue primary actions | ✅ | theme/map/density pills, blue Play + "Reset cameras" |
-| Bottom-left profile plot, bottom-right cockpit, bottom-center view tabs | ✅ | floating alt-profile pane, `#cockpit` (alt/\|v\|/vz), Home/Top/Orbit tabs |
+| Bottom-left profile plot, bottom-center view tabs | ✅ | floating alt-profile pane, Home/Top/Orbit tabs (cockpit overlay removed 2026-12-12) |
 | Minimizable sidebar and timebar | ✅ | ⟨ button + rail; ▾ timebar button (compact) |
 | Slim top bar | ✅ | menubar + transport merged into one 33 px row (was 74 px) |
 | Events as colored shapes (circle/square/triangle/…) customizable per sublevel, top-4 when collapsed, drag&drop to order | ✅ | one sublevel per event `kind`, 8 shapes + color picker (right-click), legend chips draggable, collapsed (or compact mode) shows top 4 only |
@@ -62,7 +62,7 @@ Last updated: 2026-12-11. Statuses: ✅ done & browser-verified · 🟡 partial 
 | Event icons overflow fixed, event sublevels 70% taller | ✅ | 25 px sublevels, 13 px icons, `overflow:hidden` |
 | Colliding event names hidden, hover reveals full name | ✅ | `.ev-name.faded {opacity:0}`, hover → 1 + bg |
 | Day/night toggle as icon + MissionViz logo | ✅ | inline SVG logo in `#brand`; sun/moon icon button (CSS-driven by theme) |
-| Top-left 3D overlay customizable: click HUD → settings topic picker; topics stack as name + value@T + units; translucent box, highlight on hover | ✅ | `#hud` (z-50, translucent, hover ring), `mviz-hud`, settings "HUD overlay" section, `renderHudTopics` in `clock.js` |
+| Top-left 3D overlay customizable: click HUD → settings topic picker; topics stack as name + value@T + units; translucent box, highlight on hover. No default T+/altitude — starts empty | ✅ | `#hud` (z-50, dark translucent, hover ring), `mviz-hud`, settings "HUD overlay" section, `renderHudTopics` in `clock.js` |
 | Timebar left column: type icon + name + units per topic (position/quaternion/float/int/bool/text/image/sound/…) | ✅ | `topicDtype` + `typeIcon` in `state.js`, shown in every topic row |
 
 ## Round 3 (2026-12-11): orbit, vehicles, map layers, sparse/const data, HUD, segment lanes

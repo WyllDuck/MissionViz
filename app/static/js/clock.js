@@ -38,7 +38,7 @@ function onTick(clock) {
   for (const p of globePanes()) if (p.nedCanvas) drawNED(p);
   updateInfoLayers();
   updateHud(t);
-  updateCockpit(t);
+
   updatePlayhead(t);
   updatePinnedValues(t);
   followTick();
@@ -51,29 +51,6 @@ function onTick(clock) {
   }
 }
 
-// cockpit readout (bottom-right): alt / speed / vertical speed of the followed part
-function updateCockpit(t) {
-  const el = document.getElementById("cockpit");
-  if (!el) return;
-  const id = [...state.selection][0] || "vehicle";
-  const prop = state.partProps[id];
-  if (!prop) {
-    el.textContent = "";
-    return;
-  }
-  const jd = (dt) => Cesium.JulianDate.addSeconds(state.epoch, t + dt, new Cesium.JulianDate());
-  const p0 = prop.getValue(jd(0));
-  if (!p0) {
-    el.textContent = "";
-    return;
-  }
-  const p1 = prop.getValue(jd(-1)) || p0;
-  const c0 = Cesium.Cartographic.fromCartesian(p0);
-  const c1 = Cesium.Cartographic.fromCartesian(p1);
-  const speed = Cesium.Cartesian3.distance(p0, p1);
-  const vz = c0.height - c1.height; // per 1 s step
-  el.textContent = `${id}\nalt ${(c0.height / 1000).toFixed(2)} km · |v| ${speed.toFixed(0)} m/s · vz ${vz >= 0 ? "+" : ""}${vz.toFixed(0)} m/s`;
-}
 
 function seek(t) {
   if (state.timeSel) t = Math.max(state.timeSel.t0, Math.min(state.timeSel.t1, t)); // clamp to selection
@@ -94,22 +71,8 @@ function seek(t) {
 }
 
 function updateHud(t) {
-  document.getElementById("hud-time").textContent = `T+ ${t.toFixed(1)} s`;
-  const vprop = state.partProps["vehicle"];
-  const hudV = document.getElementById("hud-vehicle");
-  if (vprop) {
-    const p = vprop.getValue(Cesium.JulianDate.addSeconds(state.epoch, t, new Cesium.JulianDate()));
-    if (p) {
-      const c = Cesium.Cartographic.fromCartesian(p);
-      hudV.textContent = `vehicle alt ${(c.height / 1000).toFixed(1)} km`;
-    }
-  }
-  const sel = state.selected;
-  document.getElementById("hud-sel").textContent = sel
-    ? sel.kind === "topic"
-      ? `${sel.partId}/${sel.topicName}: ${topicValueAt(findTopic(sel.partId, sel.topicName), t, topicKey(sel.partId, sel.topicName))}`
-      : `${sel.partId} selected`
-    : "";
+  // the HUD overlay shows ONLY the user-picked topics (table below the head);
+  // T+ time / vehicle altitude live in the top toolbar, not here anymore
   if (state.master) {
     try {
       const clock = state.master.clock;
@@ -236,4 +199,4 @@ function wireHud() {
   document.getElementById("hud-pill").addEventListener("click", () => minimizeHud(false));
 }
 
-export { applyClockConfig, rewireClock, onTick, updateCockpit, seek, updateHud, renderHudTopics, updateHudTopicValues, wireHud };
+export { applyClockConfig, rewireClock, onTick, seek, updateHud, renderHudTopics, updateHudTopicValues, wireHud };

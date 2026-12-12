@@ -65,8 +65,7 @@ accent for primary actions.
     points**, hover cross-highlight with the timeline. Camera tools
     bottom-left (FIT/FRM/FRZ), **NED widget** in the corner, **bottom-center
     view tabs** (Home / Top view / Orbit) plus KSP-style chips (Labels /
-    Traces / Points / Frames), and a **cockpit readout** bottom-right (alt,
-    |v|, vz of the followed part).
+    Traces / Points / Frames).
   - **2D plot panes**: drop several topics onto one pane for **multi-curve
     plots**; curves with different units automatically go to a **second
     right-hand y-axis** (right-click a curve to remove it or move axes).

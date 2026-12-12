@@ -52,8 +52,6 @@ Professional mission-console look, **light theme by default** (dark toggle kept)
 - **Bottom-center view tabs** on the 3D view (Home · Top view · Orbit camera presets), plus
   KSP-style option chips (labels, traces, points, frames).
 - **Bottom-left**: small floating profile plot (altitude vs time) hanging over the globe.
-- **Bottom-right**: cockpit/inspector readout over the 3D view (alt, speed, vertical speed of the
-  followed part).
 - Base map = **OpenStreetMap** (`Cesium.OpenStreetMapImageryProvider`, token-free); terrain with
   depth and graticule as extra layers; offline container keeps the plain ellipsoid.
 - Timeline at the bottom owns parts/topics; time/segments/events rows stay sticky; compact mode

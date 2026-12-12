@@ -640,26 +640,6 @@ select:hover {
   margin: 0 2px;
 }
 
-/* cockpit readout, bottom-right of the viewports */
-#cockpit {
-  position: absolute;
-  right: 12px;
-  bottom: 10px;
-  z-index: 10;
-  background: var(--hud-bg);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  box-shadow: var(--shadow);
-  padding: 7px 12px;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--text);
-  pointer-events: none;
-  backdrop-filter: blur(4px);
-  white-space: pre;
-  line-height: 1.55;
-}
-
 .pane-body {
   position: relative;
   flex: 1;
@@ -715,13 +695,6 @@ select:hover {
 .hud-label {
   font-weight: 700;
   color: #ffffff;
-}
-
-#hud-time,
-#hud-vehicle,
-#hud-sel {
-  color: #c8ccd2;
-  font-variant-numeric: tabular-nums;
 }
 
 #hud-min {
