@@ -303,10 +303,11 @@ function renderTimelineRows() {
   const manyLevels = order.length > 4;
   evRow.classList.toggle("collapsed", evCollapsed && manyLevels);
   const visN = evCollapsed && manyLevels ? 4 : order.length;
-  evRow.style.height = Math.max(38, 4 + visN * 25) + "px"; // sublevels are 25px tall
+  evRow.style.height = Math.max(38, 4 + 25 + visN * 25) + "px"; // header row + sublevels (25px each)
   evLabel.classList.add("events-label");
-  evLabel.innerHTML = `<span>events</span><button class="ev-toggle" title="collapse / expand event sublevels">${evCollapsed ? "▸" : "▾"}</button>`;
+  evLabel.innerHTML = `<span>events</span><button class="ev-toggle" title="collapse / expand event sublevels">${evCollapsed ? "▸" : "▾"}</button><div class="ev-side"></div>`;
   evLabel.title = "Click the left side of the timebar to collapse / expand it";
+  const evSide = evLabel.querySelector(".ev-side");
   evLabel.querySelector(".ev-toggle").addEventListener("click", (e) => {
     e.stopPropagation();
     state.evCollapsed = !state.evCollapsed;
@@ -335,20 +336,18 @@ function renderTimelineRows() {
       },
     },
   ];
-  // each event row (sublevel) has a LEFT head inside the lane: grip + shape + type
-  // name — draggable to reorder (the horizontal line spans the whole row, so it
-  // coincides with the events list), right-click to change shape/color
-  const SUBHEAD_W = 128;
-  const evLeft = (t) => `calc(${SUBHEAD_W}px + (100% - ${SUBHEAD_W}px) * ${(pct(t) / 100).toFixed(5)})`;
+  // each event row (sublevel) has its type name on the LEFT side (label column),
+  // vertically aligned with the row — grip + shape + name, draggable to reorder,
+  // right-click to change shape/color; the row line spans the full width so it
+  // coincides with the events list
+  const EV_HEAD_H = 25; // "EVENTS ▾" header row at the top of the label column
   order.forEach((k, li) => {
     if (evCollapsed && manyLevels && li >= 4) return; // hidden by CSS anyway; skip markers
     const st = state.evStyle[k];
-    const sub = document.createElement("div");
-    sub.className = "ev-sublevel";
-    sub.style.top = 2 + li * 25 + "px";
-    sub.dataset.kind = k;
+    // left-column head, aligned with the lane sublevel row
     const head = document.createElement("div");
     head.className = "ev-subhead";
+    head.style.top = EV_HEAD_H + li * 25 + "px";
     head.draggable = true;
     head.innerHTML = `<span class="grip">⠿</span>${shapeSVG(st.shape, st.color, 12)}<span class="ev-kind">${k}</span>`;
     head.title = "drag to reorder sublevels (top 4 show when collapsed) — right-click to change shape / color";
@@ -372,13 +371,17 @@ function renderTimelineRows() {
       e.preventDefault();
       showCtx(e.clientX, e.clientY, [evStyleMenu(k)]);
     });
-    sub.appendChild(head);
+    evSide.appendChild(head);
+    const sub = document.createElement("div");
+    sub.className = "ev-sublevel";
+    sub.style.top = 2 + EV_HEAD_H + li * 25 + "px";
+    sub.dataset.kind = k;
     for (const ev of rec.events) {
       if ((ev.kind || "event") !== k || ev.t < t0 || ev.t > t1) continue;
       const title = `${ev.name} @ T+${ev.t.toFixed(1)}s (${k}) — click to seek, right-click to change shape/color`;
       const mk = document.createElement("div");
       mk.className = "ev-mark";
-      mk.style.left = evLeft(ev.t);
+      mk.style.left = pct(ev.t) + "%";
       mk.innerHTML = shapeSVG(st.shape, st.color, 13);
       mk.title = title;
       mk.dataset.t = ev.t;
@@ -391,7 +394,7 @@ function renderTimelineRows() {
       sub.appendChild(mk);
       const lab = document.createElement("div");
       lab.className = "ev-name";
-      lab.style.left = evLeft(ev.t);
+      lab.style.left = pct(ev.t) + "%";
       lab.style.color = st.color;
       lab.textContent = ev.name;
       lab.title = title;
@@ -403,11 +406,7 @@ function renderTimelineRows() {
     }
     // fade overlapping event names within this sublevel (full opacity on hover)
     const laneW = evLane.clientWidth || 800;
-    const boxes = (sub._names || []).map((l) => {
-      const m = l.style.left.match(/\*\s*([\d.]+)\)$/);
-      const f = m ? parseFloat(m[1]) : parseFloat(l.style.left) / 100;
-      return { el: l, x: SUBHEAD_W + f * (laneW - SUBHEAD_W), w: l.textContent.length * 5.6 + 8 };
-    });
+    const boxes = (sub._names || []).map((l) => ({ el: l, x: (parseFloat(l.style.left) / 100) * laneW, w: l.textContent.length * 5.6 + 8 }));
     for (let i = 0; i < boxes.length; i++)
       for (let j = i + 1; j < boxes.length; j++)
         if (boxes[i].x < boxes[j].x + boxes[j].w && boxes[j].x < boxes[i].x + boxes[i].w) {

@@ -1008,6 +1008,7 @@ select:hover {
   gap: 8px;
   color: var(--dim);
   font-size: 12px;
+  position: relative; /* hosts the event-type list (ev-side) on the left */
 }
 
 .tl-label .part-vis {
@@ -1358,18 +1359,32 @@ input[type="color"] {
   border-bottom: 1px solid var(--line); /* horizontal separation line per event row */
 }
 
-/* left head of every event row: grip + shape + event-type name, to the RIGHT of
-   the label strip; its row line coincides with the events list. Draggable. */
+/* event-type list on the LEFT side (label column), one row per event sublevel,
+   vertically aligned with the event rows in the lane — the horizontal line of
+   each row coincides with the events list. Grip shows the order is mutable. */
+.tl-row.events .tl-label {
+  display: block;
+  padding-top: 4px;
+}
+
+.ev-side {
+  position: absolute;
+  top: 25px; /* below the "EVENTS ▾" header row */
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
 .ev-subhead {
   position: absolute;
   left: 0;
-  top: 0;
-  bottom: 0;
-  width: 124px;
+  right: 0;
+  height: 25px;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 4px;
+  gap: 5px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
   border-right: 1px solid var(--line);
   background: var(--panel2);
   cursor: grab;
@@ -1378,13 +1393,18 @@ input[type="color"] {
   font-size: 11px;
   color: var(--dim);
   text-transform: capitalize;
-  z-index: 2;
+}
+
+.ev-subhead:hover {
+  background: var(--hover);
+  color: var(--text);
 }
 
 .ev-subhead .grip {
   color: var(--dim);
   opacity: 0.7;
   font-size: 10px;
+  flex: 0 0 auto;
 }
 
 .ev-subhead .ev-kind {
