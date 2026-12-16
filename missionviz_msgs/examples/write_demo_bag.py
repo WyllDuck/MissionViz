@@ -3,6 +3,11 @@
     python -m missionviz_msgs.examples.write_demo_bag
         -> data/recordings/invented-ascent-multipart.bag
 
+Written with the append-style `Rosbag` builder: messages are appended to the
+bag instance as they are computed, and the .bag file is materialized (atomically)
+when the `with` block exits — the same pattern a Jupyter notebook can use to
+publish a recording incrementally.
+
 Scenario (all invented, plausible-looking):
   - stage 1 (booster) burns 0-150 s, MECO-1, staging at 152 s; the booster then
     does a retrograde flip and falls back toward a drone ship at sea (impact ~481 s)
@@ -19,12 +24,14 @@ text/consts std_msgs/String. Catalog latched on /mviz/meta, one
 missionviz_msgs/Event per event on /mviz/events. Launch site 0 N, 52.78 W.
 """
 
+import json
 import math
 from pathlib import Path
 
 import numpy as np
 
-from ..bagio import write_bag
+from ..bagio import ROS_TYPE_FOR_KIND, EVENTS_TOPIC, META_TOPIC, meta_fields, topic_path
+from ..rosbag import Rosbag
 
 DT = 0.5          # s
 T = 6000.0        # s, recording duration (ascent ~520 s + ~1.1 orbits after SECO)
@@ -540,9 +547,27 @@ def build_demo_recording() -> dict:
 
 def main() -> None:
     rec = build_demo_recording()
-    path = write_bag(OUT, rec)
+    # Emit with the append-style builder — in a notebook you would append each
+    # message right after computing it instead of assembling `rec` first.
+    with Rosbag(OUT, epoch=rec["epoch"]) as bag:
+        # latched catalog (rostopic pub -l style)
+        bag.append(META_TOPIC, 0.0, latching=True,
+                   msg_type="missionviz_msgs/RecordingMeta", fields=meta_fields(rec))
+        # one Event message per event
+        for ev in rec["events"]:
+            bag.append(EVENTS_TOPIC, float(ev["t"]), msg_type="missionviz_msgs/Event",
+                       fields={"t": float(ev["t"]), "name": ev["name"], "kind": ev.get("kind", ""),
+                               "payload_json": json.dumps(ev.get("payload", {}))})
+        # series topics: /mviz/<part>/<topic>, appended per part as computed
+        for part in rec["parts"]:
+            for topic in part["topics"]:
+                s = topic["series"]
+                bag.append_series(topic_path(part["id"], topic["name"]),
+                                  ROS_TYPE_FOR_KIND[topic["type"]],
+                                  frame=topic.get("frame", ""),
+                                  t=s["t"], **{k: v for k, v in s.items() if k != "t"})
     n_msgs = sum(len(t["series"]["t"]) for p in rec["parts"] for t in p["topics"])
-    print(f"wrote {path} ({path.stat().st_size/1024/1024:.1f} MB, {len(rec['parts'])} parts, "
+    print(f"wrote {OUT} ({OUT.stat().st_size/1024/1024:.1f} MB, {len(rec['parts'])} parts, "
           f"{sum(len(p['topics']) for p in rec['parts'])} topics, {len(rec['events'])} events, "
           f"{n_msgs} messages)")
 

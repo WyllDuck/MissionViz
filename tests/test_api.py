@@ -222,3 +222,116 @@ def test_upload_invalid_rejected():
     assert r.status_code == 400
     r = client.post("/api/recording?filename=x.json", content=b"#ROSBAG V2.0\n{}")
     assert r.status_code == 400
+
+
+# ---------------- Rosbag builder + reload/watch ----------------
+
+from pathlib import Path  # noqa: E402
+
+from rosbags.rosbag1 import Reader  # noqa: E402
+
+from missionviz_msgs import Rosbag, get_typestore  # noqa: E402
+from app import main as main_mod  # noqa: E402
+
+
+def _mini_rec(name="mini", extra_topic=False, duration=10.0):
+    topics = [{
+        "name": "position", "type": "position_lla", "units": ["deg", "deg", "m"],
+        "frame": "LLA", "t_start": 0.0, "t_end": duration,
+        "series": {"t": [0.0, duration], "lat": [0.0, 0.0], "lon": [-52.0, -52.0], "alt": [0.0, 100.0]},
+    }]
+    if extra_topic:
+        topics.append({
+            "name": "speed", "type": "scalar", "units": "m/s", "t_start": 0.0, "t_end": duration,
+            "series": {"t": [0.0, duration], "v": [0.0, 50.0]},
+        })
+    return {
+        "name": name, "epoch": "2026-01-01T00:00:00Z", "duration_s": duration,
+        "events": [{"t": 1.0, "name": "test-event", "kind": "imported"}],
+        "segments": [{"name": "burn", "t_start": 0.0, "t_end": duration}],
+        "parts": [{"id": "v", "label": "V", "parent": None, "born": 0.0, "died": None,
+                   "model": None, "topics": topics}],
+    }
+
+
+def test_rosbag_builder_append_roundtrip(tmp_path):
+    from missionviz_msgs.bagio import write_bag, META_TOPIC, topic_path
+    bag_path = tmp_path / "built.bag"
+    with Rosbag(bag_path, epoch="2026-01-01T00:00:00Z") as bag:
+        bag.append(META_TOPIC, 0.0, latching=True, msg_type="missionviz_msgs/RecordingMeta",
+                   fields={"name": "built", "epoch": "2026-01-01T00:00:00Z", "duration_s": 10.0,
+                           "parts": [{"id": "v", "label": "V", "parent": "", "born": 0.0, "died": -1.0,
+                                      "model": {"kind": "rocket", "body_length": 5.0}}],
+                           "segments": [], "topics": []})
+        bag.append_series("/mviz/v/speed", "std_msgs/Float64", t=[0.0, 0.5, 1.0], v=[1.0, 2.0, 3.0])
+        bag.append("/mviz/v/label", 0.0, msg_type="std_msgs/String", fields={"data": "hello"})
+    # atomic publish: bag exists, no leftover tmp
+    assert bag_path.exists() and not Path(str(bag_path) + ".tmp").exists()
+    ts = get_typestore()
+    with Reader(bag_path) as r:
+        conns = {c.topic: c for c in r.connections}
+        assert set(conns) == {META_TOPIC, "/mviz/v/speed", "/mviz/v/label"}
+        # latched meta, nested dict fields, auto header.stamp
+        meta = ts.deserialize_ros1(next(iter(r.messages(connections=[conns[META_TOPIC]])))[2], conns[META_TOPIC].msgtype)
+        assert meta.name == "built" and meta.parts[0].model.kind == "rocket"
+        msgs = list(r.messages(connections=[conns["/mviz/v/speed"]]))
+        assert [ts.deserialize_ros1(raw, conns["/mviz/v/speed"].msgtype).data for _, _, raw in msgs] == [1.0, 2.0, 3.0]
+        # stamps = epoch + t (ns)
+        epoch_ns = 1767225600 * 10**9
+        assert [t for _, t, _ in msgs] == [epoch_ns, epoch_ns + 500_000_000, epoch_ns + 10**9]
+        s = ts.deserialize_ros1(next(iter(r.messages(connections=[conns["/mviz/v/label"]])))[2], conns["/mviz/v/label"].msgtype)
+        assert s.data == "hello"
+    # write_bag (dict API) is built on the same builder
+    p2 = write_bag(tmp_path / "dict.bag", _mini_rec("dictbag"))
+    with Reader(p2) as r:
+        assert "/mviz/v/position" in {c.topic for c in r.connections}
+
+
+def test_reload_endpoint_and_diff(tmp_path):
+    # upload a v1 bag, then overwrite the same file with a v2 (extra topic,
+    # longer duration) and force a reload
+    from missionviz_msgs.bagio import write_bag
+    bag = write_bag(tmp_path / "live.bag", _mini_rec("live", extra_topic=False, duration=10.0))
+    r = client.post("/api/recording?filename=live.bag", content=bag.read_bytes())
+    assert r.status_code == 200 and r.json()["name"] == "live"
+    # overwrite the file the server actually has open (the upload copy)
+    write_bag(main_mod.RECORDING.path, _mini_rec("live", extra_topic=True, duration=20.0))
+    r = client.post("/api/reload")
+    assert r.status_code == 200
+    d = r.json()
+    assert d["changed"] is True
+    assert d["added_topics"] == ["/mviz/v/speed"]
+    assert d["duration_s"] == [10.0, 20.0]
+    # changed topic: position t_end 10 -> 20 and message count 2 -> 2... t range changed
+    pos = next(c for c in d["changed_topics"] if c["topic"] == "/mviz/v/position")
+    assert pos["t1"] == [10.0, 20.0]
+    # the API now serves the new revision
+    assert client.get("/api/meta").json()["duration_s"] == 20.0
+    h, cols = get_window("mviz/v/speed")
+    assert list(cols["v"]) == [0.0, 50.0]
+    # reloading again with no file change -> changed: false
+    d2 = client.post("/api/reload").json()
+    assert d2["changed"] is False
+    # restore the demo recording for other tests
+    client.post("/api/recording?filename=invented-ascent-multipart.bag",
+                content=DEFAULT_BAG.read_bytes())
+    assert client.get("/api/meta").json()["name"] == "invented-ascent-multipart"
+
+
+def test_watcher_detects_file_change(tmp_path):
+    from missionviz_msgs.bagio import write_bag
+    bag = write_bag(tmp_path / "watched.bag", _mini_rec("watched", extra_topic=False))
+    client.post("/api/recording?filename=watched.bag", content=bag.read_bytes())
+    w = main_mod.WATCHER
+    w.reset_baseline()
+    assert w.check_once() is None  # no change yet
+    write_bag(main_mod.RECORDING.path, _mini_rec("watched", extra_topic=True))
+    diff = w.check_once()
+    assert diff is not None and diff["changed"] is True
+    assert diff["added_topics"] == ["/mviz/v/speed"]
+    assert w.last_event["type"] == "bag"
+    assert client.get("/api/meta").json()["name"] == "watched"
+    # restore
+    client.post("/api/recording?filename=invented-ascent-multipart.bag",
+                content=DEFAULT_BAG.read_bytes())
+    w.reset_baseline()

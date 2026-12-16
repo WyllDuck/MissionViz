@@ -53,3 +53,36 @@ Event:         header, t, name, kind, payload_json
 
 `python scripts/make_bag.py` → `data/recordings/invented-ascent-multipart.bag`
 (invented ascent + staging + SECO + ~1.1 orbits, 10 parts, 48 topics, 13 events).
+
+## Producing bags (append-style API)
+
+`missionviz_msgs/rosbag.py` provides the `Rosbag` builder for notebooks/producers —
+append messages as they are computed; the file is materialized atomically on close:
+
+```python
+from missionviz_msgs import Rosbag
+
+with Rosbag("out.bag", epoch="2026-01-01T00:00:00Z") as bag:
+    bag.append("/mviz/meta", t=0.0, latching=True,
+               msg_type="missionviz_msgs/RecordingMeta",
+               fields={"name": "demo", "epoch": "2026-01-01T00:00:00Z",
+                       "duration_s": 600.0, "parts": [...], "segments": [...], "topics": [...]})
+    bag.append("/mviz/events", t=12.0, msg_type="missionviz_msgs/Event",
+               fields={"t": 12.0, "name": "liftoff", "kind": "imported", "payload_json": "{}"})
+    bag.append_series("/mviz/vehicle/speed", "std_msgs/Float64", t=ts, v=values)
+    # one sample at a time: bag.append("/mviz/vehicle/speed", t=t, msg_type="std_msgs/Float64", fields={"data": v})
+```
+
+`t` is seconds since the recording epoch; `header.stamp` is auto-filled for
+stamped message types; `latching=True` marks the connection latched. Write to
+`<name>.bag.tmp` + `os.replace` (what the builder does) so watchers never read a
+partial bag. `bagio.write_bag(path, rec_dict)` is the dict-style convenience
+wrapper built on the same builder.
+
+## Live reload
+
+The server polls the active bag (`app/watcher.py`, md5/mtime/size every 2 s). On
+change it re-opens the bag and broadcasts a diff over `GET /api/watch` (SSE
+`event: bag`): added/removed topics and per-topic `t0`/`t1`/message-count
+changes. `POST /api/reload` forces a re-read now (the webapp's ⟳ button); the
+auto-refresh toggle reloads the page automatically on change.

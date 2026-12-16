@@ -8,6 +8,7 @@ Call `get_typestore()` everywhere (bag writer, server reader, tests) so the
 custom messages resolve exactly like the standard ROS1 ones.
 """
 
+from datetime import datetime
 from pathlib import Path
 
 from rosbags.typesys import Stores, get_typestore as _rosbags_typestore, get_types_from_msg
@@ -41,3 +42,8 @@ def get_typestore():
     ts = _rosbags_typestore(Stores.ROS1_NOETIC)
     register_msgs(ts)
     return ts
+
+
+def epoch_to_ns(epoch_iso: str) -> int:
+    """ISO-8601 UTC (e.g. 2026-01-01T00:00:00Z) -> nanoseconds since Unix epoch."""
+    return int(datetime.fromisoformat(epoch_iso.replace("Z", "+00:00")).timestamp() * 1e9)

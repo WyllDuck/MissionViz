@@ -3,3 +3,9 @@ services:
     build: .
     ports:
       - "8000:8000"
+    volumes:
+      # so a notebook on the host can recompute the .bag and the running
+      # container picks it up (⟳ button / auto-refresh in the UI)
+      - ./data/recordings:/app/data/recordings
+    environment:
+      - MVIZ_BAG=${MVIZ_BAG:-/app/data/recordings/invented-ascent-multipart.bag}

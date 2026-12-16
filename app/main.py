@@ -6,6 +6,9 @@ Serves one ROS1 .bag recording (see missionviz_msgs/ and app/bagstore.py):
   GET  /api/topics/<path>?t0&t1&max_points   windowed series, binary column envelope
   GET  /api/recording/bag          download the current .bag
   POST /api/recording?filename=x.bag          upload a .bag (raw body), swaps the active recording
+  POST /api/reload                 re-read the active .bag from disk; returns a diff
+  GET  /api/watch                  SSE stream; pushes a `bag` event with the diff when the
+                                   .bag file changes on disk (notebook recompute workflow)
   GET  / + /static/*               webapp
 
 The bag is opened once at startup (path from MVIZ_BAG, default
@@ -14,13 +17,15 @@ The bag is opened once at startup (path from MVIZ_BAG, default
  (app/cache.py); the browser receives compact binary columns, not JSON arrays.
 """
 
+import asyncio
+import json
 import os
 import sys
 import tempfile
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -31,6 +36,7 @@ if str(_ROOT) not in sys.path:
 from app.bagstore import BagRecording  # noqa: E402
 from app.cache import LRU  # noqa: E402
 from app.encode import encode_window  # noqa: E402
+from app.watcher import BagWatcher, format_sse  # noqa: E402
 
 STATIC_DIR = BASE_DIR / "static"
 DEFAULT_BAG = _ROOT / "data" / "recordings" / "invented-ascent-multipart.bag"
@@ -48,6 +54,30 @@ RECORDING = load_bag(os.environ.get("MVIZ_BAG", DEFAULT_BAG))
 CACHE = LRU(capacity=64)
 
 app = FastAPI(title="MissionViz", version="1.0.0")
+
+
+def reload_recording() -> dict:
+    """Re-open the active bag from disk, swap it in, clear caches, return the
+    diff against the previous revision (which topics / time ranges changed)."""
+    global RECORDING
+    old = RECORDING
+    new = load_bag(old.path)
+    diff = old.diff(new)
+    RECORDING = new
+    CACHE.clear()
+    return diff
+
+
+def _watcher_reload() -> dict:
+    try:
+        return reload_recording()
+    except Exception:
+        raise  # watcher turns this into an SSE error event
+
+
+WATCHER = BagWatcher(get_path=lambda: RECORDING.path, on_reload=_watcher_reload)
+if os.environ.get("MVIZ_WATCH", "1") != "0":
+    WATCHER.start()
 
 
 @app.get("/api/recording")
@@ -110,7 +140,33 @@ async def upload_recording(request: Request, filename: str = "upload.bag") -> di
         raise HTTPException(400, f"not a valid MissionViz bag: {exc}")
     RECORDING = rec
     CACHE.clear()
+    WATCHER.reset_baseline()
     return rec.meta()
+
+
+@app.post("/api/reload")
+def reload() -> dict:
+    """Force re-read of the active .bag from disk (the toolbar ⟳ button)."""
+    return reload_recording()
+
+
+@app.get("/api/watch")
+async def watch():
+    """SSE stream: pushes `event: bag` with the change diff when the .bag file
+    changes on disk (auto-refresh workflow)."""
+    queue: asyncio.Queue = asyncio.Queue()
+    WATCHER.add_client(queue, asyncio.get_running_loop())
+
+    async def events():
+        try:
+            while True:
+                payload = await queue.get()
+                yield format_sse("bag", payload)
+        finally:
+            WATCHER.remove_client(queue)
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.get("/", include_in_schema=False)

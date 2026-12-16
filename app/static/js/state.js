@@ -35,6 +35,7 @@ const state = {
   selPane: null, // pane selected for the inspector (plot settings)
   hudTopics: JSON.parse(localStorage.getItem("mviz-hud") || "[]"), // topicKeys stacked in the HUD box
   hudExpanded: new Set(), // HUD rows expanded to show every component (multi-line)
+  autoRefresh: localStorage.getItem("mviz-autorefresh") === "1", // auto-reload page when the .bag changes on disk
 };
 const SHAPES = ["circle", "square", "triangle", "diamond", "star", "cross", "pentagon", "hexagon"];
 function polyPoints(n, c, r, rot = -Math.PI / 2, inner = null) {

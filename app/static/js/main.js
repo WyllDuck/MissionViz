@@ -14,6 +14,7 @@ import { applyTheme } from "./theme.js";
 import { initTheme } from "./theme.js";
 import { wireToolbar, wireFileInput } from "./toolbar.js";
 import { loadAllSeries } from "./topicfetch.js";
+import { wireWatch, showReloadToast } from "./watch.js";
 
 async function start() {
   const rec = await (await fetch("/api/recording")).json(); // typed catalog, no series
@@ -35,6 +36,8 @@ async function start() {
   initTheme();
   wireToolbar();
   wireFileInput();
+  wireWatch(); // ⟳ reload button + auto-refresh on .bag change (SSE /api/watch)
+  showReloadToast(); // toast after a reload triggered by a bag change
   wireSidebar();
   // HUD starts empty: only topics the user picks in the settings picker appear
   // (the T+ time / vehicle altitude live in the top toolbar, not in the overlay)

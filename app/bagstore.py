@@ -133,6 +133,37 @@ class BagRecording:
             "n_events": len(self.events),
         }
 
+    def topic_counts(self) -> dict:
+        """Per-topic message counts from the bag index (no message parsing)."""
+        with self.lock:
+            return {topic: info.msgcount for topic, info in self.reader.topics.items()}
+
+    def diff(self, other: "BagRecording") -> dict:
+        """Diff against another BagRecording (typically the previous revision):
+        which topics were added/removed and which topics' time ranges / message
+        counts changed."""
+        old_t = {t["path"]: t for p in self.catalog["parts"] for t in p["topics"]}
+        new_t = {t["path"]: t for p in other.catalog["parts"] for t in p["topics"]}
+        old_c = self.topic_counts()
+        new_c = other.topic_counts()
+        changed = []
+        for path in sorted(set(old_t) & set(new_t)):
+            a, b = old_t[path], new_t[path]
+            co, cn = old_c.get(path, 0), new_c.get(path, 0)
+            if (a["t_start"], a["t_end"], co) != (b["t_start"], b["t_end"], cn):
+                changed.append({"topic": path, "t0": [a["t_start"], b["t_start"]],
+                                "t1": [a["t_end"], b["t_end"]], "count": [co, cn]})
+        return {
+            "changed": bool(set(old_t) != set(new_t) or changed or self.duration_s != other.duration_s),
+            "added_topics": sorted(set(new_t) - set(old_t)),
+            "removed_topics": sorted(set(old_t) - set(new_t)),
+            "changed_topics": changed,
+            "duration_s": [self.duration_s, other.duration_s],
+            "n_events": [len(self.events), len(other.events)],
+            "bag": other.path.name,
+            "bag_md5": other._bag_md5,
+        }
+
     # ---------------- windowed series (rostopic echo) ----------------
 
     def read_window(self, topic: str, t0: float, t1: float, max_points: int) -> dict:

@@ -7,11 +7,25 @@ description: MissionViz data-processing structure and UI style guide. Use when a
 
 ## 1. Data processing structure
 
-**One .bag file = one recording.** The pipeline is: `missionviz_msgs/examples/write_demo_bag.py`
-→ `data/recordings/<name>.bag` (ROS1 .bag via pure-Python `rosbags`) → FastAPI (`app/main.py` +
-`app/bagstore.py`: catalog + windowed columnar reads, server-side decimation) → browser
-(ES modules in `app/static/js/`, entry `main.js` + `topicfetch.js` binary series loader).
-There is no database; `POST /api/recording?filename=x.bag` (raw body) swaps the in-memory recording (File > Open).
+**One .bag file = one recording.** The pipeline is: producer (Jupyter notebook or
+`missionviz_msgs/examples/write_demo_bag.py`) → `data/recordings/<name>.bag` (ROS1 .bag via
+pure-Python `rosbags`) → FastAPI (`app/main.py` + `app/bagstore.py`: catalog + windowed
+columnar reads, server-side decimation) → browser (ES modules in `app/static/js/`, entry
+`main.js` + `topicfetch.js` binary series loader).
+There is no database; `POST /api/recording?filename=x.bag` (raw body) swaps the in-memory
+recording (File > Open). The server watches the bag file (`app/watcher.py`, `GET /api/watch`
+SSE) and pushes a diff when it changes on disk; the ⟳ toolbar button (`POST /api/reload`)
+forces a reimport — use this after recomputing the bag in a notebook. **Write bags
+atomically** (tmp + `os.replace`) so the watcher never sees a partial file.
+
+Producing a bag (append-style, notebook-friendly):
+```python
+from missionviz_msgs import Rosbag
+with Rosbag("out.bag", epoch="2026-01-01T00:00:00Z") as bag:   # file appears on exit (atomic)
+    bag.append("/mviz/meta", t=0.0, latching=True, msg_type="missionviz_msgs/RecordingMeta",
+               fields={"name": "...", "epoch": "...", "duration_s": 600.0, "parts": [...], ...})
+    bag.append_series("/mviz/vehicle/speed", "std_msgs/Float64", t=ts, v=values)  # per-sample: bag.append(topic, t, msg_type=..., fields={...})
+```
 
 Recording = ROS1 bag (schema v1.0-bag), topics under `/mviz/...`:
 
@@ -33,10 +47,11 @@ Demo data: `python scripts/make_bag.py` regenerates `data/recordings/invented-as
 
 Server: `GET /api/recording` (typed catalog JSON, no series), `GET /api/topics/<path>?t0&t1&max_points`
 (binary envelope: uint32 header len + JSON header + raw LE f8 columns; String topics as JSON),
-`POST /api/recording?filename=x.bag` (raw upload, 400 on invalid), `GET /api/meta`,
+`POST /api/recording?filename=x.bag` (raw upload, 400 on invalid), `POST /api/reload` (re-read bag
+from disk + diff), `GET /api/watch` (SSE bag-change events), `GET /api/meta`,
 `GET /api/recording/bag`, `GET /` + `/static/*`. Pinned deps in `requirements.txt` (fastapi 0.165.2,
 uvicorn[standard] 0.55.0, numpy 2.5.5, rosbags 0.11.11, lz4 4.4.5, httpx2 2.18.0, pytest 9.2.0).
-Tests: `tests/test_api.py` (`pytest -q`).
+Tests: `tests/test_api.py` (`pytest -q`; `MVIZ_WATCH=0` via conftest — watcher driven manually).
 
 Frontend contract (see `AGENTS.md` for the full map): `state.panes[]` = globe (Cesium) or plot panes;
 timeline rows carry `data-part` / `data-topic="part|name"`; topic drag payload =

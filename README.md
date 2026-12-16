@@ -112,9 +112,32 @@ accent for primary actions.
 | `GET /api/recording` | typed topic catalog from the ROS1 .bag (parts[] with topic metadata, `events[]`, `segments[]` — no series) |
 | `GET /api/topics/<path>?t0&t1&max_points` | one topic's windowed series as a compact binary column envelope (server-decimated; `rostopic echo` equivalent) |
 | `POST /api/recording?filename=x.bag` | replace the in-memory recording with an uploaded ROS1 `.bag` (File > Open) |
+| `POST /api/reload` | re-read the active `.bag` from disk (⟳ button); returns a diff of added/removed topics and per-topic time-range/count changes |
+| `GET /api/watch` | SSE stream; pushes a `bag` event with that diff when the `.bag` file changes on disk |
 | `GET /api/meta` | name, epoch, duration, bag file, part/topic/event counts |
 | `GET /api/recording/bag` | download the current .bag |
 | `GET /` | the webapp |
+
+## Notebook workflow (live reload)
+
+Produce the recording with the append-style builder — messages are appended as
+they are computed and the `.bag` is published atomically on close:
+
+```python
+from missionviz_msgs import Rosbag
+with Rosbag("data/recordings/mission.bag", epoch="2026-01-01T00:00:00Z") as bag:
+    bag.append("/mviz/meta", t=0.0, latching=True, msg_type="missionviz_msgs/RecordingMeta",
+               fields={"name": "mission", "epoch": "2026-01-01T00:00:00Z", "duration_s": 600.0,
+                       "parts": [...], "segments": [...], "topics": [...]})
+    bag.append_series("/mviz/vehicle/speed", "std_msgs/Float64", t=ts, v=values)
+```
+
+Run the server with `MVIZ_BAG=data/recordings/mission.bag` (or mount
+`./data/recordings` into the container — see `docker-compose.yml`). When the
+notebook recomputes the bag, the server detects the file change and notifies
+the webapp over SSE (`/api/watch`): with the **auto** toggle next to the **⟳**
+button the page reloads automatically (the change diff is shown as a toast);
+otherwise the ⟳ button gets a badge and clicking it reimports on demand.
 
 ## Data format
 

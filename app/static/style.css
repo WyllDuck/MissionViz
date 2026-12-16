@@ -251,6 +251,37 @@ select:hover {
   min-width: 86px;
 }
 
+/* bag reload: ⟳ button gets a badge dot when new data is available on disk */
+#btn-refresh {
+  position: relative;
+  font-size: 15px;
+  line-height: 1;
+}
+
+#btn-refresh.badge::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  border: 1.5px solid var(--panel);
+}
+
+#btn-refresh.busy {
+  animation: mviz-spin 0.9s linear infinite;
+}
+
+@keyframes mviz-spin {
+  to { transform: rotate(360deg); }
+}
+
+#chk-autorefresh {
+  accent-color: var(--accent);
+}
+
 .btn-primary:hover,
 #btn-play:hover {
   filter: brightness(1.08);
