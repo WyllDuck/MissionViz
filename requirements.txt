@@ -1,6 +1,8 @@
 fastapi==0.165.2
 uvicorn[standard]==0.55.0
 numpy==2.5.5
+rosbags==0.11.11   # pure-Python ROS1/ROS2 bag reader+writer (no ROS install)
+lz4==4.4.5         # bag chunk compression (rosbags lz4 backend)
 # test-only deps
 httpx2==2.18.0
 pytest==9.2.0

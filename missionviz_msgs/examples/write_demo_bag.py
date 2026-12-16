@@ -1,4 +1,7 @@
-"""Generate an invented multi-part launch recording -> data/recording.json.
+"""Generate the invented multi-part launch recording as a ROS1 .bag.
+
+    python -m missionviz_msgs.examples.write_demo_bag
+        -> data/recordings/invented-ascent-multipart.bag
 
 Scenario (all invented, plausible-looking):
   - stage 1 (booster) burns 0-150 s, MECO-1, staging at 152 s; the booster then
@@ -8,25 +11,28 @@ Scenario (all invented, plausible-looking):
   - a drone ship waits at the booster splashdown point; a control center sits
     next to the launch pad
 
-One file = one recording: parts (each with topics + lifetime), events
-(imported + derived), segments, epoch. Launch site 0 N, 52.78 W.
-
-TF topics now carry the REAL attitude (w,x,y,z quaternions in the ENU frame at
-the part, composed by the viewer with the local ENU frame): the vehicle pitches
-over during ascent (gravity turn), the booster flips retrograde after staging
-and tumbles, fairings tumble after separation, the satellite spins after SECO.
+Topics are real ROS types: /mviz/<part>/position is sensor_msgs/NavSatFix,
+/mviz/<part>/TF is geometry_msgs/QuaternionStamped (REAL attitude: the vehicle
+pitches over during ascent, the booster flips retrograde and tumbles, the
+fairings tumble, the satellite spins after SECO), scalars are std_msgs/Float64,
+text/consts std_msgs/String. Catalog latched on /mviz/meta, one
+missionviz_msgs/Event per event on /mviz/events. Launch site 0 N, 52.78 W.
 """
 
-import json
 import math
 from pathlib import Path
 
 import numpy as np
 
+from ..bagio import write_bag
+
 DT = 0.5          # s
 T = 6000.0        # s, recording duration (ascent ~520 s + ~1.1 orbits after SECO)
 LAT0, LON0 = 0.0, -52.78
 M_PER_DEG = 111_320.0
+EPOCH = "2026-01-01T00:00:00Z"
+
+OUT = Path(__file__).resolve().parent.parent.parent / "data" / "recordings" / "invented-ascent-multipart.bag"
 
 # Vehicle keyframes: (t_s, alt_m, downrange_m, speed_mps)
 KF = [
@@ -42,8 +48,6 @@ KF = [
     (460, 198_000,  1_580_000, 5_700),   # kick ignition
     (520, 300_000,  2_400_000, 7_730),   # SECO: ~circular 300 km orbit (v_circ = 7.73 km/s)
 ]
-
-OUT = Path(__file__).resolve().parent.parent / "data" / "recording.json"
 
 
 def rnd(arr):
@@ -192,7 +196,7 @@ def tf_topic(t_start, t_end, qarr=None, t=None):
     }
 
 
-def main() -> None:
+def build_demo_recording() -> dict:
     t = np.arange(0.0, T + DT, DT)
     alt = np.interp(t, [k[0] for k in KF], [k[1] for k in KF])
     down = np.interp(t, [k[0] for k in KF], [k[2] for k in KF])
@@ -523,20 +527,24 @@ def main() -> None:
         },
     ]
 
-    recording = {
-        "schema_version": "0.1-mvp",
+    return {
+        "schema_version": "1.0-bag",
         "name": "invented-ascent-multipart",
-        "epoch": "2026-01-01T00:00:00Z",
+        "epoch": EPOCH,
         "duration_s": T,
         "events": events,
         "segments": segments,
         "parts": parts,
     }
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(recording))
-    print(f"wrote {OUT} ({OUT.stat().st_size/1024:.0f} KB, {len(parts)} parts, "
-          f"{sum(len(p['topics']) for p in parts)} topics, {len(events)} events, "
-          f"booster impact T+{t_impact_b:.0f}s, fairing impact T+{t_impact_f:.0f}s, max-Q T+{t_maxq:.0f}s)")
+
+
+def main() -> None:
+    rec = build_demo_recording()
+    path = write_bag(OUT, rec)
+    n_msgs = sum(len(t["series"]["t"]) for p in rec["parts"] for t in p["topics"])
+    print(f"wrote {path} ({path.stat().st_size/1024/1024:.1f} MB, {len(rec['parts'])} parts, "
+          f"{sum(len(p['topics']) for p in rec['parts'])} topics, {len(rec['events'])} events, "
+          f"{n_msgs} messages)")
 
 
 if __name__ == "__main__":

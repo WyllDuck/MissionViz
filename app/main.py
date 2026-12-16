@@ -1,89 +1,116 @@
-"""MissionViz MVP server.
+"""MissionViz server.
 
-Serves one multipart rocket recording (data/recording.json: parts, topics,
-events, segments) as JSON plus the webapp. A new recording can be uploaded at
-runtime with POST /api/recording (in-memory only; the file on disk is never
-modified). Localhost-only by default; no tokens, no terrain, no imagery.
+Serves one ROS1 .bag recording (see missionviz_msgs/ and app/bagstore.py):
+  GET  /api/recording              typed topic catalog (JSON, no series) — rostopic list/info
+  GET  /api/meta                   recording summary
+  GET  /api/topics/<path>?t0&t1&max_points   windowed series, binary column envelope
+  GET  /api/recording/bag          download the current .bag
+  POST /api/recording?filename=x.bag          upload a .bag (raw body), swaps the active recording
+  GET  / + /static/*               webapp
+
+The bag is opened once at startup (path from MVIZ_BAG, default
+ data/recordings/invented-ascent-multipart.bag — regenerate with
+ `python scripts/make_bag.py`). Series are read lazily per window and cached
+ (app/cache.py); the browser receives compact binary columns, not JSON arrays.
 """
 
-import json
+import os
+import sys
+import tempfile
 from pathlib import Path
 
-import numpy as np
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 BASE_DIR = Path(__file__).resolve().parent
+_ROOT = BASE_DIR.parent
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from app.bagstore import BagRecording  # noqa: E402
+from app.cache import LRU  # noqa: E402
+from app.encode import encode_window  # noqa: E402
+
 STATIC_DIR = BASE_DIR / "static"
-DATA_FILE = BASE_DIR.parent / "data" / "recording.json"
-
-MAX_POINTS = 2000  # default per-topic series cap served to the browser (LOD, v0)
-
-
-def decimate_series(series: dict, max_points: int = MAX_POINTS) -> dict:
-    n = len(series["t"])
-    if n <= max_points:
-        return series
-    idx = np.linspace(0, n - 1, max_points).astype(int)
-    return {k: [v[i] for i in idx] for k, v in series.items()}
+DEFAULT_BAG = _ROOT / "data" / "recordings" / "invented-ascent-multipart.bag"
+DEFAULT_MAX_POINTS = 2000  # per-topic series cap served to the browser (LOD)
 
 
-def prepare(rec: dict) -> dict:
-    """Validate + decimate a recording dict.
-
-    Topics may declare their own "max_points" (e.g. a satellite trajectory with a
-    fine time step). Topics may also be sparse ("interp": "step" — a sample only
-    when the value changes) or constant ("const": true); the browser renders
-    those as step plots / zebra rows.
-    """
-    if not isinstance(rec.get("parts"), list) or not rec["parts"]:
-        raise HTTPException(400, "recording must have a non-empty 'parts' list")
-    for part in rec["parts"]:
-        for topic in part.get("topics", []):
-            s = topic.get("series")
-            if not isinstance(s, dict) or "t" not in s:
-                raise HTTPException(400, f"topic {part.get('id')}/{topic.get('name')} has no series.t")
-            topic["series"] = decimate_series(s, int(topic.get("max_points", MAX_POINTS)))
-    return rec
+def load_bag(path) -> BagRecording:
+    path = Path(path)
+    if not path.exists():
+        raise RuntimeError(f"recording bag not found: {path} (run `python scripts/make_bag.py`)")
+    return BagRecording(path)
 
 
-def load_recording(path: Path = DATA_FILE) -> dict:
-    return prepare(json.loads(path.read_text()))
+RECORDING = load_bag(os.environ.get("MVIZ_BAG", DEFAULT_BAG))
+CACHE = LRU(capacity=64)
 
-
-RECORDING = load_recording()
-
-app = FastAPI(title="MissionViz MVP", version="0.3.0")
+app = FastAPI(title="MissionViz", version="1.0.0")
 
 
 @app.get("/api/recording")
 def get_recording() -> dict:
-    """The whole recording: parts > topics (decimated series), events, segments."""
-    return RECORDING
-
-
-@app.post("/api/recording")
-async def upload_recording(request: Request) -> dict:
-    """Replace the in-memory recording with an uploaded one (File > Open)."""
-    global RECORDING
-    try:
-        data = await request.json()
-    except Exception:
-        raise HTTPException(400, "body must be JSON")
-    RECORDING = prepare(data)
-    return {"ok": True, "name": RECORDING.get("name"), "n_parts": len(RECORDING["parts"])}
+    """The typed topic catalog: parts > topics (metadata only, no series), events, segments."""
+    return RECORDING.catalog
 
 
 @app.get("/api/meta")
 def get_meta() -> dict:
-    return {
-        "name": RECORDING["name"],
-        "duration_s": RECORDING["duration_s"],
-        "n_parts": len(RECORDING["parts"]),
-        "n_topics": sum(len(p["topics"]) for p in RECORDING["parts"]),
-        "n_events": len(RECORDING["events"]),
-    }
+    return RECORDING.meta()
+
+
+@app.get("/api/topics/{path:path}")
+def get_topic(path: str, t0: float = 0.0, t1: float | None = None, max_points: int = DEFAULT_MAX_POINTS):
+    """Windowed series for one topic as a binary column envelope (see app/encode.py)."""
+    topic = "/" + path
+    t1 = RECORDING.duration_s if t1 is None else min(t1, RECORDING.duration_s)
+    t0 = max(0.0, t0)
+    key = (topic, round(t0, 6), round(t1, 6), max_points)
+    win = CACHE.get(key)
+    if win is None:
+        try:
+            win = RECORDING.read_window(topic, t0, t1, max_points)
+        except KeyError:
+            raise HTTPException(404, f"unknown topic: {topic}")
+        CACHE.put(key, win)
+    body, ctype = encode_window(topic, win["ros_type"], win["columns"])
+    return Response(
+        content=body,
+        media_type=ctype,
+        headers={
+            "ETag": RECORDING.etag(f"{t0}-{t1}-{max_points}"),
+            "Cache-Control": "public, max-age=31536000, immutable",  # recordings are immutable
+        },
+    )
+
+
+@app.get("/api/recording/bag")
+def get_bag_file():
+    return FileResponse(RECORDING.path, media_type="application/octet-stream",
+                        filename=RECORDING.path.name)
+
+
+@app.post("/api/recording")
+async def upload_recording(request: Request, filename: str = "upload.bag") -> dict:
+    """Replace the active recording with an uploaded ROS1 .bag (raw body; File > Open)."""
+    global RECORDING
+    data = await request.body()
+    if not data.startswith(b"#ROSBAG"):
+        raise HTTPException(400, "body must be a ROS1 .bag file (starts with #ROSBAG)")
+    if not filename.lower().endswith(".bag"):
+        raise HTTPException(400, "filename must end with .bag")
+    tmp = Path(tempfile.mkdtemp(prefix="mviz-upload-")) / Path(filename).name
+    tmp.write_bytes(data)
+    try:
+        rec = BagRecording(tmp)
+    except Exception as exc:
+        tmp.unlink(missing_ok=True)
+        raise HTTPException(400, f"not a valid MissionViz bag: {exc}")
+    RECORDING = rec
+    CACHE.clear()
+    return rec.meta()
 
 
 @app.get("/", include_in_schema=False)

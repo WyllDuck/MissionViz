@@ -7,33 +7,36 @@ description: MissionViz data-processing structure and UI style guide. Use when a
 
 ## 1. Data processing structure
 
-**One file = one recording.** The pipeline is: producer script → `data/recording.json`
-→ FastAPI (`app/main.py`, decimates series to ≤2000 points) → browser (ES modules in `app/static/js/`, entry `main.js`).
-There is no database; `POST /api/recording` swaps the in-memory recording (File > Open).
+**One .bag file = one recording.** The pipeline is: `missionviz_msgs/examples/write_demo_bag.py`
+→ `data/recordings/<name>.bag` (ROS1 .bag via pure-Python `rosbags`) → FastAPI (`app/main.py` +
+`app/bagstore.py`: catalog + windowed columnar reads, server-side decimation) → browser
+(ES modules in `app/static/js/`, entry `main.js` + `topicfetch.js` binary series loader).
+There is no database; `POST /api/recording?filename=x.bag` (raw body) swaps the in-memory recording (File > Open).
 
-Recording schema v0 (`data/recording.json`):
+Recording = ROS1 bag (schema v1.0-bag), topics under `/mviz/...`:
 
-- Top level: `schema_version, name, epoch (ISO8601), duration_s, events[], segments[], parts[]`.
-- `events[]`: `{ t, name, kind }`. `segments[]`: `{ name, t_start, t_end }` (mission phases).
-- `parts[]`: `{ id, label, parent, born, died|null, model|null, topics[] }`.
-  - `model`: `{ body_length, body_radius, nose_length }` (meters) or `null` (non-visual part,
-    e.g. `electronics_bay` — no `position_lla` topic, timeline rows only).
-  - `parent` forms the part tree (indented in the timeline; contract chevron shows a density gradient).
-- `topics[]`: `{ name, type, units, frame?, t_start, t_end, series }` with `type`:
-  - `position_lla` → `series: { t, lat, lon, alt }` (deg, deg, m) — drives globe track/marker/model.
-  - `scalar` → `series: { t, v }` — plottable. Integer dtype with ≤2 distinct values = binary
-    (e.g. `earth|sun/illumination`) — **rejected as 3D-plot axes**. Non-numeric `v` = text topic — also rejected.
-  - `quaternion` → `series: { t, q: [[w,x,y,z], ...] }`; the topic named `TF` (frame `body`) orients the part model.
-- Lifetimes: every topic's series lies within `[t_start, t_end]`; parts with `died < duration_s`
-  freeze at their last sample.
+- `/mviz/meta` — latched `missionviz_msgs/RecordingMeta`: `name, epoch (ISO8601), duration_s, parts[], segments[], topics[] (TopicInfo)`.
+- `/mviz/events` — one `missionviz_msgs/Event` per event: `{ t, name, kind, payload_json }`.
+- `/mviz/<part>/<topic>` — typed series: `position` = `sensor_msgs/NavSatFix` (lat/lon/alt deg,deg,m — drives
+  globe track/marker/model); `TF` = `geometry_msgs/QuaternionStamped` (orients the part model; UI series `q` rows are [w,x,y,z]);
+  scalars = `std_msgs/Float64` (plottable; integer dtype with ≤2 distinct values = binary, e.g. `earth|sun/illumination` —
+  **rejected as 3D-plot axes**); text/consts = `std_msgs/String`.
+- `parts[]` (inside RecordingMeta): `{ id, label, parent, born, died(-1 = alive), model }`; `model: kind=""` = non-visual part
+  (e.g. `electronics_bay` — no `position` topic, timeline rows only). `parent` forms the part tree (indented in the timeline).
+- Lifetimes: every topic's samples lie within its `TopicInfo.t_start/t_end`; parts with `died < duration_s` freeze at last sample.
+- Topic flags in `TopicInfo`: `units`, `frame`, `const` (single sample → gray zebra row), `interp: "step"` (sparse),
+  `max_points` (server decimation cap, default 2000).
 
-Demo data: `scripts/make_trajectory.py` regenerates `data/recording.json` (6 parts incl. Earth +
-electronics bay, 30 topics, 11 events, 8 segments; booster impact T+481, fairing T+432, max-Q T+36).
-**After regenerating, restart the server** (recording is loaded once at startup).
+Demo data: `python scripts/make_bag.py` regenerates `data/recordings/invented-ascent-multipart.bag`
+(10 parts incl. Earth + electronics bay, 48 topics, 13 events, 7 segments; booster impact T+481, fairing T+432, max-Q T+36).
+**After regenerating, restart the server** (the bag is opened once at startup).
 
-Server: `GET /api/recording`, `POST /api/recording` (upload, 400 on invalid), `GET /api/meta`,
-`GET /` + `/static/*`. Pinned deps in `requirements.txt` (fastapi 0.165.2, uvicorn[standard] 0.55.0,
-numpy 2.5.5, httpx2 2.18.0, pytest 9.2.0). Tests: `tests/test_api.py` (`pytest -q`).
+Server: `GET /api/recording` (typed catalog JSON, no series), `GET /api/topics/<path>?t0&t1&max_points`
+(binary envelope: uint32 header len + JSON header + raw LE f8 columns; String topics as JSON),
+`POST /api/recording?filename=x.bag` (raw upload, 400 on invalid), `GET /api/meta`,
+`GET /api/recording/bag`, `GET /` + `/static/*`. Pinned deps in `requirements.txt` (fastapi 0.165.2,
+uvicorn[standard] 0.55.0, numpy 2.5.5, rosbags 0.11.11, lz4 4.4.5, httpx2 2.18.0, pytest 9.2.0).
+Tests: `tests/test_api.py` (`pytest -q`).
 
 Frontend contract (see `AGENTS.md` for the full map): `state.panes[]` = globe (Cesium) or plot panes;
 timeline rows carry `data-part` / `data-topic="part|name"`; topic drag payload =

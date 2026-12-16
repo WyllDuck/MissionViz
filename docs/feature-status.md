@@ -15,11 +15,13 @@ Last updated: 2026-12-11. Statuses: ✅ done & browser-verified · 🟡 partial 
 ## Data / server
 | Request | Status | Where |
 |---|---|---|
-| One data file → server → webapp | ✅ | `data/recording.json`, `app/main.py` |
+| One data file → server → webapp | ✅ | ROS1 `.bag` now: `data/recordings/*.bag` via `missionviz_msgs` + rosbags; `app/main.py` + `app/bagstore.py` (catalog + windowed binary series) |
+| ROS1 .bag storage with typed topics + `missionviz_msgs` package | ✅ | `missionviz_msgs/` (msg/*.msg, types.py, bagio.py, examples/write_demo_bag.py); `/mviz/<part>/<topic>` with NavSatFix/QuaternionStamped/Float64/String; latched RecordingMeta on `/mviz/meta`, Event per message on `/mviz/events`; `scripts/make_bag.py` regenerates the demo bag |
+| Server-side loading/decimation, binary series to browser | ✅ | `GET /api/topics/<path>?t0&t1&max_points` (uint32+JSON header + raw f8 columns, ETag/immutable), LRU in `app/cache.py`, `topicfetch.js` in the frontend |
 | Electronics bay with power + datalink, no visual | ✅ | part `electronics_bay` (model null, no position): `power/consumption`, `datalink/throughput` |
 | Time/segments/events always visible while scrolling | ✅ | sticky rows in `#timeline` |
 | Compact timebar keeping time/segments/events | ✅ | ▾ button in the sticky time row / View menu; **now also frees the grid row** (`#app.compact-tl` → auto height; 3D view grows ~145 px) |
-| Upload recording (File > Open) | ✅ | `POST /api/recording` |
+| Upload recording (File > Open) | ✅ | `POST /api/recording?filename=x.bag` (raw .bag upload) |
 
 ## Map / 3D view
 | Request | Status | Where |

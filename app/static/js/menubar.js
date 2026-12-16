@@ -19,11 +19,11 @@ function buildMenubar() {
         { label: "Reload", action: () => location.reload() },
         { sep: true },
         {
-          label: "Download recording (JSON)",
+          label: "Download recording (.bag)",
           action: () => {
             const a = document.createElement("a");
-            a.href = "/api/recording";
-            a.download = "recording.json";
+            a.href = "/api/recording/bag";
+            a.download = "recording.bag";
             a.click();
           },
         },
@@ -88,7 +88,7 @@ function buildMenubar() {
           label: "About MissionViz",
           action: () =>
             alert(
-              "MissionViz MVP v0.4\n\nTimeline rows = parts/topics: click a part to follow it " +
+              "MissionViz v1.0 (ROS1 .bag storage)\n\nTimeline rows = parts/topics: click a part to follow it " +
                 "(the camera orbits the part; shift-click for multi-select → average). " +
                 "Drag a topic onto a view to plot it; right-click for details/pin. " +
                 "Ctrl+wheel or Ctrl+drag on the timeline zooms the time window."

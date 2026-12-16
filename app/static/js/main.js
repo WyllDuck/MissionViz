@@ -13,10 +13,12 @@ import { setBaseMap } from "./view3d.js";
 import { applyTheme } from "./theme.js";
 import { initTheme } from "./theme.js";
 import { wireToolbar, wireFileInput } from "./toolbar.js";
+import { loadAllSeries } from "./topicfetch.js";
 
 async function start() {
-  const rec = await (await fetch("/api/recording")).json();
+  const rec = await (await fetch("/api/recording")).json(); // typed catalog, no series
   state.rec = rec;
+  await loadAllSeries(rec); // fetch each topic's series (binary, server-decimated)
   state.epoch = Cesium.JulianDate.fromIso8601(rec.epoch);
   state.tView = { t0: 0, t1: rec.duration_s };
   assignColors(rec);

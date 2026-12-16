@@ -54,10 +54,17 @@ function wireFileInput() {
   input.addEventListener("change", async () => {
     const f = input.files[0];
     if (!f) return;
-    const text = await f.text();
-    const r = await fetch("/api/recording", { method: "POST", headers: { "Content-Type": "application/json" }, body: text });
+    // recordings are ROS1 .bag files now — upload the raw bytes
+    const r = await fetch("/api/recording?filename=" + encodeURIComponent(f.name), {
+      method: "POST",
+      body: f,
+    });
     if (r.ok) location.reload();
-    else alert("Could not load recording: " + (await r.json()).detail);
+    else {
+      let detail = r.statusText;
+      try { detail = (await r.json()).detail; } catch { /* not JSON */ }
+      alert("Could not load recording: " + detail);
+    }
     input.value = "";
   });
 }
