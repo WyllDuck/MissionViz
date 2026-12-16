@@ -830,6 +830,38 @@ select:hover {
   display: none;
 }
 
+/* topic selection circle — left-most in every topic row; filled when selected */
+.tl-label .tsel {
+  flex: 0 0 auto;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid var(--dim);
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+}
+
+.tl-label .tsel:hover {
+  border-color: var(--accent);
+}
+
+.tl-row.topic.sel .tsel.on {
+  border-color: transparent;
+}
+
+.tl-row.topic.sel {
+  background: var(--sel);
+}
+
+/* selected/total topic counter in the TIME row's left column */
+.sel-count {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
 /* topic type icon in the timebar's left column */
 .ticon {
   display: inline-flex;

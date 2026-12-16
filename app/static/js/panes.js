@@ -194,6 +194,8 @@ function renderViewports() {
         p.type = "globe";
         p.series = null;
         p.axes = null;
+        p.mode = null;
+        p.xy = null;
         renderViewports();
       }
     });
@@ -207,7 +209,8 @@ function renderViewports() {
       renderProperties();
     });
     body.addEventListener("dragover", (e) => {
-      if ([...e.dataTransfer.types].includes("application/x-mviz-topic")) {
+      const types = [...e.dataTransfer.types];
+      if (types.includes("application/x-mviz-topic") || types.includes("application/x-mviz-topics")) {
         e.preventDefault();
         el.classList.add("drop-target");
       }
@@ -217,6 +220,11 @@ function renderViewports() {
       e.preventDefault();
       el.classList.remove("drop-target");
       try {
+        const listRaw = e.dataTransfer.getData("application/x-mviz-topics");
+        if (listRaw) {
+          dropSelectionOnPane(p, JSON.parse(listRaw));
+          return;
+        }
         dropTopicOnPane(p, JSON.parse(e.dataTransfer.getData("application/x-mviz-topic")), e);
       } catch (_) { /* ignore bad drops */ }
     });
@@ -345,7 +353,69 @@ function closePane(p) {
 
 // ---------------- plot panes: multi-curve + dual axis + 3D ordered-drop ----------------
 function plotTitle(p) {
+  if (p.mode === "xy" && p.xy)
+    return `${p.xy.y.partId}/${p.xy.y.topicName}${p.xy.y.comp ? ":" + p.xy.y.comp : ""}  vs  ${p.xy.x.partId}/${p.xy.x.topicName}${p.xy.x.comp ? ":" + p.xy.x.comp : ""}`;
   return (p.series || []).map((s) => `${s.partId}/${s.topicName}${s.comp ? ":" + s.comp : ""}`).join("  ");
+}
+
+// dropping a multi-SELECTION of topics onto a pane auto-activates the plot:
+//   1 topic  -> 2D plot against time
+//   2 topics -> 2D plot of one against the other (X vs Y)
+//   3 topics -> 3D plot (drop/selection order = axes)
+function plottableSpec(d) {
+  const t = findTopic(d.part, d.topic);
+  if (!t || t.type === "quaternion" || t.type === "text") return null;
+  if (t.type === "position_lla") return { partId: d.part, topicName: d.topic, comp: "alt" };
+  return { partId: d.part, topicName: d.topic };
+}
+function convertPaneTo(p, spec) {
+  p.type = spec.type;
+  p.series = spec.type === "plot" ? spec.series ?? null : null;
+  p.axes = spec.axes || null;
+  p.mode = spec.mode || null;
+  p.xy = spec.xy || null;
+  renderViewports();
+}
+function dropSelectionOnPane(p, list) {
+  const specs = list.map(plottableSpec);
+  const usable = specs.filter(Boolean);
+  const skipped = list.length - usable.length;
+  if (!usable.length) {
+    showHint("no plottable topics in the selection (quaternion/text topics can't be plotted)");
+    return;
+  }
+  if (skipped) showHint(`${skipped} selected topic(s) not plottable — skipped`);
+  const openPane = (spec) => {
+    if (state.panes.length < 4) {
+      state.panes.push({ id: nextPaneId(), ...spec });
+      autoLayout();
+      renderViewports();
+    } else {
+      convertPaneTo(p, spec); // 4 panes already: convert the drop target
+    }
+  };
+  if (usable.length === 1) {
+    dropTopicOnPane(p, { part: usable[0].partId, topic: usable[0].topicName });
+    return;
+  }
+  if (usable.length === 2) {
+    openPane({ type: "plot", mode: "xy", xy: { x: usable[0], y: usable[1] }, series: null });
+    return;
+  }
+  if (usable.length === 3) {
+    const axes = [];
+    for (const s of usable) {
+      const t = findTopic(s.partId, s.topicName);
+      if (!isNumericTopic(t)) {
+        showHint(`3D plot needs 3 numeric scalar topics — rejected: ${s.partId}/${s.topicName}`);
+        return;
+      }
+      axes.push({ partId: s.partId, topicName: s.topicName });
+    }
+    openPane({ type: "plot3d", axes });
+    return;
+  }
+  showHint(`auto-plot supports 1–3 selected topics (got ${usable.length}): vs time / X-vs-Y / 3D`);
 }
 // series entries for a freshly dropped topic; quaternion/text topics can't be plotted
 function seriesForTopic(partId, topicName) {
@@ -517,4 +587,4 @@ function new3DPlotPane() {
 }
 
 
-export { renderViewports, setVTActive, floatPane, dockPane, autoLayout, layoutGrid, splitV, splitH, singleView, closePane, plotTitle, seriesForTopic, addSeriesToPlot, addAxisTo3D, dropTopicOnPane, plotTopicInNewPane, new3DPlotPane, makeProfilePane };
+export { renderViewports, setVTActive, floatPane, dockPane, autoLayout, layoutGrid, splitV, splitH, singleView, closePane, plotTitle, seriesForTopic, addSeriesToPlot, addAxisTo3D, dropTopicOnPane, dropSelectionOnPane, plotTopicInNewPane, new3DPlotPane, makeProfilePane };

@@ -1,4 +1,4 @@
-import { state, partColor, topicColor, topicKey, topicUnitsStr, SHAPES, shapeSVG, globePanes, hexToRgba, PALETTE, topicDtype, typeIcon } from './state.js';
+import { state, partColor, topicColor, topicKey, allTopicKeys, splitTopicKey, topicUnitsStr, SHAPES, shapeSVG, globePanes, hexToRgba, PALETTE, topicDtype, typeIcon } from './state.js';
 import { onPartClick, selectOnly, zoomToSelection, setPartVisible, setTrace, refreshSelectionClasses, updateGlobeSelection, setHoverPart } from './selection.js';
 import { showCtx, topicInfoLines, partInfoLines } from './ctxmenu.js';
 import { togglePin, renderProperties } from './settings.js';
@@ -51,6 +51,60 @@ function toggleCompact() {
   // compact timebar frees its grid row (auto height = time+segments+events only)
   document.getElementById("app").classList.toggle("compact-tl", state.compactTL);
   renderTimelineRows(); // events sublevels collapse to the top 4 + row height updates
+}
+
+// ---------------- topic multi-selection (Excel-like ctrl/shift) ----------------
+// plain click on a topic row  -> select ONLY that topic (temporary single selection)
+// ctrl/cmd+click               -> toggle that topic in/out of the selection
+// shift+click                  -> range from the anchor to the clicked topic
+// click on the circle (left)   -> toggle that topic (add/remove), never exclusive
+function totalTopicCount() {
+  return state.rec.parts.reduce((n, p) => n + p.topics.length, 0);
+}
+function updateTopicSelClasses() {
+  const selKey =
+    state.selected?.kind === "topic" ? topicKey(state.selected.partId, state.selected.topicName) : null;
+  document.querySelectorAll(".tl-row.topic").forEach((x) => {
+    const on = state.topicSel.has(x.dataset.topic);
+    x.classList.toggle("sel", on || x.dataset.topic === selKey);
+    const c = x.querySelector(".tsel");
+    if (c) {
+      const { part, topic } = splitTopicKey(x.dataset.topic);
+      c.classList.toggle("on", on);
+      c.style.background = on ? topicColor(part, topic) : "";
+    }
+  });
+  const sc = document.getElementById("tl-selcount");
+  if (sc) sc.textContent = `${state.topicSel.size}/${totalTopicCount()}`;
+}
+function selectTopic(key, e) {
+  const keys = allTopicKeys();
+  if (e.shiftKey && state.topicSelAnchor && keys.includes(state.topicSelAnchor)) {
+    const a = keys.indexOf(state.topicSelAnchor);
+    const b = keys.indexOf(key);
+    if (b >= 0) {
+      const [lo, hi] = a <= b ? [a, b] : [b, a];
+      state.topicSel = new Set(keys.slice(lo, hi + 1)); // shift: range, anchor stays
+    }
+  } else if (e.ctrlKey || e.metaKey) {
+    const s = new Set(state.topicSel);
+    if (s.has(key)) s.delete(key);
+    else s.add(key);
+    state.topicSel = s;
+    state.topicSelAnchor = key;
+  } else {
+    state.topicSel = new Set([key]); // plain click: exclusive ("temporary" single selection)
+    state.topicSelAnchor = key;
+  }
+  updateTopicSelClasses();
+}
+function toggleTopicCircle(key) {
+  const s = new Set(state.topicSel);
+  if (s.has(key)) s.delete(key);
+  else s.add(key);
+  state.topicSel = s;
+  state.topicSelAnchor = s.has(key) ? key : [...s][0] || null;
+  updateTopicSelClasses();
 }
 
 function buildTimeline(rec) {
@@ -216,7 +270,7 @@ function renderTimelineRows() {
   // rows (their label strip) collapses/expands the timebar (see buildTimeline)
   const axis = row("time");
   const axisLab = axis.querySelector(".tl-label");
-  axisLab.textContent = "time";
+  axisLab.innerHTML = `time <span id="tl-selcount" class="sel-count" title="selected topics / total topics">0/${totalTopicCount()}</span>`;
   axisLab.title = "Click the left side of the timebar to collapse / expand it (keeps time, segments, events)";
   const axisLane = axis.querySelector(".tl-lane");
   const step = niceStep(w);
@@ -488,18 +542,30 @@ function renderTimelineRows() {
       if (topic.const) r.classList.add("const"); // constant variable -> 45° gray zebra
       const lab = r.querySelector(".tl-label");
       const dtype = topicDtype(topic);
-      lab.innerHTML = `<span class="ticon" title="type: ${topic.type} · dtype: ${dtype}${topic.const ? " · constant" : ""}${topic.interp === "step" ? " · step (sparse samples)" : ""}">${typeIcon(dtype)}</span><span class="tname">${topic.name}</span><span class="units">${topicUnitsStr(topic, key)}</span>${topic.const ? '<span class="const-tag">const</span>' : ""}`;
+      lab.innerHTML = `<span class="tsel" title="click: select / deselect this topic\nrow click: select only this one · ctrl+click: toggle · shift+click: range"></span><span class="ticon" title="type: ${topic.type} · dtype: ${dtype}${topic.const ? " · constant" : ""}${topic.interp === "step" ? " · step (sparse samples)" : ""}">${typeIcon(dtype)}</span><span class="tname">${topic.name}</span><span class="units">${topicUnitsStr(topic, key)}</span>${topic.const ? '<span class="const-tag">const</span>' : ""}`;
       lab.draggable = true;
-      lab.title = `${topic.type} · ${dtype} · [T+${topic.t_start}s, T+${topic.t_end}s] — drag onto a view to plot, right-click for details`;
+      lab.title = `${topic.type} · ${dtype} · [T+${topic.t_start}s, T+${topic.t_end}s] — drag onto a view to plot (a multi-selection plots 2 topics X-vs-Y / 3 topics as 3D), right-click for details`;
       lab.addEventListener("dragstart", (e) => {
         e.dataTransfer.setData("application/x-mviz-topic", JSON.stringify({ part: part.id, topic: topic.name }));
         e.dataTransfer.effectAllowed = "copy";
+        // dragging one of several selected topics carries the WHOLE selection
+        if (state.topicSel.size > 1 && state.topicSel.has(key)) {
+          const topics = allTopicKeys()
+            .filter((k) => state.topicSel.has(k))
+            .map((k) => splitTopicKey(k));
+          e.dataTransfer.setData("application/x-mviz-topics", JSON.stringify(topics));
+        }
       });
-      lab.addEventListener("click", () => {
+      lab.querySelector(".tsel").addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleTopicCircle(key);
+      });
+      lab.addEventListener("click", (e) => {
+        if (e.target.closest(".tsel")) return; // the circle toggles, the row selects
+        selectTopic(key, e);
         state.selected = { kind: "topic", partId: part.id, topicName: topic.name };
         state.selPane = null;
         document.querySelectorAll(".pane-head").forEach((h) => h.classList.remove("sel"));
-        document.querySelectorAll(".tl-row.topic").forEach((x) => x.classList.toggle("sel", x.dataset.topic === key));
         renderProperties();
       });
       r.addEventListener("contextmenu", (e) => {
@@ -556,10 +622,7 @@ function renderTimelineRows() {
     }
   }
   refreshSelectionClasses();
-  document.querySelectorAll(".tl-row.topic").forEach((x) => {
-    if (state.selected?.kind === "topic" && x.dataset.topic === topicKey(state.selected.partId, state.selected.topicName))
-      x.classList.add("sel");
-  });
+  updateTopicSelClasses();
   renderTimeSel();
 }
 
@@ -579,4 +642,4 @@ function updatePlayhead(t) {
 }
 
 
-export { pct, tFromEvent, setTView, zoomTimeAround, niceStep, row, toggleCompact, buildTimeline, highlightSelection, renderTimeSel, renderTimelineRows, seekFromEvent, updatePlayhead, toggleContract };
+export { pct, tFromEvent, setTView, zoomTimeAround, niceStep, row, toggleCompact, buildTimeline, highlightSelection, renderTimeSel, renderTimelineRows, seekFromEvent, updatePlayhead, toggleContract, selectTopic, toggleTopicCircle, updateTopicSelClasses };

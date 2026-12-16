@@ -19,6 +19,8 @@ const state = {
   contracted: new Set(JSON.parse(localStorage.getItem("mviz-collapsed") || "[]")),
   partVis: {}, showTF: false, showGraticule: true, terrainOn: false,
   selected: null, // { kind: 'part'|'topic', partId, topicName? }
+  topicSel: new Set(), // multi-selected topic keys (partId|topicName) — circle indicators in the timebar
+  topicSelAnchor: null, // last clicked topic key, anchor for shift-range selection
   showSidebar: localStorage.getItem("mviz-sidebar") !== "0",
   showTimeline: true,
   compactTL: localStorage.getItem("mviz-compact") === "1",
@@ -212,6 +214,16 @@ function brighten(hex, f) {
 function topicKey(partId, name) {
   return partId + "|" + name;
 }
+// all topic keys in timeline order (parts in recording order, topics in part order)
+function allTopicKeys() {
+  const out = [];
+  for (const p of state.rec.parts) for (const t of p.topics) out.push(topicKey(p.id, t.name));
+  return out;
+}
+function splitTopicKey(key) {
+  const i = key.indexOf("|");
+  return { part: key.slice(0, i), topic: key.slice(i + 1) };
+}
 function hexToRgba(hex, a) {
   const h = hex.replace("#", "");
   const n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h, 16);
@@ -262,4 +274,4 @@ function enuAxes(pos) {
 }
 
 
-export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, globePanes, findPart, findTopic, assignColors, cssVar, brighten, topicKey, hexToRgba, partColor, topicColor, topicUnitsStr, enuAxes, topicValueAt };
+export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, globePanes, findPart, findTopic, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, topicColor, topicUnitsStr, enuAxes, topicValueAt };

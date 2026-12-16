@@ -55,7 +55,10 @@ Tests: `tests/test_api.py` (`pytest -q`; `MVIZ_WATCH=0` via conftest — watcher
 
 Frontend contract (see `AGENTS.md` for the full map): `state.panes[]` = globe (Cesium) or plot panes;
 timeline rows carry `data-part` / `data-topic="part|name"`; topic drag payload =
-`application/x-mviz-topic` with JSON `{ part, topic }`.
+`application/x-mviz-topic` with JSON `{ part, topic }` (plus `application/x-mviz-topics` with the
+whole `state.topicSel` selection when dragging one of several selected topics — drop auto-plots:
+1 = vs time, 2 = X-vs-Y `pane.mode="xy"`, 3 = 3D plot). Topic rows have a `.tsel` circle for
+multi-selection (ctrl/shift = toggle/range, see `selectTopic` in `timebar.js`).
 
 ## 2. UI style guide (reference screenshot)
 

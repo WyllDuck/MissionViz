@@ -1,15 +1,41 @@
-import { state, findTopic, topicKey, topicColor, topicUnitsStr, cssVar } from './state.js';
+import { state, findTopic, topicKey, topicColor, topicUnitsStr, sampleIndexAt, cssVar } from './state.js';
 import { seek } from './clock.js';
 import { showCtx } from './ctxmenu.js';
-import { renderViewports } from './panes.js';
+import { renderViewports, closePane } from './panes.js';
 const cursorPlugin = {
   id: "cursor",
   afterDraw(chart) {
     if (state.currentT == null || !chart.scales.x || !chart.chartArea) return;
-    const x = chart.scales.x.getPixelForValue(state.currentT);
-    if (x == null) return;
     const { ctx, chartArea } = chart;
+    const ring = cssVar("--panel", "#fff");
     ctx.save();
+    if (chart.$pane && chart.$pane.mode === "xy") {
+      // X-vs-Y plot: no time axis — highlight the point at the current time instead
+      for (const ds of chart.data.datasets) {
+        if (ds.hidden || !ds.data.length) continue;
+        const pts = ds.data;
+        let best = -1, bestD = Infinity;
+        for (let i = 0; i < pts.length; i++) {
+          const d = Math.abs((pts[i].t ?? pts[i].x) - state.currentT);
+          if (d < bestD) { bestD = d; best = i; }
+        }
+        if (best < 0) continue;
+        const px = chart.scales.x.getPixelForValue(pts[best].x);
+        const py = chart.scales[ds.yAxisID || "y"].getPixelForValue(pts[best].y);
+        if (px == null || py == null) continue;
+        ctx.beginPath();
+        ctx.arc(px, py, 5, 0, 7);
+        ctx.fillStyle = ds.borderColor;
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = ring;
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+    const x = chart.scales.x.getPixelForValue(state.currentT);
+    if (x == null) { ctx.restore(); return; }
     ctx.strokeStyle = cssVar("--danger", "#dc2626");
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -17,7 +43,6 @@ const cursorPlugin = {
     ctx.lineTo(x, chartArea.bottom);
     ctx.stroke();
     // current-data point on every visible curve at the selected time
-    const ring = cssVar("--panel", "#fff");
     for (const ds of chart.data.datasets) {
       if (ds.hidden || !ds.data.length) continue;
       const pts = ds.data;
@@ -42,9 +67,44 @@ const cursorPlugin = {
   },
 };
 
-// one dataset per pane.series entry; a selected period restricts the data shown
+// one dataset per pane.series entry; a selected period restricts the data shown.
+// pane.mode === "xy": two selected topics plotted against each other — x = topic X
+// values, y = topic Y sampled at X's timestamps (each point keeps its t for seek).
+function xyLabel(s) {
+  return `${s.partId}/${s.topicName}${s.comp ? ":" + s.comp : ""}`;
+}
 function plotDatasets(pane) {
   const out = [];
+  if (pane.mode === "xy" && pane.xy) {
+    const X = findTopic(pane.xy.x.partId, pane.xy.x.topicName);
+    const Y = findTopic(pane.xy.y.partId, pane.xy.y.topicName);
+    if (!X || !Y || !X.series || !Y.series) return out;
+    const xArr = pane.xy.x.comp ? X.series[pane.xy.x.comp] : X.series.v;
+    const yArr = pane.xy.y.comp ? Y.series[pane.xy.y.comp] : Y.series.v;
+    if (!xArr || !yArr) return out;
+    const data = [];
+    for (let i = 0; i < X.series.t.length; i++) {
+      const t = X.series.t[i];
+      if (state.timeSel && (t < state.timeSel.t0 - 1e-9 || t > state.timeSel.t1 + 1e-9)) continue;
+      const j = sampleIndexAt(Y, t);
+      if (j < 0) continue;
+      data.push({ x: xArr[i], y: yArr[j], t });
+    }
+    const color = topicColor(pane.xy.y.partId, pane.xy.y.topicName);
+    out.push({
+      label: `${xyLabel(pane.xy.y)}  vs  ${xyLabel(pane.xy.x)}`,
+      data,
+      borderColor: color,
+      backgroundColor: color,
+      borderWidth: 1.5,
+      pointRadius: pane.showPoints === false ? 0 : 2.5,
+      pointHoverRadius: 5,
+      tension: 0.1,
+      stepped: false,
+      yAxisID: "y",
+    });
+    return out;
+  }
   for (const s of pane.series || []) {
     const topic = findTopic(s.partId, s.topicName);
     if (!topic || topic.type === "text") continue; // text topics are not plottable
@@ -91,6 +151,8 @@ function buildPlotInto(body, pane) {
   const text = cssVar("--text", "#1f2328");
   const dim = cssVar("--dim", "#6b7280");
   const line = cssVar("--line", "#d8dce2");
+  const isXY = pane.mode === "xy" && pane.xy;
+  const xTitle = isXY ? xyLabel(pane.xy.x) : "t (s)";
   pane._mk = () => plotDatasets(pane);
   pane.chart = new Chart(canvas, {
     type: "line",
@@ -104,13 +166,13 @@ function buildPlotInto(body, pane) {
       scales: {
         x: {
           type: "linear",
-          title: { display: true, text: "t (s)", color: dim },
+          title: { display: true, text: xTitle, color: dim },
           ticks: { color: dim },
           grid: { color: line },
-          min: state.timeSel ? state.timeSel.t0 : undefined,
-          max: state.timeSel ? state.timeSel.t1 : undefined,
+          min: !isXY && state.timeSel ? state.timeSel.t0 : undefined,
+          max: !isXY && state.timeSel ? state.timeSel.t1 : undefined,
         },
-        y: { ticks: { color: dim }, grid: { color: line } },
+        y: { ticks: { color: dim }, grid: { color: line }, title: { display: isXY, text: isXY ? xyLabel(pane.xy.y) : undefined, color: dim } },
         y1: {
           display: pane._mk().some((d) => d.yAxisID === "y1"),
           position: "right",
@@ -121,11 +183,25 @@ function buildPlotInto(body, pane) {
       },
       onClick: (evt, _els, chart) => {
         const v = chart.scales.x.getValueForPixel(evt.x);
-        if (v != null) seek(v);
+        if (v == null) return;
+        if (isXY) {
+          // X-vs-Y: click seeks to the time of the nearest point
+          let best = null, bestD = Infinity;
+          for (const ds of chart.data.datasets) {
+            for (const p of ds.data) {
+              const d = Math.abs(p.x - v);
+              if (d < bestD) { bestD = d; best = p; }
+            }
+          }
+          if (best && best.t != null) seek(best.t);
+        } else {
+          seek(v);
+        }
       },
     },
     plugins: [cursorPlugin],
   });
+  pane.chart.$pane = pane;
   // right-click a curve → remove it / move it to the other y-axis
   canvas.addEventListener("contextmenu", (e) => {
     e.preventDefault();
@@ -162,6 +238,15 @@ function buildPlotInto(body, pane) {
     const idx = best;
     const ds = chart.data.datasets[idx];
     const s = (pane.series || [])[idx];
+    if (pane.mode === "xy") {
+      showCtx(e.clientX, e.clientY, [
+        [
+          { info: true, head: true, label: ds.label },
+          { label: "Close this X-vs-Y plot", action: () => closePane(pane) },
+        ],
+      ]);
+      return;
+    }
     showCtx(e.clientX, e.clientY, [
       [
         { info: true, head: true, label: ds.label },
@@ -180,8 +265,9 @@ function rebuildPlotData(p) {
   if (!p.chart || !p._mk) return;
   p.chart.data.datasets = p._mk();
   p.chart.options.scales.y1.display = p.chart.data.datasets.some((d) => d.yAxisID === "y1");
-  p.chart.options.scales.x.min = state.timeSel ? state.timeSel.t0 : undefined;
-  p.chart.options.scales.x.max = state.timeSel ? state.timeSel.t1 : undefined;
+  const isXY = p.mode === "xy";
+  p.chart.options.scales.x.min = !isXY && state.timeSel ? state.timeSel.t0 : undefined;
+  p.chart.options.scales.x.max = !isXY && state.timeSel ? state.timeSel.t1 : undefined;
   p.chart.update("none");
 }
 

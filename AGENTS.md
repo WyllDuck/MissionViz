@@ -108,6 +108,14 @@ series (binary → typed arrays → the same `series` object shape as before: `{
 - **Timeline** (`#timeline`, bottom) owns the parts/topics list: sticky rows time/segments/events,
   then part rows (contract chevron, visibility checkbox, name = select/follow) and topic rows
   (draggable onto panes, lifetime line + data-point dots, right-click context menu).
+  **Topic multi-selection** (Excel-style): circle indicator left-most in every topic row —
+  circle click = toggle in/out; row click = select only that one; ctrl/cmd+click = toggle;
+  shift+click = range from the anchor (`state.topicSel` Set of `part|topic` keys,
+  `state.topicSelAnchor`). The TIME row's left column shows the `X/Y` selected/total counter
+  (`#tl-selcount`, `updateTopicSelClasses()` in `timebar.js`). Dragging one of several selected
+  topics carries the whole selection (`application/x-mviz-topics` payload) → drop on a pane
+  auto-plots it: 1 topic vs time, 2 topics X-vs-Y (`pane.mode="xy"`, `pane.xy` in `plot2d.js`),
+  3 numeric topics → 3D plot (`dropSelectionOnPane` in `panes.js`).
   Interactions: wheel scrubs time over lanes (list scrolls over the `.tl-label` column),
   ctrl+wheel / ctrl+drag zooms the time window, drag = rubber-band select a period
   (`state.timeSel`, editable in the toolbar, playback loops inside it), click = seek,
