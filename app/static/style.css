@@ -490,6 +490,9 @@ select:hover {
 .units {
   color: var(--dim);
   font-size: 11px;
+  font-style: italic;
+  margin-left: auto; /* right-aligned, separated from the topic name */
+  padding-left: 8px;
 }
 
 /* ---------- center: viewports (splittable panes) ---------- */
@@ -886,7 +889,7 @@ select:hover {
 }
 
 .const-tag {
-  margin-left: auto;
+  margin-left: 6px; /* units take the right edge (margin-left:auto) */
   font-size: 9px;
   font-weight: 700;
   text-transform: uppercase;
@@ -972,6 +975,11 @@ select:hover {
 .tl-row.events {
   background: color-mix(in srgb, var(--accent) 8%, var(--panel2));
   box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* the TIME row is darker than segments/events — it carries the selection counter */
+.tl-row.time {
+  background: color-mix(in srgb, var(--accent) 18%, var(--panel2));
 }
 
 .tl-row.time .tl-label,

@@ -75,7 +75,7 @@ function updateTopicSelClasses() {
     }
   });
   const sc = document.getElementById("tl-selcount");
-  if (sc) sc.textContent = `${state.topicSel.size}/${totalTopicCount()}`;
+  if (sc) sc.textContent = `${state.topicSel.size}/${totalTopicCount()} selected`;
 }
 function selectTopic(key, e) {
   const keys = allTopicKeys();
@@ -270,7 +270,7 @@ function renderTimelineRows() {
   // rows (their label strip) collapses/expands the timebar (see buildTimeline)
   const axis = row("time");
   const axisLab = axis.querySelector(".tl-label");
-  axisLab.innerHTML = `time <span id="tl-selcount" class="sel-count" title="selected topics / total topics">0/${totalTopicCount()}</span>`;
+  axisLab.innerHTML = `time <span id="tl-selcount" class="sel-count" title="selected topics / total topics">0/${totalTopicCount()} selected</span>`;
   axisLab.title = "Click the left side of the timebar to collapse / expand it (keeps time, segments, events)";
   const axisLane = axis.querySelector(".tl-lane");
   const step = niceStep(w);
@@ -401,7 +401,10 @@ function renderTimelineRows() {
     // left-column head, aligned with the lane sublevel row
     const head = document.createElement("div");
     head.className = "ev-subhead";
-    head.style.top = EV_HEAD_H + li * 25 + "px";
+    // .ev-side starts at top:25px (below the "EVENTS ▾" header); the lane sublevel
+    // sits at 2 + 25 + li*25 absolute — so the head must be at 2 + li*25 inside
+    // .ev-side to line up exactly with its event row
+    head.style.top = 2 + li * 25 + "px";
     head.draggable = true;
     head.innerHTML = `<span class="grip">⠿</span>${shapeSVG(st.shape, st.color, 12)}<span class="ev-kind">${k}</span>`;
     head.title = "drag to reorder sublevels (top 4 show when collapsed) — right-click to change shape / color";
