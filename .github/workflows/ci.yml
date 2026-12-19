@@ -48,6 +48,8 @@ jobs:
           done
       - name: colormap LUT unit tests (node)
         run: node tests/colormap.test.mjs
+      - name: OSM buildings (Overpass) unit tests (node)
+        run: node tests/buildings.test.mjs
 
   build-image:
     name: Build container image

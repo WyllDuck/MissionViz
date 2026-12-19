@@ -32,8 +32,15 @@ function zoomTimeAround(t, f) {
   t0 = Math.max(0, Math.min(dur - w, t0));
   setTView(t0, t0 + w);
 }
-function niceStep(w) {
-  for (const s of [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]) if (w / s <= 12) return s;
+// time-axis step: with pxPerS given (lane pixel width / window seconds), pick the
+// smallest step whose labels still fit (~44 px each) so the axis never overlaps
+function niceStep(w, pxPerS = 0) {
+  const steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+  if (pxPerS > 0) {
+    for (const s of steps) if (s * pxPerS >= 44) return s;
+    return 3600;
+  }
+  for (const s of steps) if (w / s <= 12) return s;
   return 3600;
 }
 
@@ -113,26 +120,19 @@ function buildTimeline(rec) {
   tl.classList.toggle("compact", state.compactTL);
   const ph = document.createElement("div");
   ph.id = "playhead";
+  // time indicator: current time pill riding on top of the playhead
+  // (⏮/⏭ skip buttons live in the TOP bar next to the play button)
+  ph.innerHTML = `<div id="ph-time"></div>`;
   tl.appendChild(ph);
-  // hover zone around the playhead -> video-player skip buttons (prev/next event
-  // or segment boundary); positions are maintained in updatePlayhead
-  const zone = document.createElement("div");
-  zone.id = "playhead-zone";
-  zone.title = "hover the playhead: skip buttons appear";
-  tl.appendChild(zone);
-  const skipBar = document.createElement("div");
-  skipBar.id = "skip-bar";
-  skipBar.innerHTML = `<button id="skip-prev" title="skip to previous event / segment boundary">⏮</button><button id="skip-next" title="skip to next event / segment boundary">⏭</button>`;
-  tl.appendChild(skipBar);
-  zone.addEventListener("mouseenter", () => { updateSkipBar(); skipBar.classList.add("show"); });
-  zone.addEventListener("mouseleave", () => skipBar.classList.remove("show"));
-  skipBar.querySelector("#skip-prev").addEventListener("click", () => {
-    const m = prevMarker(state.currentT);
-    if (m !== null) seek(m);
-  });
-  skipBar.querySelector("#skip-next").addEventListener("click", () => {
-    const m = nextMarker(state.currentT);
-    if (m !== null) seek(m);
+  // on window/panel resize: re-render the rows (pixel-aware axis labels) and glue
+  // the playhead + time label back onto the lane
+  let rsT = 0;
+  window.addEventListener("resize", () => {
+    clearTimeout(rsT);
+    rsT = setTimeout(() => {
+      renderTimelineRows();
+      updatePlayhead(state.currentT || 0);
+    }, 120);
   });
 
   // Wheel over the timeline (trackpad scroll) scrubs time; Ctrl+wheel zooms the
@@ -279,7 +279,7 @@ function renderTimeSel() {
   }
 }
 
-// event times + segment boundaries = the skip markers for the playhead buttons
+// event times + segment boundaries = the skip markers for the top-bar ⏮/⏭ buttons
 function timeMarkers() {
   const ms = [];
   for (const ev of state.rec.events) ms.push(ev.t);
@@ -294,14 +294,13 @@ function nextMarker(t) {
   const m = timeMarkers().filter((x) => x > t + 1e-6);
   return m.length ? Math.min(...m) : null;
 }
-function updateSkipBar() {
-  const skipBar = document.getElementById("skip-bar");
-  if (!skipBar) return;
-  const t = state.currentT;
+// enable/disable + tooltip the top-bar skip buttons (called from updatePlayhead,
+// which runs on every clock tick and every seek)
+function updateSkipButtons(t) {
+  const bp = document.getElementById("btn-skip-prev");
+  const bn = document.getElementById("btn-skip-next");
   const prev = prevMarker(t);
   const next = nextMarker(t);
-  const bp = skipBar.querySelector("#skip-prev");
-  const bn = skipBar.querySelector("#skip-next");
   if (bp) {
     bp.disabled = prev === null;
     bp.title = prev === null ? "no earlier event / segment boundary" : `skip to T+${prev.toFixed(1)}s`;
@@ -338,6 +337,9 @@ function applyTopicFilter() {
 function renderTimelineRows() {
   const tl = document.getElementById("timeline");
   const ph = document.getElementById("playhead");
+  // measure the lane BEFORE removing the rows (a detached row has width 0)
+  const prevLane = tl.querySelector(".tl-lane");
+  const laneW = (prevLane && prevLane.getBoundingClientRect().width) || tl.clientWidth - 280 || 600;
   tl.querySelectorAll(".tl-row").forEach((r) => r.remove());
   const rec = state.rec;
   const dur = rec.duration_s;
@@ -367,7 +369,8 @@ function renderTimelineRows() {
     applyTopicFilter(); // live filter without rebuilding the rows (keeps focus)
   });
   const axisLane = axis.querySelector(".tl-lane");
-  const step = niceStep(w);
+  // pixel-aware step: labels never overlap even on a narrow lane
+  const step = niceStep(w, laneW / Math.max(1e-9, w));
   for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) {
     const lab = document.createElement("div");
     lab.className = "axis-lab";
@@ -738,7 +741,7 @@ function renderTimeProps(el) {
     `<div class="prop-row"><span class="k">compact</span><input type="checkbox" id="tp-compact" ${state.compactTL ? "checked" : ""} title="collapse the timebar to time/segments/events only"></div>` +
     `<div class="prop-row"><span class="k">window</span>T+ <input type="number" step="any" id="tp-t0" class="prop-input" style="width:64px" value="${state.tView.t0.toFixed(1)}"> – <input type="number" step="any" id="tp-t1" class="prop-input" style="width:64px" value="${state.tView.t1.toFixed(1)}"> s / T+${dur}s</div>` +
     `<div class="prop-row"><span class="k">density</span><select id="tp-density"><option value="1" ${state.density === 1 ? "selected" : ""}>Normal</option><option value="5" ${state.density === 5 ? "selected" : ""}>Busy</option><option value="20" ${state.density === 20 ? "selected" : ""}>Very busy</option></select></div>` +
-    `<div class="hint">The playhead auto-centers the time window (clamped at T+0 / T+end). Hover the playhead for ⏮/⏭ skip buttons. Click the ▾ chip in the TIME row to toggle compact mode.</div>`;
+    `<div class="hint">The playhead carries the current time (T+…s) and auto-centers the time window (clamped at T+0 / T+end). ⏮/⏭ skip buttons are in the top bar next to Play. Click the ▾ chip in the TIME row to toggle compact mode.</div>`;
   el.querySelector("#tp-compact").addEventListener("change", (e) => toggleCompact());
   el.querySelector("#tp-t0").addEventListener("change", (e) => {
     const v = parseFloat(e.target.value);
@@ -827,14 +830,18 @@ function updatePlayhead(t) {
   const pc = Math.min(100, Math.max(0, pct(t)));
   const x = rect.left - tlRect.left + (pc / 100) * rect.width;
   ph.style.left = x + "px";
-  const zone = document.getElementById("playhead-zone");
-  const skipBar = document.getElementById("skip-bar");
-  if (zone) zone.style.left = x + "px";
-  if (skipBar) {
-    skipBar.style.left = x + "px";
-    if (skipBar.classList.contains("show")) updateSkipBar();
+  // time indicator pill on the playhead (clamped into the lane so it never hides
+  // behind the left label strip or off the right edge)
+  const lab = ph.querySelector("#ph-time");
+  if (lab) {
+    lab.textContent = `T+${t.toFixed(1)}s`;
+    const half = Math.min(30, lab.offsetWidth / 2 || 30);
+    const minX = rect.left - tlRect.left + half + 2;
+    const maxX = rect.left - tlRect.left + rect.width - half - 2;
+    lab.style.transform = `translateX(${Math.max(minX, Math.min(maxX, x)) - x}px) translateX(-50%)`;
   }
+  updateSkipButtons(t);
 }
 
 
-export { pct, tFromEvent, setTView, zoomTimeAround, niceStep, row, toggleCompact, buildTimeline, highlightSelection, renderTimeSel, renderTimelineRows, seekFromEvent, updatePlayhead, toggleContract, selectTopic, toggleTopicCircle, updateTopicSelClasses, applyTopicFilter, prevMarker, nextMarker, renderTimeProps, renderPartProps, renderTopicProps };
+export { pct, tFromEvent, setTView, zoomTimeAround, niceStep, row, toggleCompact, buildTimeline, highlightSelection, renderTimeSel, renderTimelineRows, seekFromEvent, updatePlayhead, updateSkipButtons, toggleContract, selectTopic, toggleTopicCircle, updateTopicSelClasses, applyTopicFilter, prevMarker, nextMarker, renderTimeProps, renderPartProps, renderTopicProps };

@@ -1,4 +1,4 @@
-import { state, globePanes, findPart, partColor, brighten, MODEL_SCALE } from './state.js';
+import { state, globePanes, findPart, partColor, brighten, MODEL_SCALE, partTFQuat } from './state.js';
 import { frameAllTracks } from './plotting_tools/mapview/view3d.js';
 import { renderProperties } from './settings.js';
 function setHoverPart(pane, partId) {
@@ -137,98 +137,198 @@ function updateGlobeSelection() {
   }
 }
 
+// position of one part at time t, CLAMPED to the position topic's [t_start, t_end]:
+// dead parts freeze at their last sample, not-yet-born parts at their first, so
+// following survives when playback continues past a part's lifetime (the old bug:
+// getValue() outside the sample range returns undefined and follow was dropped)
+function partPositionAt(partId, t) {
+  const prop = state.partProps[partId];
+  if (!prop) return null;
+  const part = findPart(partId);
+  const pos = part && part.topics.find((tp) => tp.type === "position_lla");
+  const tc = pos ? Math.max(pos.t_start, Math.min(pos.t_end, t)) : t;
+  return prop.getValue(Cesium.JulianDate.addSeconds(state.epoch, tc, new Cesium.JulianDate())) || null;
+}
 function selectionPoints(t, ids) {
   const sel = ids || [...state.selection];
   if (sel.includes("earth")) return { earth: true, pts: [] };
   const pts = [];
-  for (const id of sel) {
-    const prop = state.partProps[id];
-    if (!prop) continue;
-    const p = prop.getValue(Cesium.JulianDate.addSeconds(state.epoch, t, new Cesium.JulianDate()));
-    if (p) pts.push(p);
-  }
+  for (const id of sel) if (partPositionAt(id, t)) pts.push(partPositionAt(id, t));
   return { earth: false, pts };
 }
 function avgOf(pts) {
   const sum = pts.reduce((a, b) => Cesium.Cartesian3.add(a, b, new Cesium.Cartesian3()), new Cesium.Cartesian3());
   return Cesium.Cartesian3.divideByScalar(sum, pts.length, new Cesium.Cartesian3());
 }
+// the object a pane's camera is anchored to: the explicit "attach to" pick if set,
+// else the first selected part that has a position
+function anchorPartId(pane) {
+  if (pane.camAttach && state.partProps[pane.camAttach]) return pane.camAttach;
+  return [...state.selection].find((id) => !!state.partProps[id]) || null;
+}
+function anchorPos(pane, t) {
+  const id = anchorPartId(pane);
+  if (!id) return null;
+  if (pane.camAttach && state.partProps[pane.camAttach]) return partPositionAt(pane.camAttach, t);
+  const w = selectionPoints(t);
+  return w.pts.length ? avgOf(w.pts) : null;
+}
 
 // Camera modes per globe pane:
-//   'follow'  — trackedEntity: camera position follows the selection, and mouse
-//               rotation orbits the followed point (not the Earth's center)
-//   'frame'   — camera is rigidly attached to the part's ENU reference frame
-//   'frozen'  — reference frame frozen at its current position/orientation
+//   'follow'  — trackedEntity: camera position follows the anchor (selection or
+//               the explicit "attach to" object), mouse rotation orbits the point
+//   'frame'   — camera rigidly attached to the anchor's ENU frame
+//   'attach'  — camera rigidly attached to the anchor's BODY frame (ENU ∘ TF):
+//               if the object turns, the camera turns with it
+//   'frozen'  — camera pose frozen at its current position/orientation
+// On top of those, per pane:
+//   camLookAt — while fixed to the anchor, point the camera's orientation at a
+//               SECOND object (its position stays glued to the anchor)
+//   camRot    — { on, h, p, r } degrees: fixed rotations applied relative to the
+//               current view direction; works standalone (orbit/free) too
 function followNow() {
-  const want = state.follow && state.selection.size ? selectionPoints(state.currentT) : null;
   for (const p of globePanes()) {
     if (p.camMode === "frozen") continue;
-    if (!want || !want.pts.length) {
-      if (want && want.earth) {
-        p.viewer.trackedEntity = undefined;
-        frameGlobe(p.viewer);
-      } else if (!want) {
-        p.viewer.trackedEntity = undefined;
+    applyCamera(p);
+    // initial framing when engaging plain orbit-follow
+    if (p.camMode === "follow" && !p.camLookAt && !(p.camRot && p.camRot.on)) {
+      const want = state.follow && state.selection.size ? selectionPoints(state.currentT) : null;
+      if (want && !want.earth && want.pts.length) {
+        p.viewer.trackedEntity = p.followEnt;
+        if (want.pts.length === 1) {
+          p.viewer.camera.lookAt(want.pts[0], new Cesium.HeadingPitchRange(0, -1.0, 4000)); // close enough to see the model
+        } else {
+          const bs = Cesium.BoundingSphere.fromPoints(want.pts);
+          p.viewer.camera.flyToBoundingSphere(bs, new Cesium.HeadingPitchRange(0, -1.3, 0));
+        }
       }
-      continue;
-    }
-    if (p.camMode === "follow") {
-      p.viewer.trackedEntity = p.followEnt; // camera orbits THIS point now
-      if (want.pts.length === 1) {
-        p.viewer.camera.lookAt(want.pts[0], new Cesium.HeadingPitchRange(0, -1.0, 4000)); // close enough to see the model
-      } else {
-        const bs = Cesium.BoundingSphere.fromPoints(want.pts);
-        p.viewer.camera.flyToBoundingSphere(bs, new Cesium.HeadingPitchRange(0, -1.3, 0));
-      }
-    } else if (p.camMode === "frame") {
-      // apply immediately too, then every tick in followTick: stays engaged
-      followFrameTick(p, avgOf(want.pts));
     }
   }
 }
 
 function followTick() {
-  const want = state.follow && state.selection.size ? selectionPoints(state.currentT) : null;
   for (const p of globePanes()) {
-    if (p.camMode === "frozen") continue; // frame frozen: camera pose untouched
-    if (!want || want.earth || !want.pts.length) {
-      if (p.viewer.trackedEntity) p.viewer.trackedEntity = undefined;
-      continue;
-    }
-    const pos = avgOf(want.pts);
-    if (p.camMode === "frame") {
-      if (p.viewer.trackedEntity) p.viewer.trackedEntity = undefined;
-      followFrameTick(p, pos);
-    } else if (!p.viewer.trackedEntity) {
-      p.viewer.trackedEntity = p.followEnt;
-    }
+    if (p.camMode === "frozen") continue; // frozen: camera pose untouched
+    applyCamera(p);
   }
 }
 
-// Keep the camera at its current offset from the part, expressed in the part's
-// (moving) ENU frame — the camera rigidly rides the frame for as long as the
-// mode is engaged. The offset is derived from the camera pose as a VECTOR
-// relative to pos (a point transform would accumulate the part's motion into
-// the range). On discontinuities (loop wrap, big teleport) the stored offset is
-// kept so the camera stays focused on the part.
-function followFrameTick(pane, pos) {
+// capture the camera's current offset from the anchor, expressed in the anchor
+// frame F as heading/pitch/range (a VECTOR relative to pos — a point transform
+// would accumulate the part's motion into the range). Convention (frame-local,
+// x=east, y=north, z=up): lp = (r·cos p·sin h, r·cos p·cos h, r·sin p)
+function captureCamOff(pane, F, pos) {
   const cam = pane.viewer.camera;
-  const step = pane._lastPos ? Cesium.Cartesian3.distance(pane._lastPos, pos) : 0;
-  pane._lastPos = Cesium.Cartesian3.clone(pos);
-  if (!pane._frameOff || step < 100000) {
-    // continuous motion (or first tick): derive the offset from the camera pose
-    const F = Cesium.Transforms.eastNorthUpToFixedFrame(pos);
-    const rotInv = Cesium.Matrix3.inverse(Cesium.Matrix4.getRotation(F, new Cesium.Matrix3()), new Cesium.Matrix3());
-    const d = Cesium.Cartesian3.subtract(cam.positionWC, pos, new Cesium.Cartesian3());
-    const lp = Cesium.Matrix3.multiplyByVector(rotInv, d, new Cesium.Cartesian3());
-    const range = Cesium.Cartesian3.magnitude(lp) || 4000;
-    pane._frameOff = {
-      heading: Math.atan2(lp.x, lp.y),
-      pitch: Math.asin(Cesium.Math.clamp(lp.z / range, -1, 1)),
-      range,
-    };
+  const rotInv = Cesium.Matrix3.inverse(Cesium.Matrix4.getRotation(F, new Cesium.Matrix3()), new Cesium.Matrix3());
+  const d = Cesium.Cartesian3.subtract(cam.positionWC, pos, new Cesium.Cartesian3());
+  const lp = Cesium.Matrix3.multiplyByVector(rotInv, d, new Cesium.Cartesian3());
+  // clamp the range so engaging from the far globe view pulls the camera in
+  // (500 m … 8 km) instead of locking it thousands of km away
+  const range = Cesium.Math.clamp(Cesium.Cartesian3.magnitude(lp) || 4000, 500, 8000);
+  pane._camOff = {
+    h: Math.atan2(lp.x, lp.y),
+    p: Math.asin(Cesium.Math.clamp(lp.z / (Cesium.Cartesian3.magnitude(lp) || 1), -1, 1)),
+    r: range,
+  };
+}
+
+// camera frame at world position C looking at world position T, with up reference
+// upRef — built from explicit basis vectors (Cesium 1.148 has no
+// Matrix3.fromColumns): camera looks along its -Z axis
+function frameLookingAt(C, T, upRef) {
+  const z = Cesium.Cartesian3.normalize(Cesium.Cartesian3.subtract(C, T, new Cesium.Cartesian3()), new Cesium.Cartesian3());
+  let x = Cesium.Cartesian3.cross(upRef, z, new Cesium.Cartesian3());
+  if (Cesium.Cartesian3.magnitude(x) < 1e-6) x = Cesium.Cartesian3.clone(Cesium.Cartesian3.UNIT_X);
+  Cesium.Cartesian3.normalize(x, x);
+  const y = Cesium.Cartesian3.cross(z, x, new Cesium.Cartesian3());
+  const R = new Cesium.Matrix3(x.x, y.x, z.x, x.y, y.y, z.y, x.z, y.z, z.z); // column-major ctor
+  return Cesium.Matrix4.fromRotationTranslation(R, C);
+}
+// camera frame rigid in anchor frame F at local offset lp, looking at F's origin
+function frameInAnchor(F, lp) {
+  const C = Cesium.Matrix4.multiplyByPoint(F, lp, new Cesium.Cartesian3());
+  return frameLookingAt(C, Cesium.Matrix4.getTranslation(F, new Cesium.Cartesian3()), Cesium.Matrix4.getColumn(F, 2, new Cesium.Cartesian3()));
+}
+
+function applyCamera(pane) {
+  const v = pane.viewer;
+  if (!v) return;
+  const t = state.currentT || 0;
+  const anchor = anchorPartId(pane);
+  const earthSel = [...state.selection].includes("earth") && !(pane.camAttach && state.partProps[pane.camAttach]);
+  if (!state.follow || earthSel || !anchor) {
+    if (v.trackedEntity) v.trackedEntity = undefined;
+    if (earthSel && state.follow) frameGlobe(v); // Earth selected: back to the whole globe
+    return;
   }
-  cam.lookAt(pos, new Cesium.HeadingPitchRange(pane._frameOff.heading, pane._frameOff.pitch, pane._frameOff.range));
+  // plain orbit-follow uses trackedEntity (mouse can orbit the point); anything
+  // with a look-at target or fixed rotations runs in the manual rigid path
+  const manual =
+    pane.camMode === "frame" || pane.camMode === "attach" ||
+    !!pane.camLookAt || !!(pane.camRot && pane.camRot.on);
+  if (pane.camMode === "follow" && !manual) {
+    if (!v.trackedEntity) v.trackedEntity = pane.followEnt;
+    return;
+  }
+  if (v.trackedEntity) v.trackedEntity = undefined;
+  const pos = anchorPos(pane, t);
+  if (!pos) return;
+  // anchor frame: ENU for 'frame', the body frame (ENU ∘ TF) for 'attach'
+  let F = Cesium.Transforms.eastNorthUpToFixedFrame(pos);
+  if (pane.camMode === "attach") {
+    const q = partTFQuat(anchor, t);
+    if (q) {
+      const R = Cesium.Matrix3.fromQuaternion(q, new Cesium.Matrix3());
+      const Rf = Cesium.Matrix4.getRotation(F, new Cesium.Matrix3());
+      F = Cesium.Matrix4.fromRotationTranslation(Cesium.Matrix3.multiply(Rf, R, new Cesium.Matrix3()), pos);
+    }
+  }
+  // capture the offset ONCE when the mode engages (or the anchor changes — the
+  // props UI nulls _camOff then); afterwards the stored offset is kept across
+  // loop wraps / teleports so the camera stays glued to the object
+  pane._lastPos = Cesium.Cartesian3.clone(pos);
+  if (!pane._camOff) captureCamOff(pane, F, pos);
+  const off = pane._camOff;
+  const lp = new Cesium.Cartesian3(
+    off.r * Math.cos(off.p) * Math.sin(off.h),
+    off.r * Math.cos(off.p) * Math.cos(off.h),
+    off.r * Math.sin(off.p)
+  );
+  let camF = frameInAnchor(F, lp);
+  // option 2: position stays fixed to the anchor, orientation points at camLookAt
+  if (pane.camLookAt && state.partProps[pane.camLookAt]) {
+    const tgt = partPositionAt(pane.camLookAt, t);
+    if (tgt)
+      camF = frameLookingAt(
+        Cesium.Matrix4.getTranslation(camF, new Cesium.Cartesian3()),
+        tgt,
+        Cesium.Matrix4.getColumn(F, 2, new Cesium.Cartesian3()) // up from the anchor (body up in attach)
+      );
+  }
+  // option 3: fixed rotations relative to the current view direction (degrees)
+  if (pane.camRot && pane.camRot.on) {
+    const R = Cesium.Matrix4.getRotation(camF, new Cesium.Matrix3());
+    const Rext = Cesium.Matrix3.fromQuaternion(
+      Cesium.Quaternion.fromHeadingPitchRoll(
+        new Cesium.HeadingPitchRoll(
+          Cesium.Math.toRadians(pane.camRot.h || 0),
+          Cesium.Math.toRadians(pane.camRot.p || 0),
+          Cesium.Math.toRadians(pane.camRot.r || 0)
+        )
+      ),
+      new Cesium.Matrix3()
+    );
+    camF = Cesium.Matrix4.fromRotationTranslation(
+      Cesium.Matrix3.multiply(R, Rext, new Cesium.Matrix3()),
+      Cesium.Matrix4.getTranslation(camF, new Cesium.Cartesian3())
+    );
+  }
+  v.camera.lookAtTransform(camF);
+}
+
+// legacy entry point (frame-mode tick): same as applyCamera now
+function followFrameTick(pane) {
+  applyCamera(pane);
 }
 
 // FIT: zoom so the selected part(s) fit the window perfectly
@@ -276,4 +376,4 @@ function zoomToSelection(ids) {
 }
 
 
-export { setHoverPart, wireHover, onPartClick, selectOnly, refreshSelectionClasses, applyEntityVisibility, setPartVisible, setTrace, setShowTF, updateGlobeSelection, selectionPoints, avgOf, followNow, followTick, followFrameTick, fitPane, frameGlobe, zoomToSelection };
+export { setHoverPart, wireHover, onPartClick, selectOnly, refreshSelectionClasses, applyEntityVisibility, setPartVisible, setTrace, setShowTF, updateGlobeSelection, selectionPoints, partPositionAt, anchorPartId, anchorPos, avgOf, followNow, followTick, followFrameTick, applyCamera, fitPane, frameGlobe, zoomToSelection };

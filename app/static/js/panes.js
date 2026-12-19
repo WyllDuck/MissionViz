@@ -119,25 +119,40 @@ function renderViewports() {
       tools.className = "pane-tools";
       tools.innerHTML =
         `<button data-act="fit" title="Fit the selected part(s) into the window (max zoom)">FIT</button>` +
-        `<button data-act="frame" title="Follow the reference frame of the selected part">FRM</button>` +
-        `<button data-act="freeze" title="Freeze the reference frame at its current position">FRZ</button>`;
+        `<button data-act="frame" title="Camera fixed to the object's ENU frame (FRM)">FRM</button>` +
+        `<button data-act="attach" title="Camera fixed to the object's BODY frame — if the object turns, the camera turns with it (ATC)">ATC</button>` +
+        `<button data-act="freeze" title="Freeze the camera at its current pose (FRZ)">FRZ</button>`;
       el.appendChild(tools);
+      p.paneTools = tools;
+      p.syncCamBtns = () => {
+        tools.querySelector('[data-act="frame"]').classList.toggle("active", p.camMode === "frame");
+        tools.querySelector('[data-act="attach"]').classList.toggle("active", p.camMode === "attach");
+        tools.querySelector('[data-act="freeze"]').classList.toggle("active", p.camMode === "frozen");
+      };
+      p.syncCamBtns();
       tools.querySelector('[data-act="fit"]').addEventListener("click", () => fitPane(p));
-      tools.querySelector('[data-act="frame"]').addEventListener("click", (e) => {
+      tools.querySelector('[data-act="frame"]').addEventListener("click", () => {
         p.camMode = p.camMode === "frame" ? "follow" : "frame";
-        e.target.classList.toggle("active", p.camMode === "frame");
         if (p.camMode === "frame") {
           p.frozenFrame = null;
-          tools.querySelector('[data-act="freeze"]').classList.remove("active");
           if (p.viewer.trackedEntity) p.viewer.trackedEntity = undefined;
         }
+        p.syncCamBtns();
         followNow();
       });
-      tools.querySelector('[data-act="freeze"]').addEventListener("click", (e) => {
+      tools.querySelector('[data-act="attach"]').addEventListener("click", () => {
+        p.camMode = p.camMode === "attach" ? "follow" : "attach";
+        if (p.camMode === "attach") {
+          p.frozenFrame = null;
+          if (p.viewer.trackedEntity) p.viewer.trackedEntity = undefined;
+        }
+        p.syncCamBtns();
+        followNow();
+      });
+      tools.querySelector('[data-act="freeze"]').addEventListener("click", () => {
         if (p.frozenFrame) {
           p.frozenFrame = null;
           p.camMode = "follow";
-          e.target.classList.remove("active");
           followNow();
         } else {
           const want = state.selection.size ? selectionPoints(state.currentT) : null;
@@ -149,9 +164,8 @@ function renderViewports() {
           p.camMode = "frozen";
           p.viewer.trackedEntity = undefined;
           p.viewer.camera.lookAtTransform(p.frozenFrame); // rotation now pivots around the frozen frame
-          e.target.classList.add("active");
-          tools.querySelector('[data-act="frame"]').classList.remove("active");
         }
+        p.syncCamBtns();
       });
       // bottom-center view tabs (Home / Top view / Orbit) + KSP-style option chips
       const vt = document.createElement("div");
@@ -183,8 +197,7 @@ function renderViewports() {
       vt.querySelector('[data-v="orbit"]').addEventListener("click", () => {
         p.camMode = "follow";
         p.frozenFrame = null;
-        tools.querySelector('[data-act="frame"]').classList.remove("active");
-        tools.querySelector('[data-act="freeze"]').classList.remove("active");
+        p.syncCamBtns();
         followNow();
         setVTActive(p, "orbit");
       });

@@ -9,7 +9,7 @@ import { setInspector } from "./settings.js";
 const LS_KEY = "mviz-tabs";
 
 // ---------------- pane (de)serialization ----------------
-const PANE_FIELDS = ["type", "series", "axes", "xy", "mode", "floating", "fpos", "opts", "camMode", "showPoints", "selMode", "showEvents", "limits", "limits3", "colorBy"];
+const PANE_FIELDS = ["type", "series", "axes", "xy", "mode", "floating", "fpos", "opts", "camMode", "camAttach", "camLookAt", "camRot", "showPoints", "selMode", "showEvents", "limits", "limits3", "colorBy"];
 
 function paneToConfig(p) {
   const c = {};

@@ -140,8 +140,13 @@ series (binary → typed arrays → the same `series` object shape as before: `{
   3 numeric topics → 3D plot (`dropSelectionOnPane` in `panes.js`).
   The TIME row's left column is a **topic filter search bar** (`#tl-search`, `mviz-search`) + the
   `X/Y selected` counter; no "TIME" text anymore. The playhead **auto-centers** the time window
-  while playing/seeking (`centerTimeView` in `clock.js`, clamped at 0/end); hovering the playhead
-  shows ⏮/⏭ skip buttons (prev/next event or segment boundary, `timebar.js prevMarker/nextMarker`).
+  while playing/seeking (`centerTimeView` in `clock.js`, clamped at 0/end) and carries a **time
+  pill** (`#ph-time`, `T+…s`, clamped into the lane); ⏮/⏭ skip buttons (prev/next event or segment
+  boundary, `timebar.js prevMarker/nextMarker`) live in the **top bar next to Play**
+  (`#btn-skip-prev/next`, wired in `toolbar.js`, enabled in `updatePlayhead`). Time-axis labels use a
+  pixel-aware step (`niceStep(w, laneW/w)`) so they never overlap; the toolbar wraps
+  (`#toolbar { flex-wrap: wrap }`, topbar row `minmax(34px,auto)`) so the `T+ [time] s` indicator
+  is never clipped on narrow windows.
   Segment clicks store `timeSel.name` (shown as the highlight label on plots).
 - **Inspector = single target, dispatched**: `state.inspector = { kind: "general"|"tab"|"time"|"part"|"topic"|"pane" }`.
   `settings.js renderProperties()` only switches on the kind and delegates — general sections
@@ -167,9 +172,15 @@ series (binary → typed arrays → the same `series` object shape as before: `{
 - **Globe pane** (`initGlobeInto`): per part with a `position_lla` topic — track polyline, marker
   point+label, cylinder+cone model (×`MODEL_SCALE=100`, orientation = ENU ∘ TF quaternion), TF
   X(red)/Y(green)/Z(blue) arrow polylines (`_isTF`), invisible fat hit-polyline for hover
-  (`_isHit`). Hover track/marker/timeline row cross-highlights (`setHoverPart`). Camera modes:
-  `follow` (viewer.trackedEntity = followEnt, rotation orbits the part), `frame` (FRM, camera rides
-  the part's ENU frame via `followFrameTick`), `frozen` (FRZ). FIT button fits the selection.
+  (`_isHit`). Hover track/marker/timeline row cross-highlights (`setHoverPart`). Camera modes per pane
+  (`applyCamera` in `selection.js`; FIT/FRM/ATC/FRZ buttons in `panes.js`; full UI in the globe pane's
+  props in `view3d.js`): `follow` (orbit: `viewer.trackedEntity = followEnt`), `frame` (FRM — rigid in the
+  anchor's ENU frame), `attach` (ATC — rigid in the anchor's **body frame** ENU∘TF via `partTFQuat`, so the
+  camera turns with the object), `frozen` (FRZ). Per pane also `camAttach` (the specific object to follow,
+  default = selection), `camLookAt` (position stays on the anchor, orientation points at a second object)
+  and `camRot {on,h,p,r}` (fixed rotations relative to the view direction, usable standalone).
+  `selectionPoints`/`partPositionAt` **clamp t to the position topic's [t_start,t_end]** — following survives
+  playback past a dead part's last sample. FIT button fits the selection.
   NED widget canvas bottom-left of each globe pane (`drawNED`, uses camera **viewMatrix** rotation).
   Layers: graticule, terrain (ArcGIS WorldElevation3D, default on when online, ellipsoid fallback
   offline), info-layer ellipsoid shells tinted from earth topics (`LAYER_STYLE`).
@@ -202,8 +213,14 @@ series (binary → typed arrays → the same `series` object shape as before: `{
   use `new OpenStreetMapImageryProvider({url})`, `new UrlTemplateImageryProvider({url})` for satellite
   tiles (Esri World Imagery tile URL; `ArcGISMapServerImageryProvider` is NOT a constructor anymore).
 - 3D buildings: `CesiumOSMBuildings` needs a Cesium ion token (we don't use one) → we query OSM via
-  **Overpass** (`view3d.js loadBuildings`, 4 mirrors + retry) and extrude polygons with the `height`
-  tag (fallback levels*3 / 8 m). Overpass is flaky under load (502/429) — graceful hint on failure.
+  **Overpass** and extrude polygons. Query/parse logic lives in `plotting_tools/mapview/osm.js`
+  (pure, node-tested by `tests/buildings.test.mjs` in CI): ≥4 mirrors + retry, XML/HTML error
+  pages returned with HTTP 200 are detected, 30 s failure cooldown, bbox cached only on success.
+  In `loadBuildings` compute the camera world position SYNCHRONOUSLY
+  (`camera._transform ? transform∘position : camera.position`) — `positionWC` is only refreshed
+  during render and is undefined right after viewer creation (that crashed startup loads when
+  `mviz-buildings=1`), and guard `pane.viewer !== v` after awaits (destroyed viewer's `.entities`
+  throws). Overpass is flaky under load (502/429/DNS) — graceful hint on failure.
 - ES modules load deferred; never touch `Cesium` at module top level (CDN fallback may not be ready) —
   build quaternions lazily inside functions.
 

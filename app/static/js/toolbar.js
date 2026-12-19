@@ -1,7 +1,7 @@
 import { state } from './state.js';
 import { applyTheme } from './theme.js';
 import { applyClockConfig, seek } from './clock.js';
-import { renderTimeSel } from './timebar.js';
+import { renderTimeSel, prevMarker, nextMarker } from './timebar.js';
 import { uploadBag } from './api.js';
 function applyMode() {
   const dur = state.rec.duration_s;
@@ -14,6 +14,16 @@ function wireToolbar() {
   document.getElementById("btn-theme").addEventListener("click", () => applyTheme(state.theme === "light" ? "night" : "light"));
   document.getElementById("btn-play").addEventListener("click", () => {
     if (state.master) state.master.clock.shouldAnimate = !state.master.clock.shouldAnimate;
+  });
+  // ⏮/⏭ with the play button: skip to the previous / next event or segment
+  // boundary (enable/disable + tooltips are maintained in timebar updatePlayhead)
+  document.getElementById("btn-skip-prev").addEventListener("click", () => {
+    const m = prevMarker(state.currentT);
+    if (m !== null) seek(m);
+  });
+  document.getElementById("btn-skip-next").addEventListener("click", () => {
+    const m = nextMarker(state.currentT);
+    if (m !== null) seek(m);
   });
   document.getElementById("btn-reset").addEventListener("click", () => seek(0));
   document.getElementById("sel-rate").addEventListener("change", (e) => {

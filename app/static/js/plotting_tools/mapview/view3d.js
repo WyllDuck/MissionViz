@@ -1,7 +1,8 @@
 import { state, MODEL_SCALE, TERRAIN_URL, partColor, enuAxes, cssVar, findTopic, showHint, globePanes, sampleScalar } from '../../state.js';
-import { applyEntityVisibility, setHoverPart, wireHover, selectionPoints, avgOf } from '../../selection.js';
+import { applyEntityVisibility, setHoverPart, wireHover, selectionPoints, avgOf, anchorPos, followNow } from '../../selection.js';
 import { refreshMapPills } from '../../settings.js';
 import { PlottingTool, colorForPane } from '../plotting_tool.js';
+import { OVERPASS_URLS, overpassQuery, parseOverpassBuildings } from './osm.js';
 function frameAllTracks(viewer) {
   const all = [];
   for (const part of state.rec.parts) {
@@ -311,14 +312,14 @@ function initGlobeInto(container, pane) {
     applyEntityVisibility(pane, part.id);
   }
 
-  // follow target entity: average position of the current selection
+  // follow target entity: the anchor object — the explicit "attach to" pick if
+  // set, else the average position of the current selection
   pane.followEnt = viewer.entities.add({
     position: new Cesium.CallbackProperty((time) => {
-      if (!state.follow || !state.selection.size) return undefined;
+      if (!state.follow) return undefined;
       const t = Cesium.JulianDate.secondsDifference(time, state.epoch);
-      const tgt = selectionPoints(t);
-      if (tgt.earth || !tgt.pts.length) return undefined;
-      return avgOf(tgt.pts);
+      const p = anchorPos(pane, t);
+      return p || undefined;
     }, false),
   });
 
@@ -489,14 +490,8 @@ function setBaseMap(mode, quiet) {
 // ------------- 3D buildings from OpenStreetMap (Overpass API + Cesium extrusion) -------------
 // NOTE: Cesium's official CesiumOSMBuildings tileset requires a Cesium ion token,
 // which we don't use. Token-free route: query OSM building ways in the current view
-// rectangle via Overpass and extrude them with their `height` tag (fallback:
-// building:levels*3, else 8 m) as Cesium polygons.
-const OVERPASS_URLS = [
-  "https://overpass-api.de/api/interpreter",
-  "https://overpass.kumi.systems/api/interpreter",
-  "https://overpass.nchc.org.tw/api/interpreter",
-  "https://overpass.private.coffee/api/interpreter",
-];
+// rectangle via Overpass (query/parse logic lives in osm.js — pure, node-tested in
+// CI) and extrude them with their `height` tag (fallback building:levels*3 / 8 m).
 function buildingColor(h) {
   return Cesium.Color.fromHsl(0.58, 0.28, Math.min(0.78, 0.42 + h / 350));
 }
@@ -508,11 +503,19 @@ async function loadBuildings(pane) {
     pane._bld = null;
   }
   // query a bbox around the camera's ground point, clamped to a max span
-  // (computeViewRectangle can be huge when looking at the horizon)
-  const camCarto = Cesium.Cartographic.fromCartesian(v.camera.positionWC);
+  // (computeViewRectangle can be huge when looking at the horizon).
+  // NOTE: compute the world position synchronously (transform ∘ position) —
+  // positionWC is only refreshed during render and can be stale/undefined
+  // right after viewer creation or setView (this crashed startup loads)
+  const cam = v.camera;
+  const camPos = cam._transform
+    ? Cesium.Matrix4.multiplyByPoint(cam._transform, cam.position, new Cesium.Cartesian3())
+    : cam.position;
+  if (!camPos) return;
+  const camCarto = Cesium.Cartographic.fromCartesian(camPos);
+  if (!camCarto) return;
   const clat = Cesium.Math.toDegrees(camCarto.latitude);
   const clon = Cesium.Math.toDegrees(camCarto.longitude);
-  pane._bldAt = [clat, clon];
   let halfLat = 0.02;
   let halfLon = 0.02;
   try {
@@ -521,44 +524,47 @@ async function loadBuildings(pane) {
     halfLon = Math.min(Cesium.Math.toDegrees(rect.width) / 2, 0.1);
   } catch (_) {}
   const bbox = `${clat - halfLat},${clon - halfLon},${clat + halfLat},${clon + halfLon}`;
-  const query = `[out:json][timeout:15];way["building"](${bbox});out geom 800;`; // cap server-side response size
-  let data = null;
+  const query = overpassQuery(bbox);
+  // don't hammer Overpass (or spam hints) while it's down: 30 s failure cooldown
+  if (pane._bldFailAt && performance.now() - pane._bldFailAt < 30000) return;
+  let items = null;
   let lastErr = null;
   for (const url of OVERPASS_URLS) {
-    for (let attempt = 0; attempt < 2 && !data; attempt++) {
+    for (let attempt = 0; attempt < 2 && !items; attempt++) {
       try {
         const r = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: "data=" + encodeURIComponent(query),
         });
-        if (r.status === 429 || r.status === 502 || r.status === 504) throw new Error("Overpass busy (HTTP " + r.status + ")");
+        if (r.status === 429 || r.status === 502 || r.status === 503 || r.status === 504)
+          throw new Error("Overpass busy (HTTP " + r.status + ")");
         if (!r.ok) throw new Error("HTTP " + r.status);
-        const txt = await r.text();
-        data = JSON.parse(txt); // throws on HTML error pages
+        // throws on XML/HTML error pages (some mirrors return those with HTTP 200)
+        // and on Overpass error remarks — then we try the next attempt/mirror
+        items = parseOverpassBuildings(await r.text());
         break;
       } catch (e) {
         lastErr = e;
         await new Promise((res) => setTimeout(res, 800)); // small backoff before retry/next mirror
       }
     }
-    if (data) break;
+    if (items) break;
   }
   try {
-    if (!data) throw lastErr || new Error("no Overpass response");
+    if (!items) throw lastErr || new Error("no Overpass response");
+    // the pane may have been rebuilt (split/close/drop) while awaiting: only
+    // touch the live viewer (a destroyed viewer's .entities throws)
+    if (pane.viewer !== v) return;
     const ents = [];
-    for (const el of data.elements || []) {
-      if (el.type !== "way" || !el.geometry || el.geometry.length < 3) continue;
-      const tags = el.tags || {};
-      let hgt = parseFloat(tags.height);
-      if (!Number.isFinite(hgt)) hgt = (parseFloat(tags["building:levels"]) || 3) * 3.0;
-      const pos = el.geometry.map((g) => Cesium.Cartesian3.fromDegrees(g.lon, g.lat, 0));
+    for (const b of items) {
+      const pos = b.ring.map(([lon, lat]) => Cesium.Cartesian3.fromDegrees(lon, lat, 0));
       ents.push(
         v.entities.add({
           polygon: {
             hierarchy: pos,
-            extrusionHeight: hgt,
-            material: buildingColor(hgt),
+            extrusionHeight: b.height,
+            material: buildingColor(b.height),
             outline: false,
           },
         })
@@ -566,8 +572,10 @@ async function loadBuildings(pane) {
       if (ents.length >= 3000) break;
     }
     pane._bld = ents;
+    pane._bldAt = [clat, clon]; // cache the bbox only on SUCCESS (failed areas can be retried)
   } catch (e) {
-    showHint("OSM 3D buildings unavailable (offline?): " + e.message);
+    pane._bldFailAt = performance.now();
+    if (pane.viewer === v && globePanes()[0] === pane) showHint("OSM 3D buildings unavailable (offline?): " + e.message);
   }
 }
 function setBuildings(on) {
@@ -711,6 +719,77 @@ function applyTrackColorBy(pane) {
   }
 }
 
+// camera settings UI for the globe pane (rendered into #props by the dispatcher):
+// follow a SPECIFIC object, optionally rigid in its body frame (turns with it),
+// optionally pointing at a second object, plus standalone fixed rotations
+function cameraHtml(p) {
+  const parts = state.rec.parts.filter((x) => x.id !== "earth" && x.topics.some((t) => t.type === "position_lla"));
+  const mode = p.camMode || "follow";
+  const rot = p.camRot || { on: false, h: 0, p: 0, r: 0 };
+  const opts = (cur, emptyLabel) =>
+    `<option value="" ${!cur ? "selected" : ""}>${emptyLabel}</option>` +
+    parts.map((x) => `<option value="${x.id}" ${cur === x.id ? "selected" : ""}>${x.id}</option>`).join("");
+  return (
+    `<div class="prop-head">Camera</div>` +
+    `<div class="prop-row"><span class="k">mode</span><select id="cam-mode" title="orbit = follow the anchor (mouse can orbit) · frame = fixed to the object's ENU frame · attach = fixed to the object's body frame (camera turns with the object) · frozen = keep the current pose">` +
+    `<option value="follow" ${mode === "follow" ? "selected" : ""}>orbit (follow)</option>` +
+    `<option value="frame" ${mode === "frame" ? "selected" : ""}>fixed — ENU frame</option>` +
+    `<option value="attach" ${mode === "attach" ? "selected" : ""}>fixed — body frame (turns with it)</option>` +
+    `<option value="frozen" ${mode === "frozen" ? "selected" : ""}>frozen</option></select></div>` +
+    `<div class="prop-row"><span class="k">follow</span><select id="cam-attach" title="the object this camera follows — defaults to the current selection">${opts(p.camAttach || "", "— selection —")}</select></div>` +
+    `<div class="prop-row"><span class="k">look at</span><select id="cam-lookat" title="while fixed to the follow object, point the camera at this second object">${opts(p.camLookAt || "", "— none —")}</select></div>` +
+    `<div class="prop-row"><span class="k">fixed rot.</span><label class="chk"><input type="checkbox" id="cam-rot-on" ${rot.on ? "checked" : ""} title="apply fixed rotations relative to the current view direction (works without follow/look-at too)"> on</label>` +
+    `h <input type="number" step="any" class="prop-input lim" id="cam-rot-h" value="${rot.h || 0}" title="heading offset (deg)">` +
+    `p <input type="number" step="any" class="prop-input lim" id="cam-rot-p" value="${rot.p || 0}" title="pitch offset (deg)">` +
+    `r <input type="number" step="any" class="prop-input lim" id="cam-rot-r" value="${rot.r || 0}" title="roll offset (deg)"></div>` +
+    `<div class="prop-row"><span class="k">offset</span><span class="v" title="camera distance from the anchor, captured from the current camera pose when the mode engages">${p._camOff ? `${(p._camOff.r / 1000).toFixed(1)} km` : "—"}</span></div>` +
+    `<div class="hint">Attach/body camera keeps its offset from the object while playing (even past the object's last sample). "look at" re-aims the orientation at the second object. "fixed rot." adds fixed heading/pitch/roll relative to the view direction and can be used on its own.</div>`
+  );
+}
+function wireCamera(el, p) {
+  const sync = () => {
+    p.syncCamBtns && p.syncCamBtns(); // keep the FIT/FRM/ATC/FRZ buttons in sync
+    import('../../tabs.js').then((m) => m.saveTabs()); // persist cam* in the tab config
+  };
+  el.querySelector("#cam-mode").addEventListener("change", (e) => {
+    p.camMode = e.target.value;
+    if (p.camMode !== "frozen") p.frozenFrame = null;
+    else {
+      const F0 = p.viewer.camera._transform || Cesium.Transforms.eastNorthUpToFixedFrame(p.viewer.camera.positionWC);
+      p.frozenFrame = Cesium.Matrix4.clone(F0);
+      p.viewer.trackedEntity = undefined;
+      p.viewer.camera.lookAtTransform(p.frozenFrame);
+    }
+    if (p.viewer.trackedEntity && p.camMode !== "follow") p.viewer.trackedEntity = undefined;
+    sync();
+    followNow();
+  });
+  el.querySelector("#cam-attach").addEventListener("change", (e) => {
+    p.camAttach = e.target.value || null;
+    p._camOff = null; // re-capture the offset around the new anchor
+    sync();
+    followNow();
+  });
+  el.querySelector("#cam-lookat").addEventListener("change", (e) => {
+    p.camLookAt = e.target.value || null;
+    sync();
+    followNow();
+  });
+  const rotOn = el.querySelector("#cam-rot-on");
+  const applyRot = () => {
+    p.camRot = {
+      on: rotOn.checked,
+      h: parseFloat(el.querySelector("#cam-rot-h").value) || 0,
+      p: parseFloat(el.querySelector("#cam-rot-p").value) || 0,
+      r: parseFloat(el.querySelector("#cam-rot-r").value) || 0,
+    };
+    sync();
+    followNow();
+  };
+  rotOn.addEventListener("change", applyRot);
+  el.querySelectorAll("#cam-rot-h,#cam-rot-p,#cam-rot-r").forEach((x) => x.addEventListener("change", applyRot));
+}
+
 export class MapViewTool extends PlottingTool {
   render(body) {
     initGlobeInto(body, this.pane);
@@ -718,16 +797,22 @@ export class MapViewTool extends PlottingTool {
   }
   props(el) {
     const p = this.pane;
-    // the globe's own settings: export image + camera reset (base map / terrain /
-    // buildings live in the general settings); more view options can be added here
+    // the globe's own settings: camera modes + export image + camera reset
+    // (base map / terrain / buildings live in the general settings)
     el.innerHTML =
       `<div class="prop-head">3D view</div>` +
+      cameraHtml(p) +
       new PlottingTool(p).viewOptionsHtml(p) +
       `<div class="prop-row"><span class="k">camera</span><button class="mini" id="mv-reset-cam" title="reset all cameras">Reset cameras</button></div>`;
+    wireCamera(el, p);
     new PlottingTool(p).wireViewOptions(el, p);
     el.querySelector("#mv-reset-cam").addEventListener("click", () => {
       globePanes().forEach((g) => {
         g.viewer.trackedEntity = undefined;
+        g.camMode = "follow";
+        g.camLookAt = null;
+        if (g.camRot) g.camRot.on = false;
+        g.syncCamBtns && g.syncCamBtns();
         frameAllTracks(g.viewer);
       });
     });

@@ -191,8 +191,10 @@ function drawPlot3d(pane) {
     ctx.font = "bold 11px sans-serif";
     ctx.fillText(state.timeSel.name, 8, H - 8);
   }
-  // event markers: ring the plotted point nearest each event time, in the kind's color
+  // event markers: ring the plotted point nearest each event time, in the kind's
+  // color, and LABEL it with the event name
   if (pane.showEvents && state.rec) {
+    ctx.font = "10px sans-serif";
     for (const ev of state.rec.events) {
       let best = null, bd = Infinity;
       for (const p of norm) {
@@ -203,10 +205,12 @@ function drawPlot3d(pane) {
       const q = proj(best.v);
       const st = state.evStyle[ev.kind] || { color: "#888" };
       ctx.strokeStyle = st.color;
+      ctx.fillStyle = st.color;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(q[0], q[1], 6, 0, 7);
       ctx.stroke();
+      ctx.fillText(ev.name || ev.kind || "event", q[0] + 9, q[1] - 7);
     }
   }
   if (cur) {

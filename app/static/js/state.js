@@ -283,5 +283,23 @@ function enuAxes(pos) {
   };
 }
 
+// a part's body-frame quaternion (TF topic, w,x,y,z) at time t, clamped to the
+// topic's [t_start, t_end] so dead/not-yet-born parts freeze at the nearest
+// sample instead of returning nothing. null when the part has no TF topic.
+function partTFQuat(partId, t) {
+  const tf = findTopic(partId, "TF");
+  if (!tf || !tf.series || !tf.series.q || !tf.series.t || !tf.series.t.length) return null;
+  const arr = tf.series.t;
+  const tc = Math.max(tf.t_start ?? arr[0], Math.min(tf.t_end ?? arr[arr.length - 1], t));
+  let lo = 0, hi = arr.length - 1;
+  while (hi - lo > 1) {
+    const m = (lo + hi) >> 1;
+    if (arr[m] <= tc) lo = m; else hi = m;
+  }
+  const i = Math.abs(arr[lo] - tc) <= Math.abs(arr[hi] - tc) ? lo : hi;
+  const q = tf.series.q[i];
+  return new Cesium.Quaternion(q[0], q[1], q[2], q[3]);
+}
 
-export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, globePanes, curTab, findPart, findTopic, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, topicColor, topicUnitsStr, enuAxes, topicValueAt };
+
+export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, globePanes, curTab, findPart, findTopic, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partTFQuat };

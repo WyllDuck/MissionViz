@@ -23,8 +23,12 @@ def test_index_shell_elements():
     for el in ['id="app"', 'id="topbar"', 'id="brand"', 'id="tabbar"', 'id="viewports"', 'id="sidebar"',
                'id="sec-general"', 'id="props"',
                'id="timeline"', 'id="hud"', 'id="btn-refresh"', 'id="chk-autorefresh"',
-               'id="btn-play"', 'id="btn-reset"', 'id="inp-time"', 'id="file-input"']:
+               'id="btn-play"', 'id="btn-skip-prev"', 'id="btn-skip-next"', 'id="btn-reset"',
+               'id="inp-time"', 'id="file-input"']:
         assert el in html, f"index.html missing {el}"
+    # ⏮/⏭ skip buttons sit in the top bar right with the play button
+    m = re.search(r'id="btn-play".*?id="btn-skip-prev".*?id="btn-skip-next".*?id="btn-reset"', html, re.S)
+    assert m, "skip buttons must follow the play button in the topbar"
     # recordings are .bag uploads now
     assert 'accept=".bag' in html
     # tab name/color UI is owned by tabs.js (rendered into #props), not static HTML
@@ -104,8 +108,16 @@ def test_single_backend_import_path():
 
 def test_timebar_dom_hooks():
     src = read(JS / "timebar.js")
-    for hook in ["tl-search", "tl-selcount", "tl-toggle", "playhead-zone", "skip-bar", "skip-prev", "skip-next", "tsel", "ev-subhead"]:
+    for hook in ["tl-search", "tl-selcount", "tl-toggle", "ph-time", "tsel", "ev-subhead"]:
         assert hook in src, f"timebar.js missing hook {hook}"
+    # the ⏮/⏭ skip buttons moved OUT of the timebar into the top bar
+    assert "skip-bar" not in src and "playhead-zone" not in src, "timebar must not own skip buttons anymore"
+    assert "btn-skip-prev" in src and "btn-skip-next" in src  # enable/disable maintained from updatePlayhead
+    # pixel-aware time-axis step (labels never overlap on a narrow lane)
+    assert "niceStep(w, laneW" in src and "laneW" in src
+    # toolbar wires the top-bar skip buttons to prevMarker/nextMarker
+    tb = read(JS / "toolbar.js")
+    assert "btn-skip-prev" in tb and "btn-skip-next" in tb and "prevMarker" in tb and "nextMarker" in tb
 
 
 def test_tabs_and_panes_hooks():
@@ -127,8 +139,35 @@ def test_plot_features():
     assert "overlayPlugin" in p2 and "applyLimits" in p2 and 'mode === "xy"' in p2
     p3 = read(JS / "plotting_tools" / "plot3d" / "plot3d.js")
     assert "limits3" in p3 and "showEvents" in p3 and "inSel" in p3
+    # events on the 3D plot are labeled with their names
+    assert "ev.name" in p3 and "fillText(ev.name" in p3
     view3d = read(JS / "plotting_tools" / "mapview" / "view3d.js")
     assert "preserveDrawingBuffer: true" in view3d  # PNG/JPG export of the globe
+
+
+def test_camera_follow_contract():
+    """Follow keeps working past a part's lifetime; per-pane camera can attach to a
+    specific object (body frame), look at a second object, and apply fixed rotations."""
+    sel = read(JS / "selection.js")
+    # follow fix: positions are clamped to the topic's [t_start, t_end] so dead
+    # parts freeze at their last sample instead of dropping the follow
+    assert "partPositionAt" in sel and "Math.max(pos.t_start, Math.min(pos.t_end, t))" in sel
+    # camera modes: follow / frame (ENU) / attach (body frame, turns with object) / frozen
+    for hook in ['"attach"', "partTFQuat(anchor, t)", "camLookAt", "camRot", "anchorPartId", "lookAtTransform(camF)"]:
+        assert hook in sel, f"selection.js missing camera hook {hook}"
+    # body-frame quaternion helper lives in state.js and is exported
+    st = read(JS / "state.js")
+    assert "function partTFQuat" in st and "partTFQuat" in st.split("export {")[1]
+    # follow entity tracks the anchor object (explicit attach pick or selection)
+    v3 = read(JS / "plotting_tools" / "mapview" / "view3d.js")
+    assert "anchorPos(pane, t)" in v3
+    # camera settings UI in the globe pane's props + ATC button in pane-tools
+    for hook in ["cam-mode", "cam-attach", "cam-lookat", "cam-rot-on", "cam-rot-h"]:
+        assert hook in v3, f"view3d.js camera props missing {hook}"
+    panes = read(JS / "panes.js")
+    assert 'data-act="attach"' in panes and "syncCamBtns" in panes
+    # camera fields persist in the tab config / YAML export
+    assert '"camAttach"' in read(JS / "tabs.js") and '"camLookAt"' in read(JS / "tabs.js") and '"camRot"' in read(JS / "tabs.js")
 
 
 def test_colormap_feature():
@@ -149,6 +188,27 @@ def test_colormap_feature():
     # CI runs the LUT unit tests with node
     ci = read(ROOT / ".github" / "workflows" / "ci.yml")
     assert "colormap.test.mjs" in ci
+
+
+def test_osm_buildings_feature():
+    """OSM 3D buildings layer: pure Overpass query/parse module + robust failover."""
+    osm = read(JS / "plotting_tools" / "mapview" / "osm.js")
+    assert "export const OVERPASS_URLS" in osm and osm.count("https://") >= 4, "need >=4 Overpass mirrors"
+    for fn in ["export function overpassQuery", "export function parseOverpassBuildings", "export function buildingHeight"]:
+        assert fn in osm, f"osm.js missing {fn}"
+    # XML/HTML error pages returned with HTTP 200 must be detected, not parsed as JSON
+    assert 'startsWith("<")' in osm and "remark" in osm
+    v3 = read(JS / "plotting_tools" / "mapview" / "view3d.js")
+    assert "from './osm.js'" in v3 and "parseOverpassBuildings" in v3 and "overpassQuery" in v3
+    # failed areas are retryable (bbox cached only on success) + failure cooldown
+    assert "_bldAt = [clat, clon]; // cache the bbox only on SUCCESS" in v3
+    assert "_bldFailAt" in v3
+    # UI hook + wiring
+    assert 'id="chk-bld"' in read(STATIC / "index.html")
+    assert "setBuildings(chkB.checked)" in read(JS / "general.js")
+    # CI runs the node unit tests for the Overpass parsing
+    ci = read(ROOT / ".github" / "workflows" / "ci.yml")
+    assert "buildings.test.mjs" in ci
 
 
 def test_inspector_dispatch():
@@ -173,10 +233,16 @@ def test_inspector_dispatch():
 def test_css_hooks():
     css = read(STATIC / "style.css")
     for hook in ["#tabbar", ".tsel", ".sel-count", ".tl-search", ".tl-toggle", ".vp-empty",
-                 "#skip-bar", "#playhead-zone", ".ev-subhead",
+                 "#ph-time",  # playhead time indicator (skip buttons moved to the topbar)
+                 ".ev-subhead",
                  "#timeline.compact .tl-row.time",  # TIME row stays darker in compact mode
                  ".tl-row.time"]:
         assert hook in css, f"style.css missing {hook}"
+    # the toolbar wraps instead of clipping the T+ time indicator off-screen
+    m = re.search(r"#toolbar\s*\{([^}]*)\}", css)
+    assert m and "flex-wrap: wrap" in m.group(1), "#toolbar must wrap so controls stay visible"
+    m = re.search(r"#app\s*\{([^}]*)\}", css)
+    assert m and "minmax(34px, auto)" in m.group(1), "topbar grid row must be allowed to grow"
     # units: right-aligned + italic
     m = re.search(r"\.units\s*\{([^}]*)\}", css)
     assert m and "margin-left: auto" in m.group(1) and "font-style: italic" in m.group(1)

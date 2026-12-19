@@ -56,13 +56,14 @@ body {
   display: grid;
   height: 100vh;
   grid-template-columns: 1fr 300px;
-  grid-template-rows: 34px 26px 1fr 50vh; /* topbar, tab bar, main, timebar (half the screen) */
+  /* topbar row can grow (toolbar wraps instead of clipping the time indicator) */
+  grid-template-rows: minmax(34px, auto) 26px 1fr 50vh; /* topbar, tab bar, main, timebar (half the screen) */
 }
 
 /* compact timebar: the row shrinks to just time + segments + events (top 4
    event sublevels) so the 3D view gains the freed vertical space */
 #app.compact-tl {
-  grid-template-rows: 34px 26px 1fr auto;
+  grid-template-rows: minmax(34px, auto) 26px 1fr auto;
 }
 
 #app.hide-sidebar {
@@ -104,24 +105,27 @@ body {
 }
 
 #app.hide-timeline {
-  grid-template-rows: 34px 26px 1fr 0;
+  grid-template-rows: minmax(34px, auto) 26px 1fr 0;
 }
 
 #app.hide-timeline #timeline {
   display: none;
 }
 
-/* ---------- single slim top bar: menus + transport in one 34px row ---------- */
+/* ---------- single slim top bar: menus + transport in one row (wraps when
+   narrow so the T+ time indicator and transport buttons are never clipped) ---------- */
 #topbar {
   grid-column: 1 / -1;
   grid-row: 1;
   display: flex;
+  flex-wrap: wrap;
   align-items: stretch;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
   position: relative;
   z-index: 200;
   min-width: 0;
+  min-height: 34px;
 }
 
 #menubar {
@@ -193,15 +197,17 @@ body {
   margin: 4px 2px;
 }
 
-/* ---------- toolbar (inside the top bar, right of the menus) ---------- */
+/* ---------- toolbar (inside the top bar, right of the menus) — wraps on narrow
+   windows instead of overflow:hidden clipping the time indicator off-screen ---------- */
 #toolbar {
   flex: 1;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 0 10px;
+  align-content: center;
+  gap: 2px 6px;
+  padding: 2px 10px;
   min-width: 0;
-  overflow: hidden;
 }
 
 #brand {
@@ -305,6 +311,19 @@ select:hover {
   color: var(--dim);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+/* skip buttons sit with the play button */
+#btn-skip-prev,
+#btn-skip-next {
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 3px 8px;
 }
 
 /* ---------- right: settings / inspector panel ---------- */
@@ -991,56 +1010,23 @@ select:hover {
   border-color: var(--accent);
 }
 
-/* hover the playhead in the timebar -> video-player skip buttons (prev/next
-   event or segment boundary) appear next to it */
-#playhead-zone {
+/* time indicator: a small pill on top of the playhead showing the current time
+   (⏮/⏭ skip buttons live in the TOP bar next to the play button now) */
+#ph-time {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 18px;
-  margin-left: -9px;
-  z-index: 6;
-  cursor: pointer;
-}
-
-#skip-bar {
-  position: absolute;
-  top: 2px;
-  z-index: 7;
-  display: none;
+  top: 1px;
+  left: 0;
   transform: translateX(-50%);
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
-  padding: 1px;
-  white-space: nowrap;
-}
-
-#skip-bar.show {
-  display: flex;
-  gap: 1px;
-}
-
-#skip-bar button {
-  border: none;
-  background: transparent;
-  color: var(--text);
-  font-size: 13px;
-  padding: 1px 7px;
-  border-radius: 5px;
-  cursor: pointer;
+  background: var(--danger);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
   line-height: 1.4;
-}
-
-#skip-bar button:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--accent);
-}
-
-#skip-bar button:disabled {
-  color: var(--line);
-  cursor: default;
+  padding: 0 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 /* topic type icon in the timebar's left column */
@@ -1513,6 +1499,10 @@ input[type="color"] {
   background: var(--danger);
   pointer-events: none;
   z-index: 5;
+}
+
+#playhead #ph-time {
+  z-index: 6;
 }
 
 /* rubber-band time selection */
