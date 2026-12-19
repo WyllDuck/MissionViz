@@ -1,7 +1,7 @@
 import { state, findTopic, sampleScalar, cssVar, hexToRgba } from '../../state.js';
 import { showCtx } from '../../ctxmenu.js';
 import { renderViewports } from '../../panes.js';
-import { PlottingTool } from '../plotting_tool.js';
+import { PlottingTool, colorForPane } from '../plotting_tool.js';
 const AXIS3 = ["#32d74b", "#448aff", "#ff5252"];
 
 function plot3dPoints(pane) {
@@ -178,7 +178,8 @@ function drawPlot3d(pane) {
     const q = proj(p.v);
     // highlight mode: points outside the selected period are dimmed
     ctx.globalAlpha = highlight && !p.inSel ? 0.15 : 1;
-    ctx.fillStyle = highlight && !p.inSel ? cssVar("--dim", "#888") : accent;
+    // value-based coloring overrides the accent when pane.colorBy is set
+    ctx.fillStyle = highlight && !p.inSel ? cssVar("--dim", "#888") : colorForPane(pane, p.t) || accent;
     ctx.beginPath();
     ctx.arc(q[0], q[1], 2.2, 0, 7);
     ctx.fill();

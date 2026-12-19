@@ -1,7 +1,7 @@
 import { state, MODEL_SCALE, TERRAIN_URL, partColor, enuAxes, cssVar, findTopic, showHint, globePanes, sampleScalar } from '../../state.js';
 import { applyEntityVisibility, setHoverPart, wireHover, selectionPoints, avgOf } from '../../selection.js';
 import { refreshMapPills } from '../../settings.js';
-import { PlottingTool } from '../plotting_tool.js';
+import { PlottingTool, colorForPane } from '../plotting_tool.js';
 function frameAllTracks(viewer) {
   const all = [];
   for (const part of state.rec.parts) {
@@ -699,9 +699,22 @@ function applyThemeToViewer(v) {
 // ---------------- MapViewTool: the globe/earth view's tool class ----------------
 // Owns its rendering AND its settings UI (props) — settings.js only dispatches.
 
+// recolor the track sample points by the pane's colorBy driver (value at each point's time)
+function applyTrackColorBy(pane) {
+  if (!pane.colorBy) return;
+  for (const partId in pane.trackPts || {}) {
+    const base = Cesium.Color.fromCssColorString(partColor(partId));
+    for (const pt of pane.trackPts[partId]) {
+      const c = colorForPane(pane, pt._t);
+      pt.point.color = c ? Cesium.Color.fromCssColorString(c) : base;
+    }
+  }
+}
+
 export class MapViewTool extends PlottingTool {
   render(body) {
     initGlobeInto(body, this.pane);
+    applyTrackColorBy(this.pane);
   }
   props(el) {
     const p = this.pane;

@@ -131,6 +131,26 @@ def test_plot_features():
     assert "preserveDrawingBuffer: true" in view3d  # PNG/JPG export of the globe
 
 
+def test_colormap_feature():
+    """Value-based point coloring: ParaView LUTs + colorBy driver on all view types."""
+    cm = read(JS / "plotting_tools" / "colormap.js")
+    for name in ["rainbow", "grayscale", "heat", "coolwarm", "viridis", "magma"]:
+        assert f'"{name}"' in cm, f"LUT {name} missing"
+    assert "export function colorAt" in cm and "export const LUT_NAMES" in cm
+    base = read(JS / "plotting_tools" / "plotting_tool.js")
+    for hook in ["colorByHtml", "wireColorBy", "colorForPane", "cb-topic", "cb-map", "cb-auto"]:
+        assert hook in base, f"plotting_tool.js missing {hook}"
+    # all three view types apply the driver coloring
+    assert "colorForPane" in read(JS / "plotting_tools" / "plot2d" / "plot2d.js")
+    assert "colorForPane" in read(JS / "plotting_tools" / "plot3d" / "plot3d.js")
+    assert "colorForPane" in read(JS / "plotting_tools" / "mapview" / "view3d.js")
+    # colorBy persists in tab configs / YAML export
+    assert '"colorBy"' in read(JS / "tabs.js")
+    # CI runs the LUT unit tests with node
+    ci = read(ROOT / ".github" / "workflows" / "ci.yml")
+    assert "colormap.test.mjs" in ci
+
+
 def test_inspector_dispatch():
     """The settings panel fully changes per selected target; settings.js only dispatches."""
     s = read(JS / "settings.js")

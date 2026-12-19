@@ -2,7 +2,7 @@ import { state, findTopic, topicKey, topicColor, topicUnitsStr, sampleIndexAt, c
 import { seek } from '../../clock.js';
 import { showCtx } from '../../ctxmenu.js';
 import { renderViewports, closePane } from '../../panes.js';
-import { PlottingTool } from '../plotting_tool.js';
+import { PlottingTool, colorForPane } from '../plotting_tool.js';
 import { saveOverride } from '../../settings.js';
 const cursorPlugin = {
   id: "cursor",
@@ -206,6 +206,11 @@ function plotDatasets(pane) {
       stepped: false,
       yAxisID: "y",
     });
+    if (pane.colorBy) {
+      const cols = data.map((d) => colorForPane(pane, d.t ?? d.x) || color);
+      out[0].pointBackgroundColor = cols;
+      out[0].pointBorderColor = cols;
+    }
     return out;
   }
   for (const s of pane.series || []) {
@@ -242,6 +247,15 @@ function plotDatasets(pane) {
       stepped: topic.interp === "step" || topic.const ? "before" : false,
       yAxisID: s.axis || "y",
     });
+  }
+  // value-based point coloring: each point gets the LUT color of the driver topic
+  // at that point's time (driver sampled at d.t, or d.x in time mode)
+  if (pane.colorBy) {
+    for (const ds of out) {
+      const cols = ds.data.map((d) => colorForPane(pane, d.t ?? d.x) || ds.borderColor);
+      ds.pointBackgroundColor = cols;
+      ds.pointBorderColor = cols;
+    }
   }
   return out;
 }

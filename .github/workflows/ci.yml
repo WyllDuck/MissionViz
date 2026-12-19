@@ -46,6 +46,8 @@ jobs:
             echo "checking $f"
             node --check "$f"
           done
+      - name: colormap LUT unit tests (node)
+        run: node tests/colormap.test.mjs
 
   build-image:
     name: Build container image
