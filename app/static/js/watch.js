@@ -6,6 +6,7 @@
 // The UI setup (panes, plots, selections, theme) is kept — only the data changes.
 import { state, showHint } from "./state.js";
 import { reloadData } from "./reload.js";
+import { reloadBag, watchBag } from "./api.js";
 
 function diffSummary(d) {
   if (!d || d.type === "error") return d?.error || "bag reload failed";
@@ -32,9 +33,7 @@ export function wireWatch() {
   btn.addEventListener("click", async () => {
     btn.classList.add("busy");
     try {
-      const r = await fetch("/api/reload", { method: "POST" });
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      const d = await r.json();
+      const d = await reloadBag();
       btn.classList.remove("badge");
       await reloadData(); // in-place: keeps panes, plots, selections
       showHint("⟳ " + diffSummary(d));
@@ -44,11 +43,8 @@ export function wireWatch() {
       btn.classList.remove("busy");
     }
   });
-  // SSE stream of bag-change events from the server
-  const es = new EventSource("/api/watch");
-  es.addEventListener("bag", (ev) => {
-    let d;
-    try { d = JSON.parse(ev.data); } catch { return; }
+  // SSE stream of bag-change events from the server (via api.js)
+  watchBag((d) => {
     btn.classList.remove("badge");
     if (d.type === "error") { showHint(d.error); return; }
     if (state.autoRefresh) {
@@ -60,5 +56,4 @@ export function wireWatch() {
       btn.classList.add("badge");
     }
   });
-  es.onerror = () => { /* EventSource retries by itself */ };
 }

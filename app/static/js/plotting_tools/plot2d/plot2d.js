@@ -1,7 +1,9 @@
-import { state, findTopic, topicKey, topicColor, topicUnitsStr, sampleIndexAt, cssVar, hexToRgba } from './state.js';
-import { seek } from './clock.js';
-import { showCtx } from './ctxmenu.js';
-import { renderViewports, closePane } from './panes.js';
+import { state, findTopic, topicKey, topicColor, topicUnitsStr, sampleIndexAt, cssVar, hexToRgba } from '../../state.js';
+import { seek } from '../../clock.js';
+import { showCtx } from '../../ctxmenu.js';
+import { renderViewports, closePane } from '../../panes.js';
+import { PlottingTool } from '../plotting_tool.js';
+import { saveOverride } from '../../settings.js';
 const cursorPlugin = {
   id: "cursor",
   afterDraw(chart) {
@@ -393,5 +395,113 @@ function refreshChartTheme() {
 }
 
 // ---------------- 3D plot pane: 3 numeric topics dropped in order ----------------
+
+// ---------------- Plot2DTool: this plot type's tool class ----------------
+// Owns its rendering AND its settings UI (props) — settings.js only dispatches.
+
+function limitsHtml2D(p) {
+  p.limits = p.limits || {};
+  let h = `<div class="prop-head">Axis limits</div>`;
+  for (const ax of ["x", "y", "y1"]) {
+    const l = p.limits[ax] || (p.limits[ax] = { auto: true, min: undefined, max: undefined });
+    const auto = l.auto !== false;
+    h +=
+      `<div class="prop-row"><span class="k">${ax === "y1" ? "y2" : ax} min/max</span>` +
+      `<label class="chk"><input type="checkbox" data-lim-auto="${ax}" ${auto ? "checked" : ""}> auto</label>` +
+      `<input type="number" step="any" class="prop-input lim" data-lim-min="${ax}" placeholder="min" value="${l.min ?? ""}" ${auto ? "disabled" : ""}>` +
+      `<input type="number" step="any" class="prop-input lim" data-lim-max="${ax}" placeholder="max" value="${l.max ?? ""}" ${auto ? "disabled" : ""}></div>`;
+  }
+  return h;
+}
+function wireLimits2D(el, p) {
+  el.querySelectorAll("[data-lim-auto],[data-lim-min],[data-lim-max]").forEach((x) =>
+    x.addEventListener("change", () => {
+      el.querySelectorAll("[data-lim-auto]").forEach((c) => {
+        const ax = c.dataset.limAuto;
+        const l = (p.limits[ax] = p.limits[ax] || {});
+        l.auto = c.checked;
+        l.min = parseFloat(el.querySelector(`[data-lim-min="${ax}"]`)?.value);
+        l.max = parseFloat(el.querySelector(`[data-lim-max="${ax}"]`)?.value);
+        el.querySelector(`[data-lim-min="${ax}"]`).disabled = c.checked;
+        el.querySelector(`[data-lim-max="${ax}"]`).disabled = c.checked;
+      });
+      renderViewports();
+    })
+  );
+}
+
+// the settings UI for a 2D plot pane — lives here, in the plot tool's own file
+function renderPlot2DProps(el, p) {
+  const rows = (p.series || [])
+    .map((s, i) => {
+      const key = topicKey(s.partId, s.topicName);
+      return (
+        `<div class="prop-row"><span class="k">curve ${i + 1}</span>` +
+        `<input type="color" data-c="${i}" value="${topicColor(s.partId, s.topicName)}" title="curve color">` +
+        `<select data-a="${i}" title="y-axis"><option value="y" ${!s.axis || s.axis === "y" ? "selected" : ""}>left y</option><option value="y1" ${s.axis === "y1" ? "selected" : ""}>right y2</option></select>` +
+        `<button class="mini" data-rm="${i}" title="remove this curve">✕</button></div>` +
+        `<div class="prop-row"><span class="k"></span><span class="v" title="${key}">${s.partId}/${s.topicName}${s.comp ? ":" + s.comp : ""}</span></div>`
+      );
+    })
+    .join("");
+  // shared options (export / selection mode / events) come from the PlottingTool base
+  el.innerHTML =
+    `<div class="prop-head">${plotTitleOf(p) || "plot pane"}</div>` +
+    rows +
+    `<div class="prop-row"><span class="k">points</span><input type="checkbox" id="pp-points" ${p.showPoints === false ? "" : "checked"} title="show data points on the curves"></div>` +
+    new PlottingTool(p).viewOptionsHtml(p) +
+    limitsHtml2D(p) +
+    `<div class="hint">Right-click a curve in the plot to remove it or move it to the other axis. Click a part/topic row in the timeline to inspect it instead.</div>`;
+  el.querySelectorAll('input[type="color"]').forEach((inp) =>
+    inp.addEventListener("change", () => {
+      const s = p.series[+inp.dataset.c];
+      if (s) saveOverride(topicKey(s.partId, s.topicName), { color: inp.target.value });
+    })
+  );
+  el.querySelectorAll("select[data-a]").forEach((sel) =>
+    sel.addEventListener("change", () => {
+      const s = p.series[+sel.dataset.a];
+      if (s) {
+        s.axis = sel.value;
+        renderViewports();
+      }
+    })
+  );
+  el.querySelectorAll("[data-rm]").forEach((b) =>
+    b.addEventListener("click", () => {
+      p.series.splice(+b.dataset.rm, 1);
+      renderViewports();
+    })
+  );
+  const pp = el.querySelector("#pp-points");
+  if (pp)
+    pp.addEventListener("change", () => {
+      p.showPoints = pp.checked;
+      renderViewports();
+    });
+  new PlottingTool(p).wireViewOptions(el, p);
+  wireLimits2D(el, p);
+}
+function plotTitleOf(p) {
+  if (p.mode === "xy" && p.xy)
+    return `${p.xy.y.partId}/${p.xy.y.topicName}${p.xy.y.comp ? ":" + p.xy.y.comp : ""}  vs  ${p.xy.x.partId}/${p.xy.x.topicName}${p.xy.x.comp ? ":" + p.xy.x.comp : ""}`;
+  return (p.series || []).map((s) => `${s.partId}/${s.topicName}${s.comp ? ":" + s.comp : ""}`).join("  ");
+}
+
+export class Plot2DTool extends PlottingTool {
+  render(body) {
+    buildPlotInto(body, this.pane);
+  }
+  update(t) {
+    const p = this.pane;
+    if (p.chart && Math.abs(t - (p._lastT ?? -1)) > 0.05) {
+      p._lastT = t;
+      p.chart.update("none");
+    }
+  }
+  props(el) {
+    renderPlot2DProps(el, this.pane);
+  }
+}
 
 export { cursorPlugin, plotDatasets, buildPlotInto, rebuildPlotData, refreshChartTheme };

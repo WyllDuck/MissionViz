@@ -40,9 +40,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: syntax-check all frontend ES modules
+      - name: syntax-check all frontend ES modules (recursive — incl. plotting_tools/)
         run: |
-          for f in app/static/js/*.js; do
+          find app/static/js -name '*.js' | sort | while read f; do
             echo "checking $f"
             node --check "$f"
           done

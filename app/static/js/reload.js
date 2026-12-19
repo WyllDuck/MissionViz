@@ -2,20 +2,18 @@
 // swap them into the running app WITHOUT location.reload() — pane layout,
 // plots, selections, pins, theme, HUD picks, time window all survive.
 import { state, assignColors, allTopicKeys, topicKey, findTopic } from "./state.js";
-import { loadAllSeries } from "./topicfetch.js";
+import { fetchCatalog, loadAllSeries } from "./api.js";
 import { buildTimeline } from "./timebar.js";
 import { buildSidePanel, renderPinned, renderProperties } from "./settings.js";
 import { renderViewports } from "./panes.js";
-import { setTerrain } from "./view3d.js";
+import { setTerrain } from "./plotting_tools/mapview/view3d.js";
 import { applyClockConfig, seek, renderHudTopics } from "./clock.js";
 import { saveTabs } from "./tabs.js";
 
 // Re-read the recording from the server and swap it in place.
 // Returns the new catalog. Throws on HTTP error.
 export async function reloadData() {
-  const res = await fetch("/api/recording");
-  if (!res.ok) throw new Error("HTTP " + res.status);
-  const rec = await res.json();
+  const rec = await fetchCatalog();
 
   await loadAllSeries(rec); // attach fresh series BEFORE swapping state.rec (no half-loaded ticks)
 

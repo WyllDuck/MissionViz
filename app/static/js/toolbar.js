@@ -2,6 +2,7 @@ import { state } from './state.js';
 import { applyTheme } from './theme.js';
 import { applyClockConfig, seek } from './clock.js';
 import { renderTimeSel } from './timebar.js';
+import { uploadBag } from './api.js';
 function applyMode() {
   const dur = state.rec.duration_s;
   applyClockConfig();
@@ -54,16 +55,12 @@ function wireFileInput() {
   input.addEventListener("change", async () => {
     const f = input.files[0];
     if (!f) return;
-    // recordings are ROS1 .bag files now — upload the raw bytes
-    const r = await fetch("/api/recording?filename=" + encodeURIComponent(f.name), {
-      method: "POST",
-      body: f,
-    });
-    if (r.ok) location.reload();
-    else {
-      let detail = r.statusText;
-      try { detail = (await r.json()).detail; } catch { /* not JSON */ }
-      alert("Could not load recording: " + detail);
+    // recordings are ROS1 .bag files now — upload the raw bytes (via api.js)
+    try {
+      await uploadBag(f);
+      location.reload();
+    } catch (e) {
+      alert("Could not load recording: " + e.message);
     }
     input.value = "";
   });

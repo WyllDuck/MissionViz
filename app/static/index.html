@@ -89,11 +89,9 @@
     </div>
     <div id="sidebar">
       <div class="side-head"><span class="side-title">Settings</span><button id="btn-side-min" title="Minimize panel">⟨</button></div>
-      <div class="side-sec" id="sec-tab">
-        <div class="tree-title">View tab</div>
-        <div class="prop-row"><span class="k">name</span><input type="text" id="tab-name" class="prop-input" title="name of the active view tab"></div>
-        <div class="prop-row"><span class="k">color</span><input type="color" id="tab-color" title="color of the active view tab"></div>
-      </div>
+      <!-- general configuration: visible only while the inspector target is "general"
+           (selected by clicking the MissionViz brand icon in the topbar) -->
+      <div id="sec-general">
       <div class="side-sec">
         <div class="tree-title">Display</div>
         <div class="seg-pills" id="pills-theme">
@@ -126,6 +124,7 @@
         <div class="tree-title">Pinned topics</div>
         <ul id="pinned-list"></ul>
       </div>
+      </div><!-- /#sec-general -->
       <div class="side-sec">
         <div class="tree-title">Inspector</div>
         <div id="props"></div>

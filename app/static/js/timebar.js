@@ -1,10 +1,10 @@
-import { state, partColor, topicColor, topicKey, allTopicKeys, splitTopicKey, topicUnitsStr, SHAPES, shapeSVG, globePanes, hexToRgba, PALETTE, topicDtype, typeIcon } from './state.js';
+import { state, partColor, topicColor, topicKey, allTopicKeys, splitTopicKey, topicUnitsStr, topicValueAt, findPart, findTopic, SHAPES, shapeSVG, globePanes, hexToRgba, PALETTE, topicDtype, typeIcon } from './state.js';
 import { onPartClick, selectOnly, zoomToSelection, setPartVisible, setTrace, refreshSelectionClasses, updateGlobeSelection, setHoverPart } from './selection.js';
 import { showCtx, topicInfoLines, partInfoLines } from './ctxmenu.js';
-import { togglePin, renderProperties } from './settings.js';
+import { togglePin, setInspector, saveOverride, propRow, renderPinned } from './settings.js';
 import { plotTopicInNewPane } from './panes.js';
 import { seek, applyClockConfig } from './clock.js';
-import { rebuildPlotData } from './plot2d.js';
+import { rebuildPlotData } from './plotting_tools/plot2d/plot2d.js';
 function toggleContract(partId) {
   state.contracted.has(partId) ? state.contracted.delete(partId) : state.contracted.add(partId);
   localStorage.setItem("mviz-collapsed", JSON.stringify([...state.contracted]));
@@ -164,7 +164,10 @@ function buildTimeline(rec) {
     const r = lab.closest(".tl-row");
     if (!r || !(r.classList.contains("time") || r.classList.contains("segments") || r.classList.contains("events"))) return;
     if (e.target.closest("button") || e.target.closest(".ev-subhead") || e.target.closest("input")) return;
-    toggleCompact();
+    // the TIME row selects the timebar for the settings panel; the ▾ chip (button)
+    // and the segments/events strips still toggle compact mode
+    if (r.classList.contains("time")) setInspector({ kind: "time" });
+    else toggleCompact();
   });
   tl.addEventListener("mousedown", (e) => {
     if (e.target.closest(".tl-label") || e.target.closest(".ev-mark") || e.target.closest(".ev-name") || e.target.closest(".ev-subhead") || e.target.closest(".seg")) return;
@@ -583,7 +586,10 @@ function renderTimelineRows() {
       toggleContract(part.id);
     });
     headLab.querySelector(".part-vis").addEventListener("change", (e) => setPartVisible(part.id, e.target.checked));
-    headLab.querySelector(".part-name").addEventListener("click", (e) => onPartClick(e, part.id));
+    headLab.querySelector(".part-name").addEventListener("click", (e) => {
+      onPartClick(e, part.id);
+      setInspector({ kind: "part", partId: part.id }); // part settings in the panel
+    });
     // hovering a part row in the timeline highlights its 3D track
     head.addEventListener("mouseenter", () => globePanes().forEach((p) => setHoverPart(p, part.id)));
     head.addEventListener("mouseleave", () => globePanes().forEach((p) => setHoverPart(p, null)));
@@ -657,10 +663,7 @@ function renderTimelineRows() {
       lab.addEventListener("click", (e) => {
         if (e.target.closest(".tsel")) return; // the circle toggles, the row selects
         selectTopic(key, e);
-        state.selected = { kind: "topic", partId: part.id, topicName: topic.name };
-        state.selPane = null;
-        document.querySelectorAll(".pane-head").forEach((h) => h.classList.remove("sel"));
-        renderProperties();
+        setInspector({ kind: "topic", partId: part.id, topicName: topic.name }); // topic settings in the panel
       });
       r.addEventListener("contextmenu", (e) => {
         e.preventDefault();
@@ -725,6 +728,95 @@ function seekFromEvent(e) {
   seek(tFromEvent(e));
 }
 
+// ---------------- settings UI owned by the timebar (rendered into #props) ----------------
+
+// TIME target: timebar-specific settings
+function renderTimeProps(el) {
+  const dur = state.rec.duration_s;
+  el.innerHTML =
+    `<div class="prop-head">Time bar</div>` +
+    `<div class="prop-row"><span class="k">compact</span><input type="checkbox" id="tp-compact" ${state.compactTL ? "checked" : ""} title="collapse the timebar to time/segments/events only"></div>` +
+    `<div class="prop-row"><span class="k">window</span>T+ <input type="number" step="any" id="tp-t0" class="prop-input" style="width:64px" value="${state.tView.t0.toFixed(1)}"> – <input type="number" step="any" id="tp-t1" class="prop-input" style="width:64px" value="${state.tView.t1.toFixed(1)}"> s / T+${dur}s</div>` +
+    `<div class="prop-row"><span class="k">density</span><select id="tp-density"><option value="1" ${state.density === 1 ? "selected" : ""}>Normal</option><option value="5" ${state.density === 5 ? "selected" : ""}>Busy</option><option value="20" ${state.density === 20 ? "selected" : ""}>Very busy</option></select></div>` +
+    `<div class="hint">The playhead auto-centers the time window (clamped at T+0 / T+end). Hover the playhead for ⏮/⏭ skip buttons. Click the ▾ chip in the TIME row to toggle compact mode.</div>`;
+  el.querySelector("#tp-compact").addEventListener("change", (e) => toggleCompact());
+  el.querySelector("#tp-t0").addEventListener("change", (e) => {
+    const v = parseFloat(e.target.value);
+    if (!isNaN(v)) setTView(Math.max(0, Math.min(v, state.tView.t1)), state.tView.t1);
+  });
+  el.querySelector("#tp-t1").addEventListener("change", (e) => {
+    const v = parseFloat(e.target.value);
+    if (!isNaN(v)) setTView(state.tView.t0, Math.min(state.rec.duration_s, Math.max(v, state.tView.t0)));
+  });
+  el.querySelector("#tp-density").addEventListener("change", (e) => {
+    state.density = parseInt(e.target.value, 10) || 1;
+    localStorage.setItem("mviz-density", String(state.density));
+    renderTimelineRows();
+  });
+}
+
+// PART target: part-specific settings (timeline owns part rows)
+function renderPartProps(el, partId) {
+  const part = findPart(partId);
+  if (!part) {
+    el.innerHTML = '<div class="hint">part not found</div>';
+    return;
+  }
+  el.innerHTML =
+    `<div class="prop-head">${part.id}</div>` +
+    propRow("label", part.label) +
+    propRow("parent", part.parent ?? "—") +
+    propRow("born / died", `T+${part.born}s / ${part.died == null ? "—" : "T+" + part.died + "s"}`) +
+    propRow("topics", part.topics.length) +
+    propRow("model", part.model ? `cyl L=${part.model.body_length}m r=${part.model.body_radius}m + cone ${part.model.nose_length}m` : "—") +
+    `<div class="prop-row"><span class="k">color</span><input type="color" id="prop-color" value="${partColor(partId)}"></div>` +
+    `<div class="prop-row"><span class="k">visible</span><input type="checkbox" id="prop-vis" ${(state.partVis[partId] ?? true) ? "checked" : ""}></div>` +
+    `<div class="prop-row"><span class="k">trace</span><input type="checkbox" id="prop-trace" ${(state.trace[partId] ?? true) ? "checked" : ""} title="show this part's trajectory on the globe"></div>`;
+  el.querySelector("#prop-color").addEventListener("change", (e) => saveOverride(partId, { color: e.target.value }));
+  el.querySelector("#prop-vis").addEventListener("change", (e) => setPartVisible(partId, e.target.checked));
+  el.querySelector("#prop-trace").addEventListener("change", (e) => setTrace(partId, e.target.checked));
+}
+
+// TOPIC target: topic-specific information (timeline owns topic rows)
+function renderTopicProps(el, partId, topicName) {
+  const key = topicKey(partId, topicName);
+  const topic = findTopic(partId, topicName);
+  if (!topic) {
+    el.innerHTML = '<div class="hint">topic not found</div>';
+    return;
+  }
+  const s = topic.series;
+  const vals = s ? s.v || s.alt : null;
+  const dtype =
+    topic.type === "position_lla"
+      ? "float ×3 (lat,lon,alt)"
+      : topic.type === "quaternion"
+      ? "float ×4 (w,x,y,z)"
+      : vals && vals.every((v) => Number.isInteger(v))
+      ? "int"
+      : "float";
+  el.innerHTML =
+    `<div class="prop-head">${key}</div>` +
+    propRow("path", topic.path || "") +
+    propRow("ros type", topic.ros_type || "") +
+    propRow("type", topic.type) +
+    propRow("dtype", dtype) +
+    propRow("points", s ? s.t.length : 0) +
+    propRow("first / last", s && s.t.length ? `T+${s.t[0]}s / T+${s.t[s.t.length - 1]}s` : "—") +
+    propRow("lifetime", `[T+${topic.t_start}s, T+${topic.t_end}s]`) +
+    propRow("value @ cursor", s ? topicValueAt(topic, state.currentT, key) : "—") +
+    `<div class="prop-row"><span class="k">color</span><input type="color" id="prop-color" value="${topicColor(partId, topicName)}"></div>` +
+    `<div class="prop-row"><span class="k">units</span><input type="text" id="prop-units" class="prop-input" value="${topicUnitsStr(topic, key)}"></div>` +
+    `<div class="prop-row"><span class="k">pinned</span><input type="checkbox" id="prop-pin" ${state.pinned.has(key) ? "checked" : ""}></div>`;
+  el.querySelector("#prop-color").addEventListener("change", (e) => saveOverride(key, { color: e.target.value }));
+  el.querySelector("#prop-units").addEventListener("change", (e) => saveOverride(key, { units: e.target.value }));
+  el.querySelector("#prop-pin").addEventListener("change", (e) => {
+    e.target.checked ? state.pinned.add(key) : state.pinned.delete(key);
+    localStorage.setItem("mviz-pins", JSON.stringify([...state.pinned]));
+    renderPinned();
+  });
+}
+
 function updatePlayhead(t) {
   const tl = document.getElementById("timeline");
   const lane = tl.querySelector(".tl-lane");
@@ -745,4 +837,4 @@ function updatePlayhead(t) {
 }
 
 
-export { pct, tFromEvent, setTView, zoomTimeAround, niceStep, row, toggleCompact, buildTimeline, highlightSelection, renderTimeSel, renderTimelineRows, seekFromEvent, updatePlayhead, toggleContract, selectTopic, toggleTopicCircle, updateTopicSelClasses, applyTopicFilter, prevMarker, nextMarker };
+export { pct, tFromEvent, setTView, zoomTimeAround, niceStep, row, toggleCompact, buildTimeline, highlightSelection, renderTimeSel, renderTimelineRows, seekFromEvent, updatePlayhead, toggleContract, selectTopic, toggleTopicCircle, updateTopicSelClasses, applyTopicFilter, prevMarker, nextMarker, renderTimeProps, renderPartProps, renderTopicProps };

@@ -25,11 +25,20 @@ container. Post-processing only — no simulation, no live streams, no control.
 │   └── cache.py                      # LRU for parsed windows
 │   ├── static/index.html             # shell: topbar(menus+transport), sidebar(right), viewports, timeline
 │   ├── static/style.css              # themes via CSS vars on <html data-theme="light|night">
-│   └── static/js/                    # frontend as ES modules (no build step; package.json {type:module} lets node --check parse them)
-│   ├── main.js                       # entry: fetches /api/recording catalog, then loadAllSeries() (topicfetch.js), assembles everything
-│   ├── topicfetch.js                 # per-topic binary series fetch (typed arrays → legacy `series` shape) + loadAllSeries
-│   ├── tabs.js                       # view tabs (tab bar, localStorage persistence mviz-tabs, YAML view-config export)
-│   ├── exportpane.js                 # per-pane export from the inspector: PNG/JPG (all panes), CSV/SVG (plots)
+│   └── static/js/                    # frontend as ES modules (no build step; package.json {type:module} lets node --check parse them, recursive)
+│   ├── main.js                       # entry/orchestrator only: boot + sets state.inspector targets (brand icon, tabs, time, panes)
+│   ├── api.js                        # the ONLY backend import path (fetchCatalog, loadSeries/loadAllSeries, reloadBag, watchBag, uploadBag, downloadBag)
+│   ├── state.js / clock.js / ctxmenu.js / selection.js / theme.js / toolbar.js / menubar.js / settings.js / general.js / tabs.js / timebar.js / watch.js / reload.js / exportpane.js
+│   ├── settings.js                   # settings DISPATCHER only: renderProperties() switches state.inspector.kind → owning module
+│   ├── general.js                    # general config UI (shown for inspector kind "general", selected via the brand icon)
+│   ├── timebar.js                    # timeline (its own file) + owns time/part/topic inspector UIs; imports api.js
+│   ├── tabs.js                       # view tabs (tab bar, mviz-tabs persistence, YAML view-config export, tab props UI)
+│   ├── exportpane.js                 # per-pane export: PNG/JPG (all panes), CSV/SVG (plots)
+│   └── plotting_tools/               # one folder per view type; each tool class owns render + its settings UI (props)
+│       ├── plotting_tool.js          #   class PlottingTool — base: this.api (api.js), shared view options (export/selMode/events)
+│       ├── plot2d/plot2d.js          #   class Plot2DTool  (curves/xy/limits x,y,y1 + props)
+│       ├── plot3d/plot3d.js          #   class Plot3DTool  (axes/limits3 + props)
+│       └── mapview/view3d.js         #   class MapViewTool (globe; Cesium)
 │   ├── state.js                      # shared mutable `state` + helpers (colors, topics, shapes, hints)
 │   ├── ctxmenu.js                    # right-click context menu (+ color picker rows)
 │   ├── selection.js                  # part selection / follow / camera modes / entity visibility
@@ -134,12 +143,21 @@ series (binary → typed arrays → the same `series` object shape as before: `{
   while playing/seeking (`centerTimeView` in `clock.js`, clamped at 0/end); hovering the playhead
   shows ⏮/⏭ skip buttons (prev/next event or segment boundary, `timebar.js prevMarker/nextMarker`).
   Segment clicks store `timeSel.name` (shown as the highlight label on plots).
-- **Pane inspector** (click a pane header; `renderPaneProps` in `settings.js`): export buttons
-  (PNG/JPG all panes — globe needs `preserveDrawingBuffer`; CSV/SVG for plot/plot3d via
-  `exportpane.js`), `selMode` filter-vs-highlight (highlight shades the selection + segment name,
-  `overlayPlugin` in `plot2d.js`; 3D dims out-of-selection points in `plot3d.js`), `showEvents`
-  overlay (vertical lines on 2D, rings on nearest point in 3D/X-Y), and axis min/max limits
-  (`pane.limits` {x,y,y1} / `pane.limits3` [3], auto vs fixed).
+- **Inspector = single target, dispatched**: `state.inspector = { kind: "general"|"tab"|"time"|"part"|"topic"|"pane" }`.
+  `settings.js renderProperties()` only switches on the kind and delegates — general sections
+  (`#sec-general`) are visible only for "general" (brand icon in the topbar selects it and
+  un-minimizes the sidebar); tab → `renderTabProps` (tabs.js); time → `renderTimeProps`
+  (timebar.js; TIME row click selects it, the ▾ chip toggles compact); part/topic →
+  `renderPartProps`/`renderTopicProps` (timebar.js); pane → `pane.tool.props(el)` — the plot
+  tool's own settings UI in its file under `plotting_tools/`.
+- **Plot tools** (`plotting_tools/`): `panes.js` maps pane type → tool class
+  (`TOOLS = { plot: Plot2DTool, plot3d: Plot3DTool, globe: MapViewTool }`) and does
+  `p.tool = new TOOLS[p.type](p); p.tool.render(body)`. Base `PlottingTool` holds `this.api`
+  (api.js — no other module calls `/api/` directly, contract-tested) + shared view options
+  (export PNG/JPG/CSV/SVG, selMode filter-vs-highlight with segment-name shade, showEvents,
+  axis limits auto-vs-fixed per tool). NOTE: `plotting_tool.js` must stay acyclic at eval time
+  (subclasses do `class X extends PlottingTool`) — it statically imports only api.js/state.js
+  and lazy-imports panes.js/exportpane.js inside handlers.
   Interactions: wheel scrubs time over lanes (list scrolls over the `.tl-label` column),
   ctrl+wheel / ctrl+drag zooms the time window, drag = rubber-band select a period
   (`state.timeSel`, editable in the toolbar, playback loops inside it), click = seek,
@@ -196,7 +214,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python scripts/make_bag.py            # regen demo bag data/recordings/*.bag (restart server after)
 .venv/bin/uvicorn app.main:app --port 8000       # dev server → http://127.0.0.1:8000
 .venv/bin/python -m pytest -q                    # tests
-for f in app/static/js/*.js; do node --check "$f"; done   # ES-module syntax check (CI does this)
+find app/static/js -name '*.js' | while read f; do node --check "$f"; done   # ES-module syntax check, recursive (CI does this)
 podman build -t missionviz-mvp . && podman run -d --name missionviz -p 8000:8000 localhost/missionviz-mvp
 # plain docker on a normal machine: docker compose up --build
 ```

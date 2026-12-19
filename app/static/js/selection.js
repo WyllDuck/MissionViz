@@ -1,5 +1,5 @@
 import { state, globePanes, findPart, partColor, brighten, MODEL_SCALE } from './state.js';
-import { frameAllTracks } from './view3d.js';
+import { frameAllTracks } from './plotting_tools/mapview/view3d.js';
 import { renderProperties } from './settings.js';
 function setHoverPart(pane, partId) {
   if (pane._hoverPart === partId) return;

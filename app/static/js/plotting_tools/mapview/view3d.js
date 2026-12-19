@@ -1,6 +1,7 @@
-import { state, MODEL_SCALE, TERRAIN_URL, partColor, enuAxes, cssVar, findTopic, showHint, globePanes, sampleScalar } from './state.js';
-import { applyEntityVisibility, setHoverPart, wireHover, selectionPoints, avgOf } from './selection.js';
-import { refreshMapPills } from './settings.js';
+import { state, MODEL_SCALE, TERRAIN_URL, partColor, enuAxes, cssVar, findTopic, showHint, globePanes, sampleScalar } from '../../state.js';
+import { applyEntityVisibility, setHoverPart, wireHover, selectionPoints, avgOf } from '../../selection.js';
+import { refreshMapPills } from '../../settings.js';
+import { PlottingTool } from '../plotting_tool.js';
 function frameAllTracks(viewer) {
   const all = [];
   for (const part of state.rec.parts) {
@@ -692,6 +693,31 @@ function applyThemeToViewer(v) {
   } else {
     v.scene.globe.baseColor = new Cesium.Color(0.84, 0.88, 0.93, 1.0);
     v.scene.backgroundColor = new Cesium.Color(0.95, 0.96, 0.98, 1.0);
+  }
+}
+
+// ---------------- MapViewTool: the globe/earth view's tool class ----------------
+// Owns its rendering AND its settings UI (props) — settings.js only dispatches.
+
+export class MapViewTool extends PlottingTool {
+  render(body) {
+    initGlobeInto(body, this.pane);
+  }
+  props(el) {
+    const p = this.pane;
+    // the globe's own settings: export image + camera reset (base map / terrain /
+    // buildings live in the general settings); more view options can be added here
+    el.innerHTML =
+      `<div class="prop-head">3D view</div>` +
+      new PlottingTool(p).viewOptionsHtml(p) +
+      `<div class="prop-row"><span class="k">camera</span><button class="mini" id="mv-reset-cam" title="reset all cameras">Reset cameras</button></div>`;
+    new PlottingTool(p).wireViewOptions(el, p);
+    el.querySelector("#mv-reset-cam").addEventListener("click", () => {
+      globePanes().forEach((g) => {
+        g.viewer.trackedEntity = undefined;
+        frameAllTracks(g.viewer);
+      });
+    });
   }
 }
 

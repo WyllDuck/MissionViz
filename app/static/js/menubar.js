@@ -1,7 +1,8 @@
 import { state, globePanes } from './state.js';
 import { splitV, splitH, singleView, new3DPlotPane } from './panes.js';
 import { zoomToSelection, followNow, setShowTF, refreshSelectionClasses } from './selection.js';
-import { frameAllTracks, setGraticule, setTerrain, setBaseMap, setBuildings, setInfoLayer, LAYER_STYLE } from './view3d.js';
+import { frameAllTracks, setGraticule, setTerrain, setBaseMap, setBuildings, setInfoLayer, LAYER_STYLE } from './plotting_tools/mapview/view3d.js';
+import { downloadBag } from './api.js';
 import { toggleCompact, setTView, renderTimelineRows } from './timebar.js';
 import { saveViewConfig } from './tabs.js';
 import { toggleSidebar, renderPinned, renderProperties } from './settings.js';
@@ -21,12 +22,7 @@ function buildMenubar() {
         { sep: true },
         {
           label: "Download recording (.bag)",
-          action: () => {
-            const a = document.createElement("a");
-            a.href = "/api/recording/bag";
-            a.download = "recording.bag";
-            a.click();
-          },
+          action: () => downloadBag(),
         },
         { sep: true },
         { label: "Save view config — this tab (.yaml)", action: () => saveViewConfig(false) },

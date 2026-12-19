@@ -1,7 +1,7 @@
 // Per-pane export from the settings inspector: PNG / JPG for any pane (globe,
 // 2D plot, 3D plot); CSV and SVG additionally for 2D and 3D plots.
 import { state, findTopic, topicKey, topicColor, topicUnitsStr, sampleIndexAt, cssVar } from "./state.js";
-import { plot3dPoints } from "./plot3d.js";
+import { plot3dPoints } from "./plotting_tools/plot3d/plot3d.js";
 import { downloadFile } from "./tabs.js";
 
 function paneCanvas(p) {

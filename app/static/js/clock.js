@@ -1,9 +1,9 @@
 import { state, globePanes, findTopic, topicKey, topicValueAt, topicValueLines } from './state.js';
-import { updateInfoLayers, drawNED } from './view3d.js';
+import { updateInfoLayers, drawNED } from './plotting_tools/mapview/view3d.js';
 import { updatePinnedValues, toggleSidebar } from './settings.js';
 import { followTick, followNow } from './selection.js';
 import { updatePlayhead, setTView } from './timebar.js';
-import { rebuildPlotData } from './plot2d.js';
+import { rebuildPlotData } from './plotting_tools/plot2d/plot2d.js';
 function applyClockConfig() {
   const dur = state.rec.duration_s;
   const a = state.timeSel ? state.timeSel.t0 : 0;

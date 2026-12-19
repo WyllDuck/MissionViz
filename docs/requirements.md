@@ -46,6 +46,7 @@ contract), `js-syntax` job (`node --check` on every ES module), `build-image` jo
 | U13 | Upload recording via File ▸ Open (.bag); Reload button ⟳; auto-refresh toggle next to it | ✅ | `test_index_shell_elements` (`.bag` accept, `btn-refresh`, `chk-autorefresh`) |
 | U14 | 2D plots multi-curve + dual axis; 3D plot (3 numeric topics, drop order = axes); floating panes; profile plot; KSP view tabs + chips; NED widget | ✅ | browser-verified; module exports in `test_js_module_exports` |
 | U15 | Selected period filters/highlights across views (globe, 2D, 3D, timeline) | ✅ | `test_plot_features` (selMode); browser-verified |
+| U16 | Clean WebUI structure: `main.js` orchestrates only; `api.js` is the single backend-import path; `plotting_tools/<type>/` per view with a `PlottingTool` base class; each plot tool owns its settings UI (`props`); settings panel fully switches per selected target (brand→general, tab, TIME row→time, part/topic rows, pane header) | ✅ | `test_plotting_tools_structure`, `test_single_backend_import_path`, `test_inspector_dispatch`, `test_js_module_exports`; CI glob is recursive; browser-verified |
 
 ## Git hygiene
 | # | Requirement | Status | Checked by |

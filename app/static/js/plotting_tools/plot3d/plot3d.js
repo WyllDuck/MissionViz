@@ -1,6 +1,7 @@
-import { state, findTopic, sampleScalar, cssVar, hexToRgba } from './state.js';
-import { showCtx } from './ctxmenu.js';
-import { renderViewports } from './panes.js';
+import { state, findTopic, sampleScalar, cssVar, hexToRgba } from '../../state.js';
+import { showCtx } from '../../ctxmenu.js';
+import { renderViewports } from '../../panes.js';
+import { PlottingTool } from '../plotting_tool.js';
 const AXIS3 = ["#32d74b", "#448aff", "#ff5252"];
 
 function plot3dPoints(pane) {
@@ -224,5 +225,79 @@ function drawPlot3d(pane) {
 // ---------------- clock ----------------
 // clock bounds = the selected period if any, else the full recording;
 // range/multiplier follow the playback mode. This is what makes looping
+
+// ---------------- Plot3DTool: this plot type's tool class ----------------
+// Owns its rendering AND its settings UI (props) — settings.js only dispatches.
+
+function limitsHtml3D(p) {
+  p.limits3 = p.limits3 || [0, 1, 2].map(() => ({ auto: true, min: undefined, max: undefined }));
+  let h = `<div class="prop-head">Axis limits</div>`;
+  for (let i = 0; i < 3; i++) {
+    const l = p.limits3[i] || (p.limits3[i] = { auto: true, min: undefined, max: undefined });
+    const auto = l.auto !== false;
+    h +=
+      `<div class="prop-row"><span class="k" style="color:${AXIS3[i]};width:auto;flex:0 0 auto">axis ${i + 1} min/max</span>` +
+      `<label class="chk"><input type="checkbox" data-lim3-auto="${i}" ${auto ? "checked" : ""}> auto</label>` +
+      `<input type="number" step="any" class="prop-input lim" data-lim3-min="${i}" placeholder="min" value="${l.min ?? ""}" ${auto ? "disabled" : ""}>` +
+      `<input type="number" step="any" class="prop-input lim" data-lim3-max="${i}" placeholder="max" value="${l.max ?? ""}" ${auto ? "disabled" : ""}></div>`;
+  }
+  return h;
+}
+function wireLimits3D(el, p) {
+  el.querySelectorAll("[data-lim3-auto],[data-lim3-min],[data-lim3-max]").forEach((x) =>
+    x.addEventListener("change", () => {
+      el.querySelectorAll("[data-lim3-auto]").forEach((c) => {
+        const i = +c.dataset.lim3Auto;
+        const l = (p.limits3[i] = p.limits3[i] || {});
+        l.auto = c.checked;
+        l.min = parseFloat(el.querySelector(`[data-lim3-min="${i}"]`)?.value);
+        l.max = parseFloat(el.querySelector(`[data-lim3-max="${i}"]`)?.value);
+        el.querySelector(`[data-lim3-min="${i}"]`).disabled = c.checked;
+        el.querySelector(`[data-lim3-max="${i}"]`).disabled = c.checked;
+      });
+      renderViewports();
+    })
+  );
+}
+
+function renderPlot3DProps(el, p) {
+  el.innerHTML =
+    `<div class="prop-head">3D plot — axes in drop order</div>` +
+    (p.axes || [])
+      .map(
+        (a, i) =>
+          `<div class="prop-row"><span class="k" style="color:${AXIS3[i]};width:auto;flex:0 0 auto">axis ${i + 1}</span>` +
+          `<span class="v" title="${a.partId}/${a.topicName}">${a.partId}/${a.topicName}</span>` +
+          `<button class="mini" data-rm="${i}" title="remove this axis">✕</button></div>`
+      )
+      .join("") +
+    new PlottingTool(p).viewOptionsHtml(p) +
+    limitsHtml3D(p) +
+    `<div class="hint">Drop numeric topics onto the 3D pane to add axes (max 3, order = green/blue/red). Drag to rotate, wheel zooms, right-click the view to remove an axis.</div>`;
+  el.querySelectorAll("[data-rm]").forEach((b) =>
+    b.addEventListener("click", () => {
+      p.axes.splice(+b.dataset.rm, 1);
+      renderViewports();
+    })
+  );
+  new PlottingTool(p).wireViewOptions(el, p);
+  wireLimits3D(el, p);
+}
+
+export class Plot3DTool extends PlottingTool {
+  render(body) {
+    buildPlot3dInto(body, this.pane);
+  }
+  update(t) {
+    const p = this.pane;
+    if (p._draw3d && Math.abs(t - (p._lastT ?? -1)) > 0.05) {
+      p._lastT = t;
+      p._draw3d();
+    }
+  }
+  props(el) {
+    renderPlot3DProps(el, this.pane);
+  }
+}
 
 export { AXIS3, plot3dPoints, buildPlot3dInto, drawPlot3d };

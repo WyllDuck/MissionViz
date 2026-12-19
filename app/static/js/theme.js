@@ -1,6 +1,6 @@
 import { state, globePanes } from './state.js';
-import { applyThemeToViewer } from './view3d.js';
-import { refreshChartTheme } from './plot2d.js';
+import { applyThemeToViewer } from './plotting_tools/mapview/view3d.js';
+import { refreshChartTheme } from './plotting_tools/plot2d/plot2d.js';
 import { refreshThemePills } from './settings.js';
 function initTheme() {
   state.theme = localStorage.getItem("mviz-theme") || "light";

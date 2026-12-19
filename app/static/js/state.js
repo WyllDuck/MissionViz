@@ -42,6 +42,9 @@ const state = {
   tabs: [],
   activeTab: 0,
   search: localStorage.getItem("mviz-search") || "", // topic filter in the TIME row's search bar
+  // inspector: which settings the right panel shows — { kind: "general"|"tab"|"time"|"part"|"topic"|"pane", ... }
+  // set by selection clicks (brand icon / tab / TIME row / part / topic / pane header); settings.js only dispatches
+  inspector: { kind: "general" },
 };
 const SHAPES = ["circle", "square", "triangle", "diamond", "star", "cross", "pentagon", "hexagon"];
 function polyPoints(n, c, r, rot = -Math.PI / 2, inner = null) {

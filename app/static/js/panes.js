@@ -1,9 +1,14 @@
 import { state, nextPaneId, globePanes, findTopic, isNumericTopic, showHint, topicKey, topicUnitsStr } from './state.js';
 import { fitPane, followNow, selectionPoints, avgOf, frameGlobe, applyEntityVisibility } from './selection.js';
-import { initGlobeInto, frameAllTracks, drawNED } from './view3d.js';
-import { buildPlotInto } from './plot2d.js';
-import { buildPlot3dInto } from './plot3d.js';
-import { renderProperties } from './settings.js';
+import { frameAllTracks, drawNED } from './plotting_tools/mapview/view3d.js';
+import { Plot2DTool } from './plotting_tools/plot2d/plot2d.js';
+import { Plot3DTool } from './plotting_tools/plot3d/plot3d.js';
+import { MapViewTool } from './plotting_tools/mapview/view3d.js';
+import { setInspector, renderProperties } from './settings.js';
+
+// pane type -> tool class: each tool (in plotting_tools/<type>/) owns its
+// rendering AND its settings UI; this module only dispatches
+const TOOLS = { plot: Plot2DTool, plot3d: Plot3DTool, globe: MapViewTool };
 import { rewireClock } from './clock.js';
 import { showCtx } from './ctxmenu.js';
 import { saveTabs } from './tabs.js';
@@ -101,13 +106,14 @@ function renderViewports() {
     const body = el.querySelector(".pane-body");
     p.el = el;
     p.bodyEl = body;
+    p.tool = new TOOLS[p.type](p); // the tool instance for this pane
     if (p.type === "globe") {
       title.textContent = "3D view";
       el.querySelector(".revert").style.display = "none";
       el.querySelector(".float").style.display = "none";
       p.camMode = p.camMode || "follow";
       p.opts = p.opts || { labels: true, traces: true, points: true, frames: state.showTF };
-      initGlobeInto(body, p);
+      p.tool.render(body); // MapViewTool -> initGlobeInto
       // camera tools: bottom-left of the 3D pane (NED widget sits in the corner)
       const tools = document.createElement("div");
       tools.className = "pane-tools";
@@ -222,10 +228,10 @@ function renderViewports() {
     } else if (p.type === "plot3d") {
       title.textContent = `3D plot (${(p.axes || []).length}/3 axes)`;
       el.querySelector(".revert").style.display = "";
-      buildPlot3dInto(body, p);
+      p.tool.render(body); // Plot3DTool -> buildPlot3dInto
     } else {
       title.textContent = plotTitle(p);
-      buildPlotInto(body, p);
+      p.tool.render(body); // Plot2DTool -> buildPlotInto
     }
     el.querySelector(".close").style.display = state.panes.length > 1 ? "" : "none";
     el.querySelector(".close").addEventListener("click", () => closePane(p));
@@ -240,14 +246,14 @@ function renderViewports() {
       }
     });
     el.querySelector(".float").addEventListener("click", () => (p.floating ? dockPane(p) : floatPane(p)));
-    // clicking a pane's header selects it -> the inspector shows its settings
-    // (plot/3D: curves + view options + export; globe: export PNG/JPG)
+    // clicking a pane's header selects it -> the inspector shows THIS TOOL's
+    // own settings UI (pane.tool.props), dispatched by settings.js
     el.querySelector(".pane-head").addEventListener("click", (e) => {
       if (e.target.closest("button")) return;
       state.selPane = p;
       document.querySelectorAll(".pane-head").forEach((h) => h.classList.remove("sel"));
       el.querySelector(".pane-head").classList.add("sel");
-      renderProperties();
+      setInspector({ kind: "pane" });
     });
     body.addEventListener("dragover", (e) => {
       const types = [...e.dataTransfer.types];

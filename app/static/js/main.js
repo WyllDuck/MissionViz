@@ -3,22 +3,22 @@
 // panes, view3d, plot2d, plot3d, timebar, clock, settings, menubar, theme, toolbar.
 import { state, assignColors, nextPaneId, PALETTE } from "./state.js";
 import { makeProfilePane, renderViewports } from "./panes.js";
-import { loadTabs, renderTabbar, wireTabSection } from "./tabs.js";
-import { buildSidePanel, renderPinned, renderProperties, wireSidebar } from "./settings.js";
+import { loadTabs, renderTabbar } from "./tabs.js";
+import { buildSidePanel, renderPinned, renderProperties, wireSidebar, setInspector, toggleSidebar } from "./settings.js";
 import { buildMenubar } from "./menubar.js";
-import { setTerrain } from "./view3d.js";
+import { setTerrain } from "./plotting_tools/mapview/view3d.js";
 import { buildTimeline, renderTimelineRows, toggleCompact } from "./timebar.js";
 import { seek, renderHudTopics, wireHud } from "./clock.js";
 import { selectOnly, setTrace } from "./selection.js";
-import { setBaseMap } from "./view3d.js";
+import { setBaseMap } from "./plotting_tools/mapview/view3d.js";
 import { applyTheme } from "./theme.js";
 import { initTheme } from "./theme.js";
 import { wireToolbar, wireFileInput } from "./toolbar.js";
-import { loadAllSeries } from "./topicfetch.js";
+import { fetchCatalog, loadAllSeries } from "./api.js";
 import { wireWatch } from "./watch.js";
 
 async function start() {
-  const rec = await (await fetch("/api/recording")).json(); // typed catalog, no series
+  const rec = await fetchCatalog(); // typed catalog, no series
   state.rec = rec;
   await loadAllSeries(rec); // fetch each topic's series (binary, server-decimated)
   state.epoch = Cesium.JulianDate.fromIso8601(rec.epoch);
@@ -49,7 +49,13 @@ async function start() {
   wireFileInput();
   wireWatch(); // ⟳ reload button + auto-refresh on .bag change (SSE /api/watch); data swaps in place
   wireSidebar();
-  wireTabSection(); // name/color of the active view tab (settings panel)
+  // the brand icon selects the GENERAL configuration in the settings panel
+  // (and reopens the sidebar if minimized)
+  document.getElementById("brand").addEventListener("click", () => {
+    if (!state.showSidebar) toggleSidebar(true);
+    setInspector({ kind: "general" });
+  });
+  setInspector({ kind: "general" });
   // HUD starts empty: only topics the user picks in the settings picker appear
   // (the T+ time / vehicle altitude live in the top toolbar, not in the overlay)
   renderHudTopics();

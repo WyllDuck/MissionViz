@@ -4,7 +4,7 @@
 // export the view configuration as YAML (each tab = one entry under `tabs:`).
 import { state, curTab, nextPaneId, findTopic, PALETTE, showHint } from "./state.js";
 import { renderViewports } from "./panes.js";
-import { renderProperties } from "./settings.js";
+import { setInspector } from "./settings.js";
 
 const LS_KEY = "mviz-tabs";
 
@@ -89,8 +89,7 @@ export function switchTab(i) {
   saveTabs();
   renderTabbar();
   renderViewports();
-  renderProperties();
-  renderTabSection();
+  setInspector({ kind: "tab" }); // selecting a tab shows the tab settings in the panel
 }
 
 export function closeTab(i) {
@@ -101,34 +100,29 @@ export function closeTab(i) {
   saveTabs();
   renderTabbar();
   renderViewports();
-  renderProperties();
-  renderTabSection();
+  setInspector({ kind: "tab" });
 }
 
-// settings panel "View tab" section: name + color of the active tab
-export function renderTabSection() {
-  const nameEl = document.getElementById("tab-name");
-  const colorEl = document.getElementById("tab-color");
-  if (!nameEl || !colorEl) return;
+// settings UI owned by the tabs (rendered into #props when the tab target is selected):
+// name + color of the active view tab
+export function renderTabProps(el) {
   const t = curTab();
-  if (document.activeElement !== nameEl) nameEl.value = t.name;
-  colorEl.value = t.color;
-}
-export function wireTabSection() {
-  const nameEl = document.getElementById("tab-name");
-  const colorEl = document.getElementById("tab-color");
-  if (!nameEl || !colorEl) return;
-  nameEl.addEventListener("change", () => {
-    curTab().name = nameEl.value.trim() || curTab().name;
+  el.innerHTML =
+    `<div class="prop-head">View tab — ${t.name}</div>` +
+    `<div class="prop-row"><span class="k">name</span><input type="text" id="tab-name" class="prop-input" value="${t.name}" title="name of the active view tab"></div>` +
+    `<div class="prop-row"><span class="k">color</span><input type="color" id="tab-color" value="${t.color}" title="color of the active view tab"></div>` +
+    `<div class="hint">Tabs hold their own panes; the layout is saved automatically and exported via File ▸ Save view config (.yaml).</div>`;
+  el.querySelector("#tab-name").addEventListener("change", (e) => {
+    curTab().name = e.target.value.trim() || curTab().name;
+    saveTabs();
+    renderTabbar();
+    setInspector({ kind: "tab" });
+  });
+  el.querySelector("#tab-color").addEventListener("change", (e) => {
+    curTab().color = e.target.value;
     saveTabs();
     renderTabbar();
   });
-  colorEl.addEventListener("change", () => {
-    curTab().color = colorEl.value;
-    saveTabs();
-    renderTabbar();
-  });
-  renderTabSection();
 }
 
 // ---------------- YAML view-config export ----------------

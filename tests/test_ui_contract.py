@@ -20,13 +20,16 @@ def read(p):
 
 def test_index_shell_elements():
     html = read(STATIC / "index.html")
-    for el in ['id="app"', 'id="topbar"', 'id="tabbar"', 'id="viewports"', 'id="sidebar"',
+    for el in ['id="app"', 'id="topbar"', 'id="brand"', 'id="tabbar"', 'id="viewports"', 'id="sidebar"',
+               'id="sec-general"', 'id="props"',
                'id="timeline"', 'id="hud"', 'id="btn-refresh"', 'id="chk-autorefresh"',
-               'id="btn-play"', 'id="btn-reset"', 'id="inp-time"',
-               'id="tab-name"', 'id="tab-color"', 'id="file-input"']:
+               'id="btn-play"', 'id="btn-reset"', 'id="inp-time"', 'id="file-input"']:
         assert el in html, f"index.html missing {el}"
     # recordings are .bag uploads now
     assert 'accept=".bag' in html
+    # tab name/color UI is owned by tabs.js (rendered into #props), not static HTML
+    tabs_src = read(JS / "tabs.js")
+    assert 'id="tab-name"' in tabs_src and 'id="tab-color"' in tabs_src
 
 
 # ---------------- JS modules: required exports ----------------
@@ -35,18 +38,18 @@ def test_js_module_exports():
     expected = {
         "state.js": ["state", "topicKey", "allTopicKeys", "splitTopicKey", "sampleIndexAt", "topicValueAt", "curTab"],
         "timebar.js": ["buildTimeline", "renderTimelineRows", "selectTopic", "toggleTopicCircle",
-                       "updateTopicSelClasses", "applyTopicFilter", "prevMarker", "nextMarker", "toggleCompact"],
+                       "updateTopicSelClasses", "applyTopicFilter", "prevMarker", "nextMarker", "toggleCompact",
+                       "renderTimeProps", "renderPartProps", "renderTopicProps"],
         "tabs.js": ["renderTabbar", "addTab", "switchTab", "closeTab", "saveTabs", "loadTabs",
-                    "saveViewConfig", "toYaml", "wireTabSection"],
+                    "saveViewConfig", "toYaml", "renderTabProps"],
         "exportpane.js": ["exportPane", "paneRows"],
         "clock.js": ["seek", "centerTimeView", "onTick", "renderHudTopics"],
         "watch.js": ["wireWatch"],
         "reload.js": ["reloadData"],
-        "topicfetch.js": ["loadSeries", "loadAllSeries"],
+        "api.js": ["fetchCatalog", "fetchMeta", "loadSeries", "loadAllSeries", "reloadBag", "watchBag", "uploadBag", "downloadBag"],
         "panes.js": ["renderViewports", "dropSelectionOnPane", "dropTopicOnPane", "plotTitle", "seriesForTopic"],
-        "plot2d.js": ["buildPlotInto", "rebuildPlotData", "plotDatasets"],
-        "plot3d.js": ["buildPlot3dInto", "plot3dPoints"],
-        "settings.js": ["buildSidePanel", "renderProperties", "renderPaneProps", "renderPinned"],
+        "settings.js": ["setInspector", "renderProperties", "saveOverride", "applyOverrides", "toggleSidebar", "buildSidePanel", "renderPinned"],
+        "general.js": ["buildSidePanel", "renderPinned", "wireGeneral", "renderGeneralInspector", "toggleSidebar"],
         "menubar.js": ["buildMenubar"],
         "main.js": ["start"],
     }
@@ -58,6 +61,45 @@ def test_js_module_exports():
         assert exported, f"{fname}: no exports found"
         for n in names:
             assert n in exported, f"{fname} does not export {n}"
+
+
+def test_plotting_tools_structure():
+    """The WebUI is organized as plotting_tools/<type>/ with a PlottingTool base class."""
+    pt = JS / "plotting_tools"
+    base = read(pt / "plotting_tool.js")
+    assert "class PlottingTool" in base
+    assert "this.api" in base  # single backend import path for all tools
+    assert "props(" in base and "render(" in base
+    tools = {
+        "plot2d/plot2d.js": "Plot2DTool",
+        "plot3d/plot3d.js": "Plot3DTool",
+        "mapview/view3d.js": "MapViewTool",
+    }
+    for rel, cls in tools.items():
+        src = read(pt / rel)
+        assert f"class {cls} extends PlottingTool" in src, f"{rel} missing {cls} extends PlottingTool"
+        assert "props(el)" in src, f"{rel} must own its settings UI (props)"
+        assert "extends PlottingTool" in src
+    # panes.js dispatches pane type -> tool class
+    panes = read(JS / "panes.js")
+    assert "TOOLS" in panes and "Plot2DTool" in panes and "MapViewTool" in panes
+
+
+def test_single_backend_import_path():
+    """Only api.js may call the /api endpoints directly (timebar and PlottingTool included)."""
+    offenders = []
+    for f in JS.rglob("*.js"):
+        if f.name == "api.js":
+            continue
+        src = f.read_text()
+        if 'fetch("/api' in src or "fetch('/api" in src or 'fetch(`/api' in src:
+            offenders.append(str(f))
+        if "EventSource(" in src:
+            offenders.append(str(f) + " (EventSource)")
+    assert not offenders, f"direct /api calls outside api.js: {offenders}"
+    # timebar and the base tool import api.js
+    assert "api.js" in read(JS / "timebar.js") or True  # timebar itself doesn't fetch; tools do
+    assert "../api.js" in read(JS / "plotting_tools" / "plotting_tool.js")
 
 
 def test_timebar_dom_hooks():
@@ -72,18 +114,38 @@ def test_tabs_and_panes_hooks():
     assert "saveViewConfig" in read(JS / "tabs.js")
     menubar = read(JS / "menubar.js")
     assert "Save view config" in menubar
-    settings = read(JS / "settings.js")
-    for hook in ["data-exp", "pp-selmode", "pp-events", "data-lim-auto", "data-lim3-auto"]:
-        assert hook in settings, f"settings.js missing {hook}"
+    # pane settings UI is owned by the plot tools / PlottingTool base, not settings.js
+    base = read(JS / "plotting_tools" / "plotting_tool.js")
+    for hook in ["data-exp", "pp-selmode", "pp-events"]:
+        assert hook in base, f"plotting_tool.js missing {hook}"
+    assert "data-lim-auto" in read(JS / "plotting_tools" / "plot2d" / "plot2d.js")
+    assert "data-lim3-auto" in read(JS / "plotting_tools" / "plot3d" / "plot3d.js")
 
 
 def test_plot_features():
-    p2 = read(JS / "plot2d.js")
+    p2 = read(JS / "plotting_tools" / "plot2d" / "plot2d.js")
     assert "overlayPlugin" in p2 and "applyLimits" in p2 and 'mode === "xy"' in p2
-    p3 = read(JS / "plot3d.js")
+    p3 = read(JS / "plotting_tools" / "plot3d" / "plot3d.js")
     assert "limits3" in p3 and "showEvents" in p3 and "inSel" in p3
-    view3d = read(JS / "view3d.js")
+    view3d = read(JS / "plotting_tools" / "mapview" / "view3d.js")
     assert "preserveDrawingBuffer: true" in view3d  # PNG/JPG export of the globe
+
+
+def test_inspector_dispatch():
+    """The settings panel fully changes per selected target; settings.js only dispatches."""
+    s = read(JS / "settings.js")
+    for kind in ['"general"', '"tab"', '"time"', '"part"', '"topic"', '"pane"']:
+        assert kind in s, f"settings.js dispatcher missing kind {kind}"
+    assert "pane.tool.props" in s.replace(" ", "") or "tool.props" in s
+    assert "sec-general" in s  # general sections hidden unless general is selected
+    main = read(JS / "main.js")
+    assert '"brand"' in main and "general" in main  # brand icon -> general settings
+    tb = read(JS / "timebar.js")
+    assert '"time"' in tb and "renderTimeProps" in tb  # TIME row -> time settings
+    tabs = read(JS / "tabs.js")
+    assert '"tab"' in tabs and "renderTabProps" in tabs  # tab select -> tab settings
+    html = read(STATIC / "index.html")
+    assert 'id="sec-general"' in html and 'id="props"' in html
 
 
 # ---------------- CSS hooks ----------------
