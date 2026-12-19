@@ -9,6 +9,7 @@ on:
 permissions:
   contents: read
   packages: write
+  actions: read  # required by the build-image job's type=gha build cache (cache-from/to)
 
 jobs:
   test:
