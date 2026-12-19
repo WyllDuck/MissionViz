@@ -1,6 +1,7 @@
 import { state, globePanes, findPart, partColor, brighten, MODEL_SCALE, partTFQuat } from './state.js';
 import { frameAllTracks } from './plotting_tools/mapview/view3d.js';
 import { renderProperties } from './settings.js';
+import { hprToLocal, localToHpr, clampRange } from './cammath.js';
 function setHoverPart(pane, partId) {
   if (pane._hoverPart === partId) return;
   if (pane._hoverPart && pane.byPart[pane._hoverPart]) {
@@ -222,14 +223,10 @@ function captureCamOff(pane, F, pos) {
   const rotInv = Cesium.Matrix3.inverse(Cesium.Matrix4.getRotation(F, new Cesium.Matrix3()), new Cesium.Matrix3());
   const d = Cesium.Cartesian3.subtract(cam.positionWC, pos, new Cesium.Cartesian3());
   const lp = Cesium.Matrix3.multiplyByVector(rotInv, d, new Cesium.Cartesian3());
-  // clamp the range so engaging from the far globe view pulls the camera in
-  // (500 m … 8 km) instead of locking it thousands of km away
-  const range = Cesium.Math.clamp(Cesium.Cartesian3.magnitude(lp) || 4000, 500, 8000);
-  pane._camOff = {
-    h: Math.atan2(lp.x, lp.y),
-    p: Math.asin(Cesium.Math.clamp(lp.z / (Cesium.Cartesian3.magnitude(lp) || 1), -1, 1)),
-    r: range,
-  };
+  // h/p/r from the pure helper; clamp the range so engaging from the far globe
+  // view pulls the camera in (500 m … 8 km) instead of locking it far away
+  const off = localToHpr(lp.x, lp.y, lp.z);
+  pane._camOff = { h: off.h, p: off.p, r: clampRange(off.r) };
 }
 
 // camera frame at world position C looking at world position T, with up reference
@@ -289,11 +286,8 @@ function applyCamera(pane) {
   pane._lastPos = Cesium.Cartesian3.clone(pos);
   if (!pane._camOff) captureCamOff(pane, F, pos);
   const off = pane._camOff;
-  const lp = new Cesium.Cartesian3(
-    off.r * Math.cos(off.p) * Math.sin(off.h),
-    off.r * Math.cos(off.p) * Math.cos(off.h),
-    off.r * Math.sin(off.p)
-  );
+  const [lx, ly, lz] = hprToLocal(off.h, off.p, off.r);
+  const lp = new Cesium.Cartesian3(lx, ly, lz);
   let camF = frameInAnchor(F, lp);
   // option 2: position stays fixed to the anchor, orientation points at camLookAt
   if (pane.camLookAt && state.partProps[pane.camLookAt]) {

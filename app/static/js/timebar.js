@@ -5,6 +5,7 @@ import { togglePin, setInspector, saveOverride, propRow, renderPinned } from './
 import { plotTopicInNewPane } from './panes.js';
 import { seek, applyClockConfig } from './clock.js';
 import { rebuildPlotData } from './plotting_tools/plot2d/plot2d.js';
+import { niceStep, prevMarkerOf, nextMarkerOf } from './timeutil.js';
 function toggleContract(partId) {
   state.contracted.has(partId) ? state.contracted.delete(partId) : state.contracted.add(partId);
   localStorage.setItem("mviz-collapsed", JSON.stringify([...state.contracted]));
@@ -32,17 +33,9 @@ function zoomTimeAround(t, f) {
   t0 = Math.max(0, Math.min(dur - w, t0));
   setTView(t0, t0 + w);
 }
-// time-axis step: with pxPerS given (lane pixel width / window seconds), pick the
-// smallest step whose labels still fit (~44 px each) so the axis never overlaps
-function niceStep(w, pxPerS = 0) {
-  const steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
-  if (pxPerS > 0) {
-    for (const s of steps) if (s * pxPerS >= 44) return s;
-    return 3600;
-  }
-  for (const s of steps) if (w / s <= 12) return s;
-  return 3600;
-}
+// time-axis step: pixel-aware version lives in pure module timeutil.js
+// (node-tested); re-exported here for the rest of the app
+
 
 function row(kind) {
   const r = document.createElement("div");
@@ -287,12 +280,10 @@ function timeMarkers() {
   return ms;
 }
 function prevMarker(t) {
-  const m = timeMarkers().filter((x) => x < t - 1e-6);
-  return m.length ? Math.max(...m) : null;
+  return prevMarkerOf(timeMarkers(), t);
 }
 function nextMarker(t) {
-  const m = timeMarkers().filter((x) => x > t + 1e-6);
-  return m.length ? Math.min(...m) : null;
+  return nextMarkerOf(timeMarkers(), t);
 }
 // enable/disable + tooltip the top-bar skip buttons (called from updatePlayhead,
 // which runs on every clock tick and every seek)

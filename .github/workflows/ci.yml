@@ -51,6 +51,8 @@ jobs:
         run: node tests/colormap.test.mjs
       - name: OSM buildings (Overpass) unit tests (node)
         run: node tests/buildings.test.mjs
+      - name: frontend unit tests (timeutil / cammath / yaml, node)
+        run: node tests/frontend_units.test.mjs
 
   build-image:
     name: Build container image

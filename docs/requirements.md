@@ -5,7 +5,10 @@ checked automatically** — `pytest` (API + repo/UI contract) and `node --check`
 `.github/workflows/ci.yml` on every push to `master`/`main` (plus the image build).
 
 Automated checks: `tests/test_api.py` (bag API), `tests/test_ui_contract.py` (repo/UI
-contract), `js-syntax` job (`node --check` on every ES module), `build-image` job.
+contract), `js-syntax` job (`node --check` on every ES module + the node unit suites
+`tests/colormap.test.mjs`, `tests/buildings.test.mjs`, `tests/frontend_units.test.mjs`
+for the pure frontend modules `colormap.js` / `mapview/osm.js` / `timeutil.js` +
+`cammath.js` + `yaml.js`), `build-image` job.
 
 ## Packaging / process
 | # | Requirement | Status | Checked by |
@@ -56,5 +59,5 @@ contract), `js-syntax` job (`node --check` on every ES module), `build-image` jo
 | # | Requirement | Status | Checked by |
 |---|---|---|---|
 | G1 | All JS modules parse as ESM | ✅ | CI `js-syntax` job (`node --check` every `app/static/js/*.js`) |
-| G2 | Tests green in CI matrix py3.11–3.14 | ✅ | CI `test` job (`pytest -q`) |
+| G2 | Tests green in CI matrix py3.11–3.14 + all node unit suites in the `js-syntax` job | ✅ | CI `test` job (`pytest -q`, incl. `test_ci_runs_all_test_suites`, `test_pure_frontend_modules_wired`); `js-syntax` runs `colormap`/`buildings`/`frontend_units` node tests; numpy pinned per interpreter (2.4.0 on py3.11) |
 | G3 | Working tree clean after each push | ✅ | process rule (`git status` empty after commit) |

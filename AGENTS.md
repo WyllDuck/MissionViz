@@ -51,8 +51,12 @@ container. Post-processing only — no simulation, no live streams, no control.
 │   ├── settings.js                   # right settings/inspector panel (pills, pinned, properties, pane props)
 │   ├── menubar.js / theme.js / toolbar.js  # top bar menus, theming, transport + File>Open
 │   └── package.json                  # {"type":"module"} so `node --check` parses the modules as ESM
-├── tests/test_api.py                 # pytest: bag API tests (TestClient)
-├── tests/test_ui_contract.py         # pytest: requirements contract (DOM/CSS hooks, JS exports, routes, packaging)
+├── tests/test_api.py                 # pytest: bag API tests (TestClient) — windows, decimation, ETag/304, upload/reload/watch
+├── tests/test_ui_contract.py         # pytest: requirements contract (DOM/CSS hooks, JS exports, routes, packaging, CI wiring)
+├── tests/colormap.test.mjs           # node: ParaView LUTs (pure module plotting_tools/colormap.js)
+├── tests/buildings.test.mjs          # node: Overpass query/parse (pure module plotting_tools/mapview/osm.js)
+├── tests/frontend_units.test.mjs     # node: pure modules timeutil.js (axis steps/skip markers) + cammath.js (camera offset) + yaml.js (view-config export)
+│   └── app/static/js/{timeutil,cammath,yaml}.js   # the pure modules those tests import (stay import-free!)
 └── docs/requirements.md              # full requirements checklist → which test/CI job verifies each
 └── docs/                             # spec.md, schema-v1-bag.md (ROS1 .bag format), repo-skeleton.md, feature-status.md
 ```

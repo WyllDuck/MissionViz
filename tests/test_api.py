@@ -187,6 +187,59 @@ def test_topic_lifetimes_and_kick_stage():
 def test_unknown_topic_404():
     r = client.get("/api/topics/mviz/nope/nothing")
     assert r.status_code == 404
+    # unknown part path also 404s (not 500)
+    r = client.get("/api/topics/mviz/no_such_part/position")
+    assert r.status_code == 404
+
+
+def test_window_clamping_and_decimation_edges():
+    # t0/t1 are clamped into [0, duration]
+    h, cols = get_window("mviz/vehicle/position", t0=-50.0, t1=1e9)
+    assert cols["t"].min() >= 0.0 and cols["t"].max() <= 6000.0 + 1e-6
+    # max_points=1 edge -> exactly one sample
+    h1, cols1 = get_window("mviz/vehicle/position", max_points=1)
+    assert h1["count"] == len(cols1["t"]) == 1
+    # max_points above the sample count -> everything, no error
+    h2, cols2 = get_window("mviz/vehicle/speed", max_points=10**9)
+    assert h2["count"] == len(cols2["t"]) > 1000
+    # a window inside a dead part's lifetime past its t_end is empty, not an error
+    h3, cols3 = get_window("mviz/booster/position", t0=600.0, t1=700.0)
+    assert h3["count"] == 0
+    # window starting exactly at a topic's t_start includes that sample
+    h4, cols4 = get_window("mviz/kick_stage/position", t0=460.0, t1=461.0)
+    assert cols4["t"].min() == 460.0
+
+
+def test_etag_revalidation_304():
+    r = client.get("/api/topics/mviz/vehicle/position", params={"max_points": 100})
+    etag = r.headers["etag"]
+    assert etag
+    r2 = client.get("/api/topics/mviz/vehicle/position", params={"max_points": 100},
+                    headers={"If-None-Match": etag})
+    assert r2.status_code == 304
+    assert r2.headers["etag"] == etag
+    # a different window has a different etag and still returns 200
+    r3 = client.get("/api/topics/mviz/vehicle/position", params={"max_points": 200})
+    assert r3.status_code == 200 and r3.headers["etag"] != etag
+
+
+def test_text_and_event_envelopes():
+    # String topics are served as a small JSON envelope, not binary columns
+    r = client.get("/api/topics/mviz/satellite/name")
+    assert r.status_code == 200
+    assert "json" in r.headers.get("content-type", "")
+    d = decode_window(r.content)
+    assert d["encoding"] == "json" and d["series"]["v"] == ["SAT-7"]
+    # events carry t / name / kind / payload in the catalog
+    cat = get_catalog()
+    for ev in cat["events"]:
+        assert {"t", "name", "kind"} <= set(ev)
+        assert isinstance(ev["t"], (int, float))
+    kinds = {ev["kind"] for ev in cat["events"]}
+    assert {"imported", "derived"} <= kinds
+    # segments carry name + bounds
+    for s in cat["segments"]:
+        assert {"name", "t_start", "t_end"} <= set(s) and s["t_start"] < s["t_end"]
 
 
 def test_watch_sse_endpoint():

@@ -92,7 +92,7 @@ def get_meta() -> dict:
 
 
 @app.get("/api/topics/{path:path}")
-def get_topic(path: str, t0: float = 0.0, t1: float | None = None, max_points: int = DEFAULT_MAX_POINTS):
+def get_topic(request: Request, path: str, t0: float = 0.0, t1: float | None = None, max_points: int = DEFAULT_MAX_POINTS):
     """Windowed series for one topic as a binary column envelope (see app/encode.py)."""
     topic = "/" + path
     t1 = RECORDING.duration_s if t1 is None else min(t1, RECORDING.duration_s)
@@ -105,12 +105,16 @@ def get_topic(path: str, t0: float = 0.0, t1: float | None = None, max_points: i
         except KeyError:
             raise HTTPException(404, f"unknown topic: {topic}")
         CACHE.put(key, win)
+    etag = RECORDING.etag(f"{t0}-{t1}-{max_points}")
+    # recordings are immutable: honor If-None-Match with a 304
+    if request.headers.get("if-none-match", "").strip('"') == etag.strip('"'):
+        return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "public, max-age=31536000, immutable"})
     body, ctype = encode_window(topic, win["ros_type"], win["columns"])
     return Response(
         content=body,
         media_type=ctype,
         headers={
-            "ETag": RECORDING.etag(f"{t0}-{t1}-{max_points}"),
+            "ETag": etag,
             "Cache-Control": "public, max-age=31536000, immutable",  # recordings are immutable
         },
     )

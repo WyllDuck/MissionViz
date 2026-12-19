@@ -190,6 +190,56 @@ def test_colormap_feature():
     assert "colormap.test.mjs" in ci
 
 
+def test_ci_runs_all_test_suites():
+    """CI must run every test suite: pytest (matrix), recursive node --check, and
+    ALL node unit-test files."""
+    ci = read(ROOT / ".github" / "workflows" / "ci.yml")
+    assert "pytest -q" in ci and "3.11" in ci and "3.14" in ci  # matrix
+    assert "find app/static/js -name '*.js'" in ci and "node --check" in ci  # recursive syntax check
+    for t in ["tests/colormap.test.mjs", "tests/buildings.test.mjs", "tests/frontend_units.test.mjs"]:
+        assert t in ci, f"ci.yml does not run {t}"
+    for t in ["colormap.test.mjs", "buildings.test.mjs", "frontend_units.test.mjs"]:
+        assert (ROOT / "tests" / t).exists(), f"tests/{t} missing"
+
+
+def test_pure_frontend_modules_wired():
+    """Pure helper modules (node-testable) exist and are imported by their users."""
+    tu = read(JS / "timeutil.js")
+    for fn in ["export function niceStep", "export function prevMarkerOf", "export function nextMarkerOf"]:
+        assert fn in tu, f"timeutil.js missing {fn}"
+    cm = read(JS / "cammath.js")
+    for fn in ["export function hprToLocal", "export function localToHpr", "export function clampRange"]:
+        assert fn in cm, f"cammath.js missing {fn}"
+    yml = read(JS / "yaml.js")
+    assert "export function toYaml" in yml and "export function yamlScalar" in yml
+    # wired in: timebar (axis steps + skip markers), selection (camera offset), tabs (YAML export)
+    def imported(src, mod):
+        return f"{mod}'" in src or f'{mod}"' in src  # either quote style
+    assert imported(read(JS / "timebar.js"), "./timeutil.js")
+    assert "niceStep" in read(JS / "timebar.js") and "prevMarkerOf" in read(JS / "timebar.js")
+    assert imported(read(JS / "selection.js"), "./cammath.js")
+    assert "hprToLocal" in read(JS / "selection.js") and "localToHpr" in read(JS / "selection.js")
+    assert imported(read(JS / "tabs.js"), "./yaml.js")
+    # tabs.js still re-exports toYaml (contract in test_js_module_exports)
+    assert "toYaml" in read(JS / "tabs.js")
+
+
+def test_camera_ui_extra_hooks():
+    """Globe pane camera props + pane-tools buttons for the follow modes."""
+    v3 = read(JS / "plotting_tools" / "mapview" / "view3d.js")
+    for hook in ["cam-mode", "cam-attach", "cam-lookat", "cam-rot-on", "cam-rot-h", "cam-rot-p", "cam-rot-r"]:
+        assert hook in v3, f"view3d.js missing {hook}"
+    assert "fixed — body frame" in v3  # attach mode label
+    panes = read(JS / "panes.js")
+    for act in ['data-act="fit"', 'data-act="frame"', 'data-act="attach"', 'data-act="freeze"']:
+        assert act in panes, f"panes.js missing pane-tool {act}"
+    # timebar: playhead time pill clamp + resize re-render + topbar skip buttons maintained
+    tb = read(JS / "timebar.js")
+    assert "ph-time" in tb and "minX" in tb and "maxX" in tb  # pill clamped into the lane
+    assert 'addEventListener("resize"' in tb and "renderTimelineRows()" in tb
+    assert "btn-skip-prev" in tb and "btn-skip-next" in tb and "updateSkipButtons" in tb
+
+
 def test_osm_buildings_feature():
     """OSM 3D buildings layer: pure Overpass query/parse module + robust failover."""
     osm = read(JS / "plotting_tools" / "mapview" / "osm.js")
