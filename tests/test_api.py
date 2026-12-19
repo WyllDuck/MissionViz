@@ -189,6 +189,19 @@ def test_unknown_topic_404():
     assert r.status_code == 404
 
 
+def test_watch_sse_endpoint():
+    with client.stream("GET", "/api/watch") as r:
+        assert r.status_code == 200
+        assert "text/event-stream" in r.headers["content-type"]
+
+
+def test_bag_download():
+    r = client.get("/api/recording/bag")
+    assert r.status_code == 200
+    assert r.content.startswith(b"#ROSBAG")
+    assert "attachment" in r.headers.get("content-disposition", "")
+
+
 def test_upload_bag_roundtrip(tmp_path):
     # build a minimal valid bag with the missionviz_msgs writer
     mini = {

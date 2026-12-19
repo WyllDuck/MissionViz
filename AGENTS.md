@@ -203,8 +203,10 @@ podman build -t missionviz-mvp . && podman run -d --name missionviz -p 8000:8000
 
 - Repo: `project_earthviz/` is its own git repo, `origin = https://github.com/WyllDuck/MissionViz.git`.
   Commit + `git push origin master` after each feature batch.
-- `.github/workflows/ci.yml`: pytest matrix (py3.11–3.14), `node --check` on every
-  `app/static/js/*.js` module, container image build (push to ghcr.io on tags).
+- `.github/workflows/ci.yml`: pytest matrix (py3.11–3.14) incl. `tests/test_ui_contract.py`
+  (requirements contract, see `docs/requirements.md`), `node --check` on every
+  `app/static/js/*.js` module, container image build (push to ghcr.io on tags). Runs on
+  every push to master/main.
 - `.gitignore` excludes `.venv/`, `__pycache__/`, `.pytest_cache/`, and the vendored
   `app/static/cesium/`, `app/static/chartjs/` (built into the image, not committed).
 

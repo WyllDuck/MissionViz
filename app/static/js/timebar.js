@@ -348,8 +348,13 @@ function renderTimelineRows() {
   const axisLab = axis.querySelector(".tl-label");
   // no "TIME" text anymore: the left column is a topic filter search bar + the
   // selected/total counter
-  axisLab.innerHTML = `<input id="tl-search" class="tl-search" type="text" placeholder="filter topics…" title="filter the topic rows below (matches part, topic name, topic path)">` +
+  axisLab.innerHTML = `<button class="tl-toggle" title="collapse / expand the timebar (keeps time, segments, events)">${state.compactTL ? "▸" : "▾"}</button>` +
+    `<input id="tl-search" class="tl-search" type="text" placeholder="filter topics…" title="filter the topic rows below (matches part, topic name, topic path)">` +
     `<span id="tl-selcount" class="sel-count" title="selected topics / total topics">0/${totalTopicCount()} selected</span>`;
+  axisLab.querySelector(".tl-toggle").addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleCompact();
+  });
   axisLab.title = "Click the left side of the timebar (outside the search box) to collapse / expand it (keeps time, segments, events)";
   const searchEl = axisLab.querySelector("#tl-search");
   searchEl.value = state.search;
