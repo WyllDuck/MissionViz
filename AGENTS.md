@@ -42,7 +42,9 @@ container. Post-processing only — no simulation, no live streams, no control.
 │   ├── settings.js                   # right settings/inspector panel (pills, pinned, properties, pane props)
 │   ├── menubar.js / theme.js / toolbar.js  # top bar menus, theming, transport + File>Open
 │   └── package.json                  # {"type":"module"} so `node --check` parses the modules as ESM
-├── tests/test_api.py                 # pytest smoke tests (TestClient)
+├── tests/test_api.py                 # pytest: bag API tests (TestClient)
+├── tests/test_ui_contract.py         # pytest: requirements contract (DOM/CSS hooks, JS exports, routes, packaging)
+└── docs/requirements.md              # full requirements checklist → which test/CI job verifies each
 └── docs/                             # spec.md, schema-v1-bag.md (ROS1 .bag format), repo-skeleton.md, feature-status.md
 ```
 
