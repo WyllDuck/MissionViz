@@ -42,8 +42,8 @@
       </span>
       <button id="btn-play" class="btn-primary" title="Play / pause">❚❚ Pause</button>
       <button id="btn-reset" title="Back to T+0">Reset</button>
-      <button id="btn-refresh" title="Reload the .bag from disk (reimport after recomputing it, e.g. from a notebook)">⟳</button>
-      <label class="ctl" title="Automatically reload the website when the .bag file changes on disk">
+      <button id="btn-refresh" title="Reimport the .bag from disk (after recomputing it, e.g. in a notebook) — swaps the data in place, keeps your panes, plots and selections">⟳</button>
+      <label class="ctl" title="Automatically reimport the data when the .bag file changes on disk (keeps the current view setup)">
         <input type="checkbox" id="chk-autorefresh" /> auto
       </label>
       <label class="ctl">Rate
@@ -72,6 +72,7 @@
       <span id="status"></span>
       </div>
     </div>
+    <div id="tabbar"></div>
     <div id="viewports">
       <div id="hud" title="Drag anywhere to move it · click the frame to pick topics · click a row to expand its components">
         <div id="hud-head">
@@ -88,6 +89,11 @@
     </div>
     <div id="sidebar">
       <div class="side-head"><span class="side-title">Settings</span><button id="btn-side-min" title="Minimize panel">⟨</button></div>
+      <div class="side-sec" id="sec-tab">
+        <div class="tree-title">View tab</div>
+        <div class="prop-row"><span class="k">name</span><input type="text" id="tab-name" class="prop-input" title="name of the active view tab"></div>
+        <div class="prop-row"><span class="k">color</span><input type="color" id="tab-color" title="color of the active view tab"></div>
+      </div>
       <div class="side-sec">
         <div class="tree-title">Display</div>
         <div class="seg-pills" id="pills-theme">

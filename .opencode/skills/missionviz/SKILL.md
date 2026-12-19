@@ -53,12 +53,19 @@ from disk + diff), `GET /api/watch` (SSE bag-change events), `GET /api/meta`,
 uvicorn[standard] 0.55.0, numpy 2.5.5, rosbags 0.11.11, lz4 4.4.5, httpx2 2.18.0, pytest 9.2.0).
 Tests: `tests/test_api.py` (`pytest -q`; `MVIZ_WATCH=0` via conftest — watcher driven manually).
 
-Frontend contract (see `AGENTS.md` for the full map): `state.panes[]` = globe (Cesium) or plot panes;
-timeline rows carry `data-part` / `data-topic="part|name"`; topic drag payload =
-`application/x-mviz-topic` with JSON `{ part, topic }` (plus `application/x-mviz-topics` with the
-whole `state.topicSel` selection when dragging one of several selected topics — drop auto-plots:
-1 = vs time, 2 = X-vs-Y `pane.mode="xy"`, 3 = 3D plot). Topic rows have a `.tsel` circle for
-multi-selection (ctrl/shift = toggle/range, see `selectTopic` in `timebar.js`).
+Frontend contract (see `AGENTS.md` for the full map): view tabs in `#tabbar` — `state.tabs[]`
+={name,color,panes[]}, `state.panes` is the ACTIVE tab's array (mutate in place, never reassign
+except on tab switch; persisted `mviz-tabs`; File menu exports the view config as YAML).
+`state.panes[]` = globe (Cesium) or plot panes; timeline rows carry `data-part` /
+`data-topic="part|name"`; topic drag payload = `application/x-mviz-topic` with JSON
+`{ part, topic }` (plus `application/x-mviz-topics` with the whole `state.topicSel` selection
+when dragging one of several selected topics — drop auto-plots: 1 = vs time, 2 = X-vs-Y
+`pane.mode="xy"`, 3 = 3D plot). Topic rows have a `.tsel` circle for multi-selection
+(ctrl/shift = toggle/range, see `selectTopic` in `timebar.js`). The TIME row's left column is a
+topic filter (`#tl-search`). Pane inspector (click pane header): PNG/JPG/CSV/SVG export
+(`exportpane.js`), `selMode` filter/highlight, `showEvents`, axis limits (`pane.limits` /
+`pane.limits3`). Playhead auto-centers (`centerTimeView` in `clock.js`) and has hover ⏮/⏭ skip
+buttons (`prevMarker`/`nextMarker` in `timebar.js`).
 
 ## 2. UI style guide (reference screenshot)
 

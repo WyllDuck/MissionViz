@@ -7,13 +7,14 @@ function plot3dPoints(pane) {
   const axes = (pane.axes || []).map((a) => findTopic(a.partId, a.topicName)).filter(Boolean);
   if (axes.length < 3) return null;
   const t0 = axes[0].series.t;
+  const filter = state.timeSel && pane.selMode !== "highlight"; // highlight keeps all points (flagged inSel)
   const pts = [];
   for (let i = 0; i < t0.length; i++) {
     const t = t0[i];
-    if (state.timeSel && (t < state.timeSel.t0 - 1e-9 || t > state.timeSel.t1 + 1e-9)) continue;
+    if (filter && (t < state.timeSel.t0 - 1e-9 || t > state.timeSel.t1 + 1e-9)) continue;
     const v = axes.map((ax) => sampleScalar(ax, t));
     if (v.some((x) => x == null || !Number.isFinite(x))) continue;
-    pts.push({ t, v });
+    pts.push({ t, v, inSel: !state.timeSel || (t >= state.timeSel.t0 - 1e-9 && t <= state.timeSel.t1 + 1e-9) });
   }
   return pts;
 }
@@ -92,12 +93,22 @@ function drawPlot3d(pane) {
     ctx.fillText("no data points in the current time selection", 8, H / 2);
     return;
   }
-  const mins = [0, 1, 2].map((i) => Math.min(...pts.map((p) => p.v[i])));
-  const maxs = [0, 1, 2].map((i) => Math.max(...pts.map((p) => p.v[i])));
+  // axis limits: fixed values from pane.limits3 when not auto, else data range
+  const L3 = pane.limits3 || [];
+  const mins = [0, 1, 2].map((i) => {
+    const l = L3[i];
+    return l && !l.auto && l.min !== undefined ? l.min : Math.min(...pts.map((p) => p.v[i]));
+  });
+  const maxs = [0, 1, 2].map((i) => {
+    const l = L3[i];
+    return l && !l.auto && l.max !== undefined ? l.max : Math.max(...pts.map((p) => p.v[i]));
+  });
   const norm = pts.map((p) => ({
     t: p.t,
+    inSel: p.inSel,
     v: p.v.map((x, i) => (maxs[i] - mins[i] < 1e-12 ? 0.5 : (x - mins[i]) / (maxs[i] - mins[i]) - 0.5)),
   }));
+  const highlight = pane.selMode === "highlight" && state.timeSel;
   const { rx, ry, s } = pane._rot;
   const cy = Math.cos(ry), sy = Math.sin(ry), cx = Math.cos(rx), sx = Math.sin(rx);
   const f = 3.2;
@@ -164,10 +175,37 @@ function drawPlot3d(pane) {
   }
   for (const p of [...norm].sort((a, b) => proj(b.v)[2] - proj(a.v)[2])) {
     const q = proj(p.v);
-    ctx.fillStyle = accent;
+    // highlight mode: points outside the selected period are dimmed
+    ctx.globalAlpha = highlight && !p.inSel ? 0.15 : 1;
+    ctx.fillStyle = highlight && !p.inSel ? cssVar("--dim", "#888") : accent;
     ctx.beginPath();
     ctx.arc(q[0], q[1], 2.2, 0, 7);
     ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // segment name when the selection came from a segment (highlight mode)
+  if (highlight && state.timeSel && state.timeSel.name) {
+    ctx.fillStyle = cssVar("--accent", "#2563eb");
+    ctx.font = "bold 11px sans-serif";
+    ctx.fillText(state.timeSel.name, 8, H - 8);
+  }
+  // event markers: ring the plotted point nearest each event time, in the kind's color
+  if (pane.showEvents && state.rec) {
+    for (const ev of state.rec.events) {
+      let best = null, bd = Infinity;
+      for (const p of norm) {
+        const d = Math.abs(p.t - ev.t);
+        if (d < bd) { bd = d; best = p; }
+      }
+      if (!best) continue;
+      const q = proj(best.v);
+      const st = state.evStyle[ev.kind] || { color: "#888" };
+      ctx.strokeStyle = st.color;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(q[0], q[1], 6, 0, 7);
+      ctx.stroke();
+    }
   }
   if (cur) {
     const q = proj(cur.v);

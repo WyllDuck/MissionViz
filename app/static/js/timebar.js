@@ -114,6 +114,26 @@ function buildTimeline(rec) {
   const ph = document.createElement("div");
   ph.id = "playhead";
   tl.appendChild(ph);
+  // hover zone around the playhead -> video-player skip buttons (prev/next event
+  // or segment boundary); positions are maintained in updatePlayhead
+  const zone = document.createElement("div");
+  zone.id = "playhead-zone";
+  zone.title = "hover the playhead: skip buttons appear";
+  tl.appendChild(zone);
+  const skipBar = document.createElement("div");
+  skipBar.id = "skip-bar";
+  skipBar.innerHTML = `<button id="skip-prev" title="skip to previous event / segment boundary">⏮</button><button id="skip-next" title="skip to next event / segment boundary">⏭</button>`;
+  tl.appendChild(skipBar);
+  zone.addEventListener("mouseenter", () => { updateSkipBar(); skipBar.classList.add("show"); });
+  zone.addEventListener("mouseleave", () => skipBar.classList.remove("show"));
+  skipBar.querySelector("#skip-prev").addEventListener("click", () => {
+    const m = prevMarker(state.currentT);
+    if (m !== null) seek(m);
+  });
+  skipBar.querySelector("#skip-next").addEventListener("click", () => {
+    const m = nextMarker(state.currentT);
+    if (m !== null) seek(m);
+  });
 
   // Wheel over the timeline (trackpad scroll) scrubs time; Ctrl+wheel zooms the
   // time window around the cursor. Ctrl+drag: zoom into dragged region.
@@ -143,7 +163,7 @@ function buildTimeline(rec) {
     if (!lab) return;
     const r = lab.closest(".tl-row");
     if (!r || !(r.classList.contains("time") || r.classList.contains("segments") || r.classList.contains("events"))) return;
-    if (e.target.closest("button") || e.target.closest(".ev-subhead")) return;
+    if (e.target.closest("button") || e.target.closest(".ev-subhead") || e.target.closest("input")) return;
     toggleCompact();
   });
   tl.addEventListener("mousedown", (e) => {
@@ -256,6 +276,62 @@ function renderTimeSel() {
   }
 }
 
+// event times + segment boundaries = the skip markers for the playhead buttons
+function timeMarkers() {
+  const ms = [];
+  for (const ev of state.rec.events) ms.push(ev.t);
+  for (const s of state.rec.segments) { ms.push(s.t_start); ms.push(s.t_end); }
+  return ms;
+}
+function prevMarker(t) {
+  const m = timeMarkers().filter((x) => x < t - 1e-6);
+  return m.length ? Math.max(...m) : null;
+}
+function nextMarker(t) {
+  const m = timeMarkers().filter((x) => x > t + 1e-6);
+  return m.length ? Math.min(...m) : null;
+}
+function updateSkipBar() {
+  const skipBar = document.getElementById("skip-bar");
+  if (!skipBar) return;
+  const t = state.currentT;
+  const prev = prevMarker(t);
+  const next = nextMarker(t);
+  const bp = skipBar.querySelector("#skip-prev");
+  const bn = skipBar.querySelector("#skip-next");
+  if (bp) {
+    bp.disabled = prev === null;
+    bp.title = prev === null ? "no earlier event / segment boundary" : `skip to T+${prev.toFixed(1)}s`;
+  }
+  if (bn) {
+    bn.disabled = next === null;
+    bn.title = next === null ? "no later event / segment boundary" : `skip to T+${next.toFixed(1)}s`;
+  }
+}
+
+// topic filter (search bar in the TIME row's left column): matches part id/label,
+// topic name and full topic path; all whitespace-separated words must match
+function topicMatches(part, topic, q) {
+  if (!q) return true;
+  const hay = `${part.id} ${part.label || ""} ${topic.name} ${topic.path || ""}`.toLowerCase();
+  return q.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
+}
+function applyTopicFilter() {
+  const q = state.search.trim();
+  document.querySelectorAll(".tl-row.part").forEach((rowEl) => {
+    const part = state.rec.parts.find((p) => p.id === rowEl.dataset.part);
+    if (!part) return;
+    const partHit = !q || `${part.id} ${part.label || ""}`.toLowerCase().includes(q.toLowerCase());
+    rowEl.style.display = partHit || part.topics.some((t) => topicMatches(part, t, q)) ? "" : "none";
+  });
+  document.querySelectorAll(".tl-row.topic").forEach((rowEl) => {
+    const { part, topic: name } = splitTopicKey(rowEl.dataset.topic);
+    const p = state.rec.parts.find((x) => x.id === part);
+    const t = p && p.topics.find((x) => x.name === name);
+    rowEl.style.display = t && topicMatches(p, t, q) ? "" : "none";
+  });
+}
+
 function renderTimelineRows() {
   const tl = document.getElementById("timeline");
   const ph = document.getElementById("playhead");
@@ -270,8 +346,18 @@ function renderTimelineRows() {
   // rows (their label strip) collapses/expands the timebar (see buildTimeline)
   const axis = row("time");
   const axisLab = axis.querySelector(".tl-label");
-  axisLab.innerHTML = `time <span id="tl-selcount" class="sel-count" title="selected topics / total topics">0/${totalTopicCount()} selected</span>`;
-  axisLab.title = "Click the left side of the timebar to collapse / expand it (keeps time, segments, events)";
+  // no "TIME" text anymore: the left column is a topic filter search bar + the
+  // selected/total counter
+  axisLab.innerHTML = `<input id="tl-search" class="tl-search" type="text" placeholder="filter topics…" title="filter the topic rows below (matches part, topic name, topic path)">` +
+    `<span id="tl-selcount" class="sel-count" title="selected topics / total topics">0/${totalTopicCount()} selected</span>`;
+  axisLab.title = "Click the left side of the timebar (outside the search box) to collapse / expand it (keeps time, segments, events)";
+  const searchEl = axisLab.querySelector("#tl-search");
+  searchEl.value = state.search;
+  searchEl.addEventListener("input", () => {
+    state.search = searchEl.value;
+    localStorage.setItem("mviz-search", state.search);
+    applyTopicFilter(); // live filter without rebuilding the rows (keeps focus)
+  });
   const axisLane = axis.querySelector(".tl-lane");
   const step = niceStep(w);
   for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) {
@@ -321,7 +407,7 @@ function renderTimelineRows() {
     el.title = `${s.name}: T+${s.t_start}s – T+${s.t_end}s — click to select this period, double-click to focus`;
     // click = select this segment's period (shown in the top bar, events light up)
     el.addEventListener("click", () => {
-      state.timeSel = { t0: s.t_start, t1: s.t_end };
+      state.timeSel = { t0: s.t_start, t1: s.t_end, name: s.name }; // name shown when plots highlight the selection
       renderTimeSel();
     });
     // double-click = focus (zoom the time window) into the segment
@@ -626,6 +712,7 @@ function renderTimelineRows() {
   }
   refreshSelectionClasses();
   updateTopicSelClasses();
+  applyTopicFilter();
   renderTimeSel();
 }
 
@@ -641,8 +728,16 @@ function updatePlayhead(t) {
   const rect = lane.getBoundingClientRect();
   const tlRect = tl.getBoundingClientRect();
   const pc = Math.min(100, Math.max(0, pct(t)));
-  ph.style.left = rect.left - tlRect.left + (pc / 100) * rect.width + "px";
+  const x = rect.left - tlRect.left + (pc / 100) * rect.width;
+  ph.style.left = x + "px";
+  const zone = document.getElementById("playhead-zone");
+  const skipBar = document.getElementById("skip-bar");
+  if (zone) zone.style.left = x + "px";
+  if (skipBar) {
+    skipBar.style.left = x + "px";
+    if (skipBar.classList.contains("show")) updateSkipBar();
+  }
 }
 
 
-export { pct, tFromEvent, setTView, zoomTimeAround, niceStep, row, toggleCompact, buildTimeline, highlightSelection, renderTimeSel, renderTimelineRows, seekFromEvent, updatePlayhead, toggleContract, selectTopic, toggleTopicCircle, updateTopicSelClasses };
+export { pct, tFromEvent, setTView, zoomTimeAround, niceStep, row, toggleCompact, buildTimeline, highlightSelection, renderTimeSel, renderTimelineRows, seekFromEvent, updatePlayhead, toggleContract, selectTopic, toggleTopicCircle, updateTopicSelClasses, applyTopicFilter, prevMarker, nextMarker };

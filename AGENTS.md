@@ -28,6 +28,8 @@ container. Post-processing only — no simulation, no live streams, no control.
 │   └── static/js/                    # frontend as ES modules (no build step; package.json {type:module} lets node --check parse them)
 │   ├── main.js                       # entry: fetches /api/recording catalog, then loadAllSeries() (topicfetch.js), assembles everything
 │   ├── topicfetch.js                 # per-topic binary series fetch (typed arrays → legacy `series` shape) + loadAllSeries
+│   ├── tabs.js                       # view tabs (tab bar, localStorage persistence mviz-tabs, YAML view-config export)
+│   ├── exportpane.js                 # per-pane export from the inspector: PNG/JPG (all panes), CSV/SVG (plots)
 │   ├── state.js                      # shared mutable `state` + helpers (colors, topics, shapes, hints)
 │   ├── ctxmenu.js                    # right-click context menu (+ color picker rows)
 │   ├── selection.js                  # part selection / follow / camera modes / entity visibility
@@ -86,12 +88,16 @@ but **without `series`** — series arrive per topic as binary column envelopes 
 | `GET /api/watch` | SSE stream; pushes `event: bag` with the same diff when the .bag file changes on disk (app/watcher.py polls md5/mtime/size every 2 s; notebook-recompute workflow) |
 | `GET /` + `/static/*` | webapp; Cesium/Chart.js vendored under `app/static/cesium|chartjs` (gitignored, built into the image) |
 
-Frontend: `js/watch.js` wires the ⟳ button (POST /api/reload → toast → `location.reload()`)
-and the auto-refresh toggle (`mviz-autorefresh`; on a `bag` SSE event the page reloads
-automatically, diff shown as a toast via sessionStorage; otherwise the ⟳ button gets a
-badge). Point the container at a notebook-written bag with the `MVIZ_BAG` env var or the
-`./data/recordings` compose volume. **Write bags atomically** (the `Rosbag` builder does:
-tmp file + `os.replace`), so the watcher never reads a half-written bag.
+Frontend: `js/watch.js` wires the ⟳ button (POST /api/reload → `reloadData()` in `js/reload.js`)
+and the auto-refresh toggle (`mviz-autorefresh`; on a `bag` SSE event the data is swapped
+**in place** — no page reload). `reloadData()` re-fetches the catalog + all series, swaps
+`state.rec` after series are attached (no half-loaded ticks), clamps the time window to the
+new duration, drops selections/pins/HUD picks whose topics vanished, re-resolves pane
+series/axes/xy against the new catalog, then rebuilds timeline/panels/viewports — pane
+layout, plots, selections, theme all survive. Diff shown as a toast; with auto off the ⟳
+button gets a badge. Point the container at a notebook-written bag with the `MVIZ_BAG` env
+var or the `./data/recordings` compose volume. **Write bags atomically** (the `Rosbag`
+builder does: tmp file + `os.replace`), so the watcher never reads a half-written bag.
 
 Frontend: `main.js` fetches the catalog, then `topicfetch.js loadAllSeries()` fetches every topic's
 series (binary → typed arrays → the same `series` object shape as before: `{t,v}` / `{t,lat,lon,alt}` /
@@ -105,6 +111,11 @@ series (binary → typed arrays → the same `series` object shape as before: `{
 - **Panes** (`state.panes`, grid in `#viewports`): `type: "globe"` (Cesium viewer) or `"plot"`.
   `renderViewports()` tears down and rebuilds all panes (destroys viewers/charts) — called on
   split/close/revert/drop. Plot pane = one Chart.js line chart (`buildPlotInto`).
+- **View tabs** (`#tabbar`, grid row 2): `state.tabs[]` = `{name, color, panes[]}`; `state.panes` IS
+  the active tab's array (never reassign it — mutate in place with splice; `switchTab` re-points it).
+  New tabs are EMPTY (no 3D view; the empty area accepts topic drops). Name/color edited in the
+  settings panel ("View tab" section). Persisted in `mviz-tabs`; File ▸ "Save view config" exports
+  one YAML file (`tabs:` list, one entry per tab) via `tabs.js toYaml`.
 - **Timeline** (`#timeline`, bottom) owns the parts/topics list: sticky rows time/segments/events,
   then part rows (contract chevron, visibility checkbox, name = select/follow) and topic rows
   (draggable onto panes, lifetime line + data-point dots, right-click context menu).
@@ -116,6 +127,17 @@ series (binary → typed arrays → the same `series` object shape as before: `{
   topics carries the whole selection (`application/x-mviz-topics` payload) → drop on a pane
   auto-plots it: 1 topic vs time, 2 topics X-vs-Y (`pane.mode="xy"`, `pane.xy` in `plot2d.js`),
   3 numeric topics → 3D plot (`dropSelectionOnPane` in `panes.js`).
+  The TIME row's left column is a **topic filter search bar** (`#tl-search`, `mviz-search`) + the
+  `X/Y selected` counter; no "TIME" text anymore. The playhead **auto-centers** the time window
+  while playing/seeking (`centerTimeView` in `clock.js`, clamped at 0/end); hovering the playhead
+  shows ⏮/⏭ skip buttons (prev/next event or segment boundary, `timebar.js prevMarker/nextMarker`).
+  Segment clicks store `timeSel.name` (shown as the highlight label on plots).
+- **Pane inspector** (click a pane header; `renderPaneProps` in `settings.js`): export buttons
+  (PNG/JPG all panes — globe needs `preserveDrawingBuffer`; CSV/SVG for plot/plot3d via
+  `exportpane.js`), `selMode` filter-vs-highlight (highlight shades the selection + segment name,
+  `overlayPlugin` in `plot2d.js`; 3D dims out-of-selection points in `plot3d.js`), `showEvents`
+  overlay (vertical lines on 2D, rings on nearest point in 3D/X-Y), and axis min/max limits
+  (`pane.limits` {x,y,y1} / `pane.limits3` [3], auto vs fixed).
   Interactions: wheel scrubs time over lanes (list scrolls over the `.tl-label` column),
   ctrl+wheel / ctrl+drag zooms the time window, drag = rubber-band select a period
   (`state.timeSel`, editable in the toolbar, playback loops inside it), click = seek,

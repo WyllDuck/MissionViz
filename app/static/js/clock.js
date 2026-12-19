@@ -2,7 +2,7 @@ import { state, globePanes, findTopic, topicKey, topicValueAt, topicValueLines }
 import { updateInfoLayers, drawNED } from './view3d.js';
 import { updatePinnedValues, toggleSidebar } from './settings.js';
 import { followTick, followNow } from './selection.js';
-import { updatePlayhead } from './timebar.js';
+import { updatePlayhead, setTView } from './timebar.js';
 import { rebuildPlotData } from './plot2d.js';
 function applyClockConfig() {
   const dur = state.rec.duration_s;
@@ -31,9 +31,23 @@ function rewireClock() {
   c.onTick.addEventListener(state.tickHandler);
 }
 
+// keep the playhead centered in the time window while playing — clamped at the
+// edges, so near T+0 / T+end the playhead travels to the left/right instead
+function centerTimeView() {
+  const dur = state.rec.duration_s;
+  const w = state.tView.t1 - state.tView.t0;
+  if (w >= dur - 1e-9) return; // full range: nothing to center
+  const t0 = Math.max(0, Math.min(dur - w, state.currentT - w / 2));
+  if (Math.abs(t0 - state.tView.t0) > 1e-6) setTView(t0, t0 + w);
+}
+
 function onTick(clock) {
   const t = Cesium.JulianDate.secondsDifference(clock.currentTime, state.epoch);
   state.currentT = t;
+  if (clock.shouldAnimate && t - (state._lastCenter || 0) > 0.25) {
+    state._lastCenter = t;
+    centerTimeView(); // throttled: the heavy timeline re-render at most 4x/s while playing
+  }
   for (const p of globePanes()) if (p.viewer !== state.master) p.viewer.clock.currentTime = clock.currentTime;
   for (const p of globePanes()) if (p.nedCanvas) drawNED(p);
   updateInfoLayers();
@@ -55,6 +69,7 @@ function onTick(clock) {
 function seek(t) {
   if (state.timeSel) t = Math.max(state.timeSel.t0, Math.min(state.timeSel.t1, t)); // clamp to selection
   state.currentT = t;
+  centerTimeView(); // the selected time stays centered in the timebar (clamped at 0 / end)
   const jd = Cesium.JulianDate.addSeconds(state.epoch, t, new Cesium.JulianDate());
   for (const p of globePanes()) p.viewer.clock.currentTime = jd;
   updateHud(t);
@@ -199,4 +214,4 @@ function wireHud() {
   document.getElementById("hud-pill").addEventListener("click", () => minimizeHud(false));
 }
 
-export { applyClockConfig, rewireClock, onTick, seek, updateHud, renderHudTopics, updateHudTopicValues, wireHud };
+export { applyClockConfig, rewireClock, onTick, seek, centerTimeView, updateHud, renderHudTopics, updateHudTopicValues, wireHud };

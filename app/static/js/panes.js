@@ -6,6 +6,7 @@ import { buildPlot3dInto } from './plot3d.js';
 import { renderProperties } from './settings.js';
 import { rewireClock } from './clock.js';
 import { showCtx } from './ctxmenu.js';
+import { saveTabs } from './tabs.js';
 function makeProfilePane() {
   const part =
     state.rec.parts.find((p) => p.id === "vehicle" && p.topics.some((t) => t.type === "position_lla")) ||
@@ -48,6 +49,45 @@ function renderViewports() {
   const vp = document.getElementById("viewports");
   layoutGrid();
   vp.querySelectorAll(".pane").forEach((el) => el.remove());
+
+  // per-pane option defaults (selection mode, events overlay, axis limits)
+  for (const p of state.panes) {
+    if (p.selMode === undefined) p.selMode = "filter";   // "filter" = show only the selected period · "highlight" = all data + shaded selection
+    if (p.showEvents === undefined) p.showEvents = false;
+    if (p.limits === undefined) p.limits = null;         // 2D: {x:{auto,min,max}, y:{...}, y1:{...}}
+    if (p.limits3 === undefined) p.limits3 = null;       // 3D: [{auto,min,max} x3]
+  }
+
+  // empty tab: placeholder that accepts topic drops (creates the first pane)
+  vp.querySelectorAll(".vp-empty").forEach((el) => el.remove());
+  if (!state.panes.length) {
+    const empty = document.createElement("div");
+    empty.className = "vp-empty";
+    empty.textContent = "empty view tab — drag topics here to open a plot, or use View ▸ Split vertically / horizontally to add a 3D view";
+    empty.addEventListener("dragover", (e) => {
+      const types = [...e.dataTransfer.types];
+      if (types.includes("application/x-mviz-topic") || types.includes("application/x-mviz-topics")) {
+        e.preventDefault();
+        empty.classList.add("drop-target");
+      }
+    });
+    empty.addEventListener("dragleave", () => empty.classList.remove("drop-target"));
+    empty.addEventListener("drop", (e) => {
+      e.preventDefault();
+      empty.classList.remove("drop-target");
+      try {
+        const listRaw = e.dataTransfer.getData("application/x-mviz-topics");
+        if (listRaw) { dropSelectionOnPane(null, JSON.parse(listRaw)); return; }
+        const data = JSON.parse(e.dataTransfer.getData("application/x-mviz-topic"));
+        const ser = seriesForTopic(data.part, data.topic);
+        if (!ser.length) { showHint(`cannot plot ${data.part}/${data.topic}`); return; }
+        state.panes.push({ id: nextPaneId(), type: "plot", series: ser });
+        autoLayout();
+        renderViewports();
+      } catch (_) { /* ignore bad drops */ }
+    });
+    vp.appendChild(empty);
+  }
 
   for (const p of state.panes) {
     const el = document.createElement("div");
@@ -200,9 +240,10 @@ function renderViewports() {
       }
     });
     el.querySelector(".float").addEventListener("click", () => (p.floating ? dockPane(p) : floatPane(p)));
-    // clicking a plot pane's header selects it -> the inspector shows its settings
+    // clicking a pane's header selects it -> the inspector shows its settings
+    // (plot/3D: curves + view options + export; globe: export PNG/JPG)
     el.querySelector(".pane-head").addEventListener("click", (e) => {
-      if (e.target.closest("button") || (p.type !== "plot" && p.type !== "plot3d")) return;
+      if (e.target.closest("button")) return;
       state.selPane = p;
       document.querySelectorAll(".pane-head").forEach((h) => h.classList.remove("sel"));
       el.querySelector(".pane-head").classList.add("sel");
@@ -233,6 +274,7 @@ function renderViewports() {
   }
   rewireClock();
   followNow();
+  saveTabs(); // persist the active tab's pane layout
 }
 
 function setVTActive(p, v) {
@@ -335,7 +377,7 @@ function splitH() {
   renderViewports();
 }
 function singleView() {
-  state.panes = [{ id: nextPaneId(), type: "globe" }];
+  state.panes.splice(0, state.panes.length, { id: nextPaneId(), type: "globe" }); // in-place (tab-safe)
   state.cols = 1;
   state.rows = 1;
   renderViewports();
@@ -346,7 +388,8 @@ function closePane(p) {
     showHint("Keep at least one 3D view open");
     return;
   }
-  state.panes = state.panes.filter((x) => x !== p);
+  const i = state.panes.indexOf(p);
+  if (i >= 0) state.panes.splice(i, 1); // in-place: state.panes is the active tab's array
   autoLayout();
   renderViewports();
 }

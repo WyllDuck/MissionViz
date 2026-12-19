@@ -184,6 +184,7 @@ function initGlobeInto(container, pane) {
     fullscreenButton: false,
     infoBox: false,
     selectionIndicator: false,
+    preserveDrawingBuffer: true, // needed for PNG/JPG export of the 3D view
   });
   pane.viewer = viewer;
   const globe = viewer.scene.globe;

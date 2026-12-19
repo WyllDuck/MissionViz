@@ -7,6 +7,7 @@ import { AXIS3 } from './plot3d.js';
 import { setPartVisible, setTrace } from './selection.js';
 import { applyTheme } from './theme.js';
 import { setBaseMap, setTerrain, setGraticule, setBuildings, frameAllTracks } from './view3d.js';
+import { exportPane } from './exportpane.js';
 function buildSidePanel(rec) {
   const nTopics = rec.parts.reduce((a, p) => a + p.topics.length, 0);
   document.getElementById("rec-meta").innerHTML =
@@ -57,8 +58,8 @@ function propRow(k, v) {
 
 function renderProperties() {
   const el = document.getElementById("props");
-  // a selected plot/3D pane shows its own settings in the inspector
-  if (state.selPane && (state.selPane.type === "plot" || state.selPane.type === "plot3d")) {
+  // a selected pane (globe / plot / 3D plot) shows its own settings in the inspector
+  if (state.selPane) {
     renderPaneProps(el, state.selPane);
     return;
   }
@@ -116,8 +117,104 @@ function renderProperties() {
   }
 }
 
-// inspector for a selected plot / 3D-plot pane: edit curves, axes, points
+// shared view-options block for panes: export buttons (+ CSV/SVG for plots),
+// selection mode (filter vs highlight), events overlay, axis min/max limits
+function viewOptionsHtml(p) {
+  const canCsvSvg = p.type === "plot" || p.type === "plot3d";
+  let h =
+    `<div class="prop-head">Export</div>` +
+    `<div class="prop-row"><span class="k">file</span><span class="v">` +
+    `<button class="mini" data-exp="png" title="export this view as PNG">PNG</button> ` +
+    `<button class="mini" data-exp="jpg" title="export this view as JPG (white background)">JPG</button>` +
+    (canCsvSvg ? ` <button class="mini" data-exp="csv" title="export the plotted data as CSV">CSV</button> <button class="mini" data-exp="svg" title="export the plot as SVG">SVG</button>` : "") +
+    `</span></div>`;
+  if (p.type === "globe") return h;
+  h +=
+    `<div class="prop-head">Data &amp; selection</div>` +
+    `<div class="prop-row"><span class="k">selection</span><select id="pp-selmode" title="filter = show only the selected period · highlight = show all data, shade the selection (segment name shown)">` +
+    `<option value="filter" ${p.selMode !== "highlight" ? "selected" : ""}>filter to selection</option>` +
+    `<option value="highlight" ${p.selMode === "highlight" ? "selected" : ""}>show all + highlight</option></select></div>` +
+    `<div class="prop-row"><span class="k">events</span><input type="checkbox" id="pp-events" ${p.showEvents ? "checked" : ""} title="draw event markers on this plot"></div>`;
+  // axis min/max: auto (adapt to data) vs fixed values
+  if (p.type === "plot") {
+    p.limits = p.limits || {};
+    h += `<div class="prop-head">Axis limits</div>`;
+    for (const ax of ["x", "y", "y1"]) {
+      const l = p.limits[ax] || (p.limits[ax] = { auto: true, min: undefined, max: undefined });
+      const auto = l.auto !== false;
+      h +=
+        `<div class="prop-row"><span class="k">${ax === "y1" ? "y2" : ax} min/max</span>` +
+        `<label class="chk"><input type="checkbox" data-lim-auto="${ax}" ${auto ? "checked" : ""}> auto</label>` +
+        `<input type="number" step="any" class="prop-input lim" data-lim-min="${ax}" placeholder="min" value="${l.min ?? ""}" ${auto ? "disabled" : ""}>` +
+        `<input type="number" step="any" class="prop-input lim" data-lim-max="${ax}" placeholder="max" value="${l.max ?? ""}" ${auto ? "disabled" : ""}></div>`;
+    }
+  } else if (p.type === "plot3d") {
+    p.limits3 = p.limits3 || [0, 1, 2].map(() => ({ auto: true, min: undefined, max: undefined }));
+    h += `<div class="prop-head">Axis limits</div>`;
+    for (let i = 0; i < 3; i++) {
+      const l = p.limits3[i] || (p.limits3[i] = { auto: true, min: undefined, max: undefined });
+      const auto = l.auto !== false;
+      h +=
+        `<div class="prop-row"><span class="k" style="color:${AXIS3[i]};width:auto;flex:0 0 auto">axis ${i + 1} min/max</span>` +
+        `<label class="chk"><input type="checkbox" data-lim3-auto="${i}" ${auto ? "checked" : ""}> auto</label>` +
+        `<input type="number" step="any" class="prop-input lim" data-lim3-min="${i}" placeholder="min" value="${l.min ?? ""}" ${auto ? "disabled" : ""}>` +
+        `<input type="number" step="any" class="prop-input lim" data-lim3-max="${i}" placeholder="max" value="${l.max ?? ""}" ${auto ? "disabled" : ""}></div>`;
+    }
+  }
+  return h;
+}
+
+function wireViewOptions(el, p) {
+  el.querySelectorAll("[data-exp]").forEach((b) =>
+    b.addEventListener("click", () => exportPane(p, b.dataset.exp))
+  );
+  const sm = el.querySelector("#pp-selmode");
+  if (sm)
+    sm.addEventListener("change", () => {
+      p.selMode = sm.value;
+      renderViewports();
+    });
+  const ev = el.querySelector("#pp-events");
+  if (ev)
+    ev.addEventListener("change", () => {
+      p.showEvents = ev.checked;
+      renderViewports();
+    });
+  const applyLim = () => {
+    el.querySelectorAll("[data-lim-auto]").forEach((c) => {
+      const ax = c.dataset.limAuto;
+      const l = (p.limits[ax] = p.limits[ax] || {});
+      l.auto = c.checked;
+      l.min = parseFloat(el.querySelector(`[data-lim-min="${ax}"]`)?.value);
+      l.max = parseFloat(el.querySelector(`[data-lim-max="${ax}"]`)?.value);
+      el.querySelector(`[data-lim-min="${ax}"]`).disabled = c.checked;
+      el.querySelector(`[data-lim-max="${ax}"]`).disabled = c.checked;
+    });
+    renderViewports();
+  };
+  const applyLim3 = () => {
+    el.querySelectorAll("[data-lim3-auto]").forEach((c) => {
+      const i = +c.dataset.lim3Auto;
+      const l = (p.limits3[i] = p.limits3[i] || {});
+      l.auto = c.checked;
+      l.min = parseFloat(el.querySelector(`[data-lim3-min="${i}"]`)?.value);
+      l.max = parseFloat(el.querySelector(`[data-lim3-max="${i}"]`)?.value);
+      el.querySelector(`[data-lim3-min="${i}"]`).disabled = c.checked;
+      el.querySelector(`[data-lim3-max="${i}"]`).disabled = c.checked;
+    });
+    renderViewports();
+  };
+  el.querySelectorAll("[data-lim-auto],[data-lim-min],[data-lim-max]").forEach((x) => x.addEventListener("change", applyLim));
+  el.querySelectorAll("[data-lim3-auto],[data-lim3-min],[data-lim3-max]").forEach((x) => x.addEventListener("change", applyLim3));
+}
+
+// inspector for a selected pane: globe -> export only; plot/3D -> curves/axes + view options
 function renderPaneProps(el, p) {
+  if (p.type === "globe") {
+    el.innerHTML = `<div class="prop-head">3D view</div>` + viewOptionsHtml(p);
+    wireViewOptions(el, p);
+    return;
+  }
   if (p.type === "plot3d") {
     el.innerHTML =
       `<div class="prop-head">3D plot — axes in drop order</div>` +
@@ -129,13 +226,15 @@ function renderPaneProps(el, p) {
             `<button class="mini" data-rm="${i}" title="remove this axis">✕</button></div>`
         )
         .join("") +
-      `<div class="hint">Drop numeric topics onto the 3D pane to add axes (max 3, order = green/blue/red). Dropping a 3rd numeric topic on a 2D plot converts it to a 3D plot by default. Drag to rotate, wheel zooms, right-click the view to remove an axis.</div>`;
+      `<div class="hint">Drop numeric topics onto the 3D pane to add axes (max 3, order = green/blue/red). Drag to rotate, wheel zooms, right-click the view to remove an axis.</div>` +
+      viewOptionsHtml(p);
     el.querySelectorAll("[data-rm]").forEach((b) =>
       b.addEventListener("click", () => {
         p.axes.splice(+b.dataset.rm, 1);
         renderViewports();
       })
     );
+    wireViewOptions(el, p);
     return;
   }
   const rows = (p.series || [])
@@ -154,6 +253,7 @@ function renderPaneProps(el, p) {
     `<div class="prop-head">${plotTitle(p) || "plot pane"}</div>` +
     rows +
     `<div class="prop-row"><span class="k">points</span><input type="checkbox" id="pp-points" ${p.showPoints === false ? "" : "checked"} title="show data points on the curves"></div>` +
+    viewOptionsHtml(p) +
     `<div class="hint">Right-click a curve in the plot to remove it or move it to the other axis. Click a part/topic row in the timeline to inspect it instead.</div>`;
   el.querySelectorAll('input[type="color"]').forEach((inp) =>
     inp.addEventListener("change", () => {
@@ -182,6 +282,7 @@ function renderPaneProps(el, p) {
       p.showPoints = pp.checked;
       renderViewports();
     });
+  wireViewOptions(el, p);
 }
 
 function saveOverride(key, patch) {

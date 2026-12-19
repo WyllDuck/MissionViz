@@ -8,9 +8,9 @@ import { state } from "./state.js";
 
 const DTYPE = { f8: Float64Array, f4: Float32Array, i4: Int32Array, u1: Uint8Array };
 
-export async function loadSeries(topic) {
+export async function loadSeries(topic, dur) {
   if (topic.series) return;
-  const dur = state.rec.duration_s;
+  dur = dur ?? state.rec.duration_s;
   const mp = topic.max_points || 2000;
   const res = await fetch(
     `/api/topics/${topic.path.replace(/^\/+/, "")}?t0=0&t1=${dur}&max_points=${mp}`
@@ -51,7 +51,7 @@ export async function loadAllSeries(rec) {
   const CHUNK = 8;
   for (let i = 0; i < topics.length; i += CHUNK) {
     await Promise.all(
-      topics.slice(i, i + CHUNK).map((t) => loadSeries(t).catch((e) => console.error(e)))
+      topics.slice(i, i + CHUNK).map((t) => loadSeries(t, rec.duration_s).catch((e) => console.error(e)))
     );
   }
   return topics.filter((t) => !t.series).length; // count of failed topics

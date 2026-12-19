@@ -56,13 +56,13 @@ body {
   display: grid;
   height: 100vh;
   grid-template-columns: 1fr 300px;
-  grid-template-rows: 34px 1fr 50vh; /* expanded timebar = half the screen */
+  grid-template-rows: 34px 26px 1fr 50vh; /* topbar, tab bar, main, timebar (half the screen) */
 }
 
 /* compact timebar: the row shrinks to just time + segments + events (top 4
    event sublevels) so the 3D view gains the freed vertical space */
 #app.compact-tl {
-  grid-template-rows: 34px 1fr auto;
+  grid-template-rows: 34px 26px 1fr auto;
 }
 
 #app.hide-sidebar {
@@ -76,7 +76,7 @@ body {
 /* slim rail to bring the minimized settings panel back */
 #sidebar-rail {
   grid-column: 2;
-  grid-row: 2;
+  grid-row: 2 / 4;
   display: none;
   border-left: 1px solid var(--line);
   background: var(--panel);
@@ -104,7 +104,7 @@ body {
 }
 
 #app.hide-timeline {
-  grid-template-rows: 34px 1fr 0;
+  grid-template-rows: 34px 26px 1fr 0;
 }
 
 #app.hide-timeline #timeline {
@@ -310,7 +310,7 @@ select:hover {
 /* ---------- right: settings / inspector panel ---------- */
 #sidebar {
   grid-column: 2;
-  grid-row: 2;
+  grid-row: 2 / 4;
   background: var(--panel);
   border-left: 1px solid var(--line);
   padding: 8px 10px;
@@ -495,10 +495,101 @@ select:hover {
   padding-left: 8px;
 }
 
+/* ---------- view tab bar (between topbar and viewports) ---------- */
+#tabbar {
+  grid-column: 1;
+  grid-row: 2;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  background: var(--panel2);
+  border-bottom: 1px solid var(--line);
+  padding: 2px 6px 0;
+  overflow-x: auto;
+}
+
+#tabbar .tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  background: var(--panel);
+  color: var(--dim);
+  font-size: 11.5px;
+  padding: 2px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#tabbar .tab.active {
+  color: var(--text);
+  font-weight: 600;
+  background: var(--bg);
+}
+
+#tabbar .tab-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+#tabbar .tab-x {
+  border: none;
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+  font-size: 10px;
+  padding: 0 2px;
+  border-radius: 3px;
+}
+
+#tabbar .tab-x:hover {
+  color: var(--danger);
+  background: var(--hover);
+}
+
+#tab-add {
+  border: 1px dashed var(--line);
+  background: transparent;
+  color: var(--dim);
+  border-radius: 6px;
+  width: 26px;
+  cursor: pointer;
+  font-size: 14px;
+  margin-bottom: 2px;
+}
+
+#tab-add:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* empty tab placeholder (drop topics here to open a plot) */
+.vp-empty {
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dim);
+  font-size: 13px;
+  border: 2px dashed var(--line);
+  margin: 10px;
+  border-radius: 8px;
+}
+
+.vp-empty.drop-target {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 /* ---------- center: viewports (splittable panes) ---------- */
 #viewports {
   grid-column: 1;
-  grid-row: 2;
+  grid-row: 3;
   position: relative;
   display: grid;
   gap: 2px;
@@ -863,6 +954,76 @@ select:hover {
   font-size: 10.5px;
   color: var(--dim);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* topic filter search bar (in the TIME row's left column, where "TIME" used to be) */
+.tl-search {
+  flex: 1 1 auto;
+  min-width: 60px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--text);
+  font-size: 11.5px;
+  padding: 2px 7px;
+  outline: none;
+}
+
+.tl-search:focus {
+  border-color: var(--accent);
+}
+
+/* hover the playhead in the timebar -> video-player skip buttons (prev/next
+   event or segment boundary) appear next to it */
+#playhead-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 18px;
+  margin-left: -9px;
+  z-index: 6;
+  cursor: pointer;
+}
+
+#skip-bar {
+  position: absolute;
+  top: 2px;
+  z-index: 7;
+  display: none;
+  transform: translateX(-50%);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  padding: 1px;
+  white-space: nowrap;
+}
+
+#skip-bar.show {
+  display: flex;
+  gap: 1px;
+}
+
+#skip-bar button {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  padding: 1px 7px;
+  border-radius: 5px;
+  cursor: pointer;
+  line-height: 1.4;
+}
+
+#skip-bar button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--accent);
+}
+
+#skip-bar button:disabled {
+  color: var(--line);
+  cursor: default;
 }
 
 /* topic type icon in the timebar's left column */
@@ -942,7 +1103,7 @@ select:hover {
 /* ---------- bottom: timeline ---------- */
 #timeline {
   grid-column: 1 / -1;
-  grid-row: 3;
+  grid-row: 4;
   position: relative;
   background: var(--panel);
   border-top: 1px solid var(--line);
@@ -1029,6 +1190,11 @@ select:hover {
 #timeline.compact .tl-row.events {
   background: color-mix(in srgb, color-mix(in srgb, var(--accent) 8%, var(--panel2)) 68%, transparent);
   backdrop-filter: blur(6px);
+}
+
+/* in compact mode the TIME row keeps its darker tint (same translucency) */
+#timeline.compact .tl-row.time {
+  background: color-mix(in srgb, color-mix(in srgb, var(--accent) 18%, var(--panel2)) 68%, transparent);
 }
 
 /* compact mode: only time / segments / events remain */

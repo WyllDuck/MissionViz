@@ -3,6 +3,7 @@ import { splitV, splitH, singleView, new3DPlotPane } from './panes.js';
 import { zoomToSelection, followNow, setShowTF, refreshSelectionClasses } from './selection.js';
 import { frameAllTracks, setGraticule, setTerrain, setBaseMap, setBuildings, setInfoLayer, LAYER_STYLE } from './view3d.js';
 import { toggleCompact, setTView, renderTimelineRows } from './timebar.js';
+import { saveViewConfig } from './tabs.js';
 import { toggleSidebar, renderPinned, renderProperties } from './settings.js';
 import { applyTheme } from './theme.js';
 function buildMenubar() {
@@ -27,6 +28,9 @@ function buildMenubar() {
             a.click();
           },
         },
+        { sep: true },
+        { label: "Save view config — this tab (.yaml)", action: () => saveViewConfig(false) },
+        { label: "Save view config — all tabs (.yaml)", action: () => saveViewConfig(true) },
       ],
     },
     {

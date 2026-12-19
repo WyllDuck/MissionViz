@@ -38,6 +38,10 @@ const state = {
   hudTopics: JSON.parse(localStorage.getItem("mviz-hud") || "[]"), // topicKeys stacked in the HUD box
   hudExpanded: new Set(), // HUD rows expanded to show every component (multi-line)
   autoRefresh: localStorage.getItem("mviz-autorefresh") === "1", // auto-reload page when the .bag changes on disk
+  // view tabs: each tab = { name, color, panes: [...] }; state.panes IS the active tab's array
+  tabs: [],
+  activeTab: 0,
+  search: localStorage.getItem("mviz-search") || "", // topic filter in the TIME row's search bar
 };
 const SHAPES = ["circle", "square", "triangle", "diamond", "star", "cross", "pentagon", "hexagon"];
 function polyPoints(n, c, r, rot = -Math.PI / 2, inner = null) {
@@ -91,7 +95,7 @@ function showHint(msg) {
 // binary = values only in {0, 1} (e.g. sun/illumination); a step signal like
 // thrust (0 / 2.2e6) is numeric and allowed.
 function isNumericTopic(topic) {
-  if (!topic || topic.type !== "scalar") return false;
+  if (!topic || topic.type !== "scalar" || !topic.series) return false;
   const v = topic.series.v || [];
   if (!v.length || !v.every((x) => typeof x === "number" && Number.isFinite(x))) return false;
   const s = new Set(v);
@@ -105,7 +109,7 @@ function topicDtype(topic) {
   if (topic.type === "position_lla") return "position";
   if (topic.type === "quaternion") return "quaternion";
   if (["text", "image", "sound", "video", "blob"].includes(topic.type)) return topic.type;
-  const v = topic.series.v || [];
+  const v = (topic.series && topic.series.v) || [];
   if (v.length && v.every((x) => typeof x === "string")) return "text";
   if (v.length && v.every((x) => Number.isInteger(x))) {
     const s = new Set(v);
@@ -128,8 +132,8 @@ function typeIcon(dtype) {
 // value of a topic at time t as display lines [{name, value, unit}].
 // Complex variables (position_lla, quaternion) produce one line per component.
 function topicValueLines(topic, t, key) {
-  const s = topic.series;
-  if (!s.t || !s.t.length) return [{ name: topic.name, value: "—", unit: "" }];
+  const s = topic && topic.series;
+  if (!s || !s.t || !s.t.length) return [{ name: topic ? topic.name : "?", value: "—", unit: "" }];
   const nearest = () => {
     const arr = s.t;
     let lo = 0, hi = arr.length - 1;
@@ -164,7 +168,7 @@ function topicValueLines(topic, t, key) {
 // "const": true) hold their last value (a sample is emitted only when the
 // value changes); others use the nearest sample.
 function sampleIndexAt(topic, t) {
-  const arr = topic.series.t;
+  const arr = (topic && topic.series && topic.series.t) || [];
   if (!arr.length) return -1;
   if (topic.interp === "step" || topic.const) {
     if (arr[arr.length - 1] <= t) return arr.length - 1;
@@ -184,11 +188,14 @@ function sampleIndexAt(topic, t) {
 }
 function sampleScalar(topic, t) {
   const i = sampleIndexAt(topic, t);
-  return i < 0 ? undefined : topic.series.v[i];
+  return i < 0 || !topic.series ? undefined : topic.series.v[i];
 }
 
 function globePanes() {
   return state.panes.filter((p) => p.type === "globe" && p.viewer);
+}
+function curTab() {
+  return state.tabs[state.activeTab];
 }
 function findPart(partId) {
   return state.rec.parts.find((x) => x.id === partId);
@@ -241,9 +248,9 @@ function topicUnitsStr(topic, key) {
   return Array.isArray(topic.units) ? topic.units.join(",") : topic.units;
 }
 function topicValueAt(topic, t, key) {
-  const s = topic.series;
+  const s = topic && topic.series;
+  if (!s || !s.t || !s.t.length) return "—";
   const arr = s.t;
-  if (!arr.length) return "—";
   const i = topic.type === "scalar" ? sampleIndexAt(topic, t) : (() => {
     let lo = 0, hi = arr.length - 1;
     while (hi - lo > 1) {
@@ -274,4 +281,4 @@ function enuAxes(pos) {
 }
 
 
-export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, globePanes, findPart, findTopic, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, topicColor, topicUnitsStr, enuAxes, topicValueAt };
+export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, globePanes, curTab, findPart, findTopic, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, topicColor, topicUnitsStr, enuAxes, topicValueAt };

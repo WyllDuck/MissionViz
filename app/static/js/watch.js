@@ -1,10 +1,11 @@
 // Bag watch / reload: the server polls the active .bag file and pushes a `bag`
 // SSE event (with a diff: which topics and time ranges changed) when it
 // changes on disk — e.g. after a Jupyter notebook recomputes the recording.
-//   ⟳ button  -> POST /api/reload (force re-read now), then reload the page
-//   auto tick -> on a `bag` event, reload the page automatically
-// The diff summary survives the reload via sessionStorage and is shown as a toast.
+//   ⟳ button  -> POST /api/reload (force re-read now), then swap the data IN PLACE
+//   auto tick -> on a `bag` event, swap the data automatically if the toggle is on
+// The UI setup (panes, plots, selections, theme) is kept — only the data changes.
 import { state, showHint } from "./state.js";
+import { reloadData } from "./reload.js";
 
 function diffSummary(d) {
   if (!d || d.type === "error") return d?.error || "bag reload failed";
@@ -34,11 +35,13 @@ export function wireWatch() {
       const r = await fetch("/api/reload", { method: "POST" });
       if (!r.ok) throw new Error("HTTP " + r.status);
       const d = await r.json();
-      sessionStorage.setItem("mviz-reload-toast", "⟳ " + diffSummary(d));
-      location.reload();
+      btn.classList.remove("badge");
+      await reloadData(); // in-place: keeps panes, plots, selections
+      showHint("⟳ " + diffSummary(d));
     } catch (e) {
-      btn.classList.remove("busy");
       showHint("reload failed: " + e.message);
+    } finally {
+      btn.classList.remove("busy");
     }
   });
   // SSE stream of bag-change events from the server
@@ -49,21 +52,13 @@ export function wireWatch() {
     btn.classList.remove("badge");
     if (d.type === "error") { showHint(d.error); return; }
     if (state.autoRefresh) {
-      sessionStorage.setItem("mviz-reload-toast", "⟳ auto: " + diffSummary(d));
-      location.reload();
+      reloadData() // in-place data swap, no page reload
+        .then(() => showHint("⟳ auto: " + diffSummary(d)))
+        .catch((e) => showHint("auto reload failed: " + e.message));
     } else {
       showHint("bag changed on disk: " + diffSummary(d) + " — press ⟳ to reload");
       btn.classList.add("badge");
     }
   });
   es.onerror = () => { /* EventSource retries by itself */ };
-}
-
-// shown once after a reload that was triggered by a bag change
-export function showReloadToast() {
-  const t = sessionStorage.getItem("mviz-reload-toast");
-  if (t) {
-    sessionStorage.removeItem("mviz-reload-toast");
-    setTimeout(() => showHint(t), 600);
-  }
 }

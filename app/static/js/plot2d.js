@@ -1,4 +1,4 @@
-import { state, findTopic, topicKey, topicColor, topicUnitsStr, sampleIndexAt, cssVar } from './state.js';
+import { state, findTopic, topicKey, topicColor, topicUnitsStr, sampleIndexAt, cssVar, hexToRgba } from './state.js';
 import { seek } from './clock.js';
 import { showCtx } from './ctxmenu.js';
 import { renderViewports, closePane } from './panes.js';
@@ -67,6 +67,107 @@ const cursorPlugin = {
   },
 };
 
+// overlay drawn on top of the plot: the selected period (shaded, with the segment
+// name when the selection came from a segment) when the pane is in "highlight"
+// mode, plus event markers (vertical lines vs time, or rings on the nearest point
+// in X-vs-Y mode) when pane.showEvents is on
+const overlayPlugin = {
+  id: "paneOverlay",
+  afterDraw(chart) {
+    const pane = chart.$pane;
+    if (!pane || !chart.scales.x || !chart.chartArea) return;
+    const x = chart.scales.x;
+    const { ctx, chartArea } = chart;
+    const accent = cssVar("--accent", "#2563eb");
+    if (state.timeSel && pane.selMode === "highlight" && pane.mode !== "xy") {
+      const x0 = x.getPixelForValue(state.timeSel.t0);
+      const x1 = x.getPixelForValue(state.timeSel.t1);
+      if (x0 != null && x1 != null && x1 > x0) {
+        ctx.save();
+        ctx.fillStyle = hexToRgba(accent, 0.13);
+        ctx.fillRect(x0, chartArea.top, x1 - x0, chartArea.bottom - chartArea.top);
+        ctx.strokeStyle = hexToRgba(accent, 0.5);
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(x0, chartArea.top, x1 - x0, chartArea.bottom - chartArea.top);
+        ctx.setLineDash([]);
+        if (state.timeSel.name) {
+          ctx.fillStyle = accent;
+          ctx.font = "bold 11px sans-serif";
+          ctx.fillText(state.timeSel.name, x0 + 5, chartArea.top + 13);
+        }
+        ctx.restore();
+      }
+    }
+    if (pane.showEvents && state.rec) {
+      const evs = state.rec.events;
+      if (pane.mode === "xy") {
+        // X-vs-Y has no time axis: ring the plotted point nearest each event time
+        for (const ds of chart.data.datasets) {
+          for (const ev of evs) {
+            let best = null, bd = Infinity;
+            for (const p of ds.data) {
+              const d = Math.abs((p.t ?? p.x) - ev.t);
+              if (d < bd) { bd = d; best = p; }
+            }
+            if (!best) continue;
+            const px = x.getPixelForValue(best.x);
+            const py = chart.scales[ds.yAxisID || "y"].getPixelForValue(best.y);
+            if (px == null || py == null) continue;
+            const st = state.evStyle[ev.kind] || { color: "#888" };
+            ctx.save();
+            ctx.strokeStyle = st.color;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(px, py, 6, 0, 7);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+      } else {
+        let k = 0;
+        for (const ev of evs) {
+          const px = x.getPixelForValue(ev.t);
+          if (px == null || px < chartArea.left - 2 || px > chartArea.right + 2) continue;
+          const st = state.evStyle[ev.kind] || { color: "#888" };
+          ctx.save();
+          ctx.strokeStyle = st.color;
+          ctx.globalAlpha = 0.75;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(px, chartArea.top);
+          ctx.lineTo(px, chartArea.bottom);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = st.color;
+          ctx.font = "10px sans-serif";
+          ctx.fillText(ev.name, px + 3, chartArea.top + 10 + (k++ % 4) * 12);
+          ctx.restore();
+        }
+      }
+    }
+  },
+};
+
+// apply pane.limits ({x:{auto,min,max}, y:{...}, y1:{...}}): fixed min/max when not auto
+function applyLimits(chart, pane) {
+  const L = pane.limits || {};
+  for (const ax of ["x", "y", "y1"]) {
+    const sc = chart.options.scales[ax];
+    if (!sc) continue;
+    const l = L[ax];
+    if (l && !l.auto && l.min !== undefined && l.max !== undefined) {
+      sc.min = l.min;
+      sc.max = l.max;
+    } else if (ax === "x" && pane.mode !== "xy" && state.timeSel && pane.selMode === "filter") {
+      sc.min = state.timeSel.t0;
+      sc.max = state.timeSel.t1;
+    } else {
+      sc.min = undefined;
+      sc.max = undefined;
+    }
+  }
+}
+
 // one dataset per pane.series entry; a selected period restricts the data shown.
 // pane.mode === "xy": two selected topics plotted against each other — x = topic X
 // values, y = topic Y sampled at X's timestamps (each point keeps its t for seek).
@@ -85,7 +186,7 @@ function plotDatasets(pane) {
     const data = [];
     for (let i = 0; i < X.series.t.length; i++) {
       const t = X.series.t[i];
-      if (state.timeSel && (t < state.timeSel.t0 - 1e-9 || t > state.timeSel.t1 + 1e-9)) continue;
+      if (state.timeSel && pane.selMode !== "highlight" && (t < state.timeSel.t0 - 1e-9 || t > state.timeSel.t1 + 1e-9)) continue;
       const j = sampleIndexAt(Y, t);
       if (j < 0) continue;
       data.push({ x: xArr[i], y: yArr[j], t });
@@ -121,7 +222,9 @@ function plotDatasets(pane) {
       label = `${s.partId}/${topic.name} (${topicUnitsStr(topic, key)})`;
     }
     let data = ser.t.map((tv, i) => ({ x: tv, y: arr[i] }));
-    if (state.timeSel)
+    // selMode "filter" restricts the data to the selected period; "highlight" keeps
+    // everything and the overlay plugin shades the selection instead
+    if (state.timeSel && pane.selMode !== "highlight")
       data = data.filter((d) => d.x >= state.timeSel.t0 - 1e-9 && d.x <= state.timeSel.t1 + 1e-9);
     out.push({
       label,
@@ -169,8 +272,6 @@ function buildPlotInto(body, pane) {
           title: { display: true, text: xTitle, color: dim },
           ticks: { color: dim },
           grid: { color: line },
-          min: !isXY && state.timeSel ? state.timeSel.t0 : undefined,
-          max: !isXY && state.timeSel ? state.timeSel.t1 : undefined,
         },
         y: { ticks: { color: dim }, grid: { color: line }, title: { display: isXY, text: isXY ? xyLabel(pane.xy.y) : undefined, color: dim } },
         y1: {
@@ -199,9 +300,10 @@ function buildPlotInto(body, pane) {
         }
       },
     },
-    plugins: [cursorPlugin],
+    plugins: [cursorPlugin, overlayPlugin],
   });
   pane.chart.$pane = pane;
+  applyLimits(pane.chart, pane);
   // right-click a curve → remove it / move it to the other y-axis
   canvas.addEventListener("contextmenu", (e) => {
     e.preventDefault();
@@ -265,9 +367,7 @@ function rebuildPlotData(p) {
   if (!p.chart || !p._mk) return;
   p.chart.data.datasets = p._mk();
   p.chart.options.scales.y1.display = p.chart.data.datasets.some((d) => d.yAxisID === "y1");
-  const isXY = p.mode === "xy";
-  p.chart.options.scales.x.min = !isXY && state.timeSel ? state.timeSel.t0 : undefined;
-  p.chart.options.scales.x.max = !isXY && state.timeSel ? state.timeSel.t1 : undefined;
+  applyLimits(p.chart, p);
   p.chart.update("none");
 }
 

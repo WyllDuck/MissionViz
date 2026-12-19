@@ -1,0 +1,142 @@
+// Per-pane export from the settings inspector: PNG / JPG for any pane (globe,
+// 2D plot, 3D plot); CSV and SVG additionally for 2D and 3D plots.
+import { state, findTopic, topicKey, topicColor, topicUnitsStr, sampleIndexAt, cssVar } from "./state.js";
+import { plot3dPoints } from "./plot3d.js";
+import { downloadFile } from "./tabs.js";
+
+function paneCanvas(p) {
+  if (p.type === "globe" && p.viewer) {
+    p.viewer.scene.render(); // make sure the canvas holds the current frame
+    return p.viewer.canvas;
+  }
+  if (p.chart) return p.chart.canvas;
+  if (p._canvas3) return p._canvas3;
+  return null;
+}
+
+function exportImage(p, fmt) {
+  const c = paneCanvas(p);
+  if (!c) return;
+  const base = (state.rec?.name || "missionviz") + "-" + p.type;
+  if (fmt === "jpg") {
+    // JPEG has no alpha: composite onto white
+    const tmp = document.createElement("canvas");
+    tmp.width = c.width;
+    tmp.height = c.height;
+    const x = tmp.getContext("2d");
+    x.fillStyle = "#ffffff";
+    x.fillRect(0, 0, tmp.width, tmp.height);
+    x.drawImage(c, 0, 0);
+    tmp.toBlob((b) => b && downloadFile(`${base}.jpg`, b), "image/jpeg", 0.92);
+  } else {
+    c.toBlob((b) => b && downloadFile(`${base}.png`, b), "image/png");
+  }
+}
+
+function csvCell(v) {
+  const s = String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+// pane data as rows of {t, ...cols} — used for CSV and SVG
+function paneRows(p) {
+  if (p.type === "plot3d") {
+    const pts = plot3dPoints(p) || [];
+    const axes = (p.axes || []);
+    return {
+      cols: ["t", ...axes.map((a, i) => `axis${i + 1}:${a.partId}/${a.topicName}`)],
+      rows: pts.map((pt) => [pt.t, ...pt.v]),
+    };
+  }
+  if (p.mode === "xy" && p.xy) {
+    const ds = p.chart ? p.chart.data.datasets[0] : null;
+    const pts = ds ? ds.data : [];
+    return {
+      cols: ["t", `x:${p.xy.x.partId}/${p.xy.x.topicName}`, `y:${p.xy.y.partId}/${p.xy.y.topicName}`],
+      rows: pts.map((pt) => [pt.t, pt.x, pt.y]),
+    };
+  }
+  // time plot: first curve's t grid, other curves sampled at those times
+  const ser = p.series || [];
+  if (!ser.length) return null;
+  const cols = ["t"];
+  const topics = [];
+  for (const s of ser) {
+    const t = findTopic(s.partId, s.topicName);
+    if (!t || !t.series) continue;
+    cols.push(`${s.partId}/${s.topicName}${s.comp ? ":" + s.comp : ""}`);
+    topics.push({ t, s });
+  }
+  if (!topics.length) return null;
+  const base = topics[0].t.series;
+  const rows = [];
+  for (let i = 0; i < base.t.length; i++) {
+    const t = base.t[i];
+    const row = [t];
+    for (const { t: topic, s } of topics) {
+      const arr = s.comp ? topic.series[s.comp] : topic.series.v;
+      const j = sampleIndexAt(topic, t);
+      row.push(j < 0 || !arr ? "" : arr[j]);
+    }
+    rows.push(row);
+  }
+  return { cols, rows };
+}
+
+function exportCsv(p) {
+  const d = paneRows(p);
+  if (!d || !d.rows.length) return;
+  const lines = [d.cols.map(csvCell).join(","), ...d.rows.map((r) => r.map(csvCell).join(","))];
+  downloadFile(`${(state.rec?.name || "missionviz")}-${p.type}.csv`, new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
+}
+
+// minimal SVG line/scatter chart from rows {cols, rows} (x = col 1 for xy/3d, else t)
+function exportSvg(p) {
+  const d = paneRows(p);
+  if (!d || !d.rows.length) return;
+  const isXY = p.mode === "xy";
+  const W = 900, H = 560, m = { l: 64, r: 20, t: 34, b: 46 };
+  const xs = d.rows.map((r) => (isXY || p.type === "plot3d" ? r[1] : r[0]));
+  // per-series y columns: col 2..n
+  const yCols = d.cols.slice(1).map((_, i) => d.rows.map((r) => r[i + 1]));
+  let x0 = Math.min(...xs), x1 = Math.max(...xs);
+  if (x1 - x0 < 1e-12) { x0 -= 1; x1 += 1; }
+  const allY = yCols.flat();
+  let y0 = Math.min(...allY), y1 = Math.max(...allY);
+  if (y1 - y0 < 1e-12) { y0 -= 1; y1 += 1; }
+  const X = (v) => m.l + ((v - x0) / (x1 - x0)) * (W - m.l - m.r);
+  const Y = (v) => m.t + (1 - (v - y0) / (y1 - y0)) * (H - m.t - m.b);
+  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const tick = (v) => (Math.abs(v) >= 1000 ? v.toExponential(2) : v.toPrecision(4));
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="sans-serif" font-size="11">`;
+  s += `<rect width="${W}" height="${H}" fill="#ffffff"/>`;
+  s += `<text x="${W / 2}" y="20" text-anchor="middle" font-size="13" font-weight="bold">${esc((state.rec?.name || "") + " — " + p.type + (p.mode === "xy" ? " (X vs Y)" : ""))}</text>`;
+  // axes
+  s += `<line x1="${m.l}" y1="${m.t}" x2="${m.l}" y2="${H - m.b}" stroke="#999"/><line x1="${m.l}" y1="${H - m.b}" x2="${W - m.r}" y2="${H - m.b}" stroke="#999"/>`;
+  for (let i = 0; i <= 5; i++) {
+    const xv = x0 + ((x1 - x0) * i) / 5;
+    s += `<line x1="${X(xv)}" y1="${H - m.b}" x2="${X(xv)}" y2="${H - m.b + 4}" stroke="#999"/><text x="${X(xv)}" y="${H - m.b + 16}" text-anchor="middle" fill="#666">${tick(xv)}</text>`;
+    const yv = y0 + ((y1 - y0) * i) / 5;
+    s += `<line x1="${m.l - 4}" y1="${Y(yv)}" x2="${m.l}" y2="${Y(yv)}" stroke="#999"/><text x="${m.l - 7}" y="${Y(yv) + 4}" text-anchor="end" fill="#666">${tick(yv)}</text>`;
+  }
+  s += `<text x="${(W + m.l - m.r) / 2}" y="${H - 8}" text-anchor="middle" fill="#666">${esc(d.cols[isXY || p.type === "plot3d" ? 1 : 0])}</text>`;
+  // polylines (one per y column)
+  const colors = p.type === "plot3d" ? ["#32d74b", "#448aff", "#ff5252"] : yCols.map((_, i) => {
+    const s0 = (p.series || [])[i];
+    return s0 ? topicColor(s0.partId, s0.topicName) : "#2563eb";
+  });
+  yCols.forEach((col, ci) => {
+    const pts = d.rows.map((r, i) => `${X(isXY || p.type === "plot3d" ? r[1] : r[0]).toFixed(1)},${Y(r[ci + 1]).toFixed(1)}`).join(" ");
+    s += `<polyline points="${pts}" fill="none" stroke="${colors[ci % colors.length]}" stroke-width="1.4" opacity="0.9"/>`;
+    s += `<text x="${W - m.r}" y="${m.t + 14 + ci * 14}" text-anchor="end" fill="${colors[ci % colors.length]}">${esc(d.cols[ci + 1])}</text>`;
+  });
+  s += "</svg>";
+  downloadFile(`${(state.rec?.name || "missionviz")}-${p.type}.svg`, new Blob([s], { type: "image/svg+xml" }));
+}
+
+export function exportPane(p, fmt) {
+  if (fmt === "png" || fmt === "jpg") exportImage(p, fmt);
+  else if (fmt === "csv") exportCsv(p);
+  else if (fmt === "svg") exportSvg(p);
+}
+export { paneRows };
