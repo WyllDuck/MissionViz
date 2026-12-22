@@ -1,5 +1,9 @@
 # MissionViz MVP (working title; see `docs/` for the full spec)
 
+> **📚 Project Wiki & Documentation:**
+> - [User Guide](docs/wiki/user-guide.md) — Comprehensive guide explaining all features, 3D globe, 2D/3D plots, timeline, and workflows.
+> - [Developer Guide](docs/wiki/developer-guide.md) — Deep technical dive into architecture, server APIs, data model, rosbags, and testing/CI.
+
 Smallest useful demo of the EarthViz/MissionViz idea: **one data file with an
 invented multipart launch recording → Python server → webapp** with a 3D globe
 (CesiumJS, plain ellipsoid: no terrain, no imagery, no token), a left
