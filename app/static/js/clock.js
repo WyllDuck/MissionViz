@@ -8,8 +8,13 @@ function applyClockConfig() {
   const dur = state.rec.duration_s;
   const a = state.timeSel ? state.timeSel.t0 : 0;
   const b = state.timeSel ? state.timeSel.t1 : dur;
-  for (const p of globePanes()) {
-    const c = p.viewer.clock;
+  const clocks = globePanes().map((p) => p.viewer.clock);
+  // With no WebGL viewer there is still a lightweight master clock, so playback
+  // and the timeline remain functional.
+  if (!clocks.length && (state.master?.clock || state.fallbackClock)) {
+    clocks.push(state.master?.clock || state.fallbackClock);
+  }
+  for (const c of clocks) {
     c.startTime = Cesium.JulianDate.addSeconds(state.epoch, a, new Cesium.JulianDate());
     c.stopTime = Cesium.JulianDate.addSeconds(state.epoch, b, new Cesium.JulianDate());
     c.clockRange = state.mode === "once" ? Cesium.ClockRange.CLAMPED : Cesium.ClockRange.LOOP_STOP;
@@ -17,11 +22,39 @@ function applyClockConfig() {
   }
 }
 
+function stopFallbackClock() {
+  if (state.fallbackTimer) {
+    clearInterval(state.fallbackTimer);
+    state.fallbackTimer = null;
+  }
+}
+
+function startFallbackClock() {
+  if (state.fallbackTimer) return;
+  state.fallbackTimer = setInterval(() => {
+    const c = state.master?.clock;
+    if (!c || c !== state.fallbackClock) return;
+    c.tick();
+  }, 50);
+}
+
 function rewireClock() {
   const master = globePanes()[0];
-  if (!master) return;
-  state.master = master.viewer;
-  window.viewer = state.master;
+  if (master) {
+    stopFallbackClock();
+    state.fallbackClock = null;
+    state.master = master.viewer;
+    window.viewer = state.master;
+  } else {
+    if (!state.fallbackClock) {
+      state.fallbackClock = new Cesium.Clock();
+      state.fallbackClock.clockStep = Cesium.ClockStep.SYSTEM_CLOCK;
+    }
+    // A clock-only master keeps the existing toolbar/HUD code working without
+    // requiring a Cesium.Viewer (which needs WebGL).
+    state.master = { clock: state.fallbackClock };
+    window.viewer = null;
+  }
   const c = state.master.clock;
   applyClockConfig();
   c.currentTime = Cesium.JulianDate.addSeconds(state.epoch, state.currentT || 0, new Cesium.JulianDate());
@@ -29,6 +62,7 @@ function rewireClock() {
   for (const p of globePanes()) if (p.viewer !== state.master) p.viewer.clock.shouldAnimate = false;
   state.tickHandler = (clock) => onTick(clock);
   c.onTick.addEventListener(state.tickHandler);
+  if (!master) startFallbackClock();
 }
 
 // keep the playhead centered in the time window while playing — clamped at the
@@ -71,7 +105,9 @@ function seek(t) {
   state.currentT = t;
   centerTimeView(); // the selected time stays centered in the timebar (clamped at 0 / end)
   const jd = Cesium.JulianDate.addSeconds(state.epoch, t, new Cesium.JulianDate());
-  for (const p of globePanes()) p.viewer.clock.currentTime = jd;
+  const liveGlobes = globePanes();
+  for (const p of liveGlobes) p.viewer.clock.currentTime = jd;
+  if (!liveGlobes.length && state.master?.clock) state.master.clock.currentTime = jd;
   updateHud(t);
   updatePlayhead(t);
   updatePinnedValues(t);
@@ -98,7 +134,10 @@ function updateHud(t) {
       const sel = state.timeSel ? ` · sel T+${state.timeSel.t0.toFixed(0)}–${state.timeSel.t1.toFixed(0)}s` : "";
       document.getElementById("status").textContent =
         `${clock.shouldAnimate ? "Playing" : "Paused"} · T+ ${t.toFixed(1)} s · ${themeLabel} · ${Math.abs(clock.multiplier)}× · ${modeLabel}${win}${sel}`;
-      document.getElementById("btn-play").textContent = clock.shouldAnimate ? "❚❚ Pause" : "▶ Play";
+      const playButton = document.getElementById("btn-play");
+      playButton.textContent = clock.shouldAnimate ? "❚❚" : "▶";
+      playButton.title = clock.shouldAnimate ? "Pause" : "Play";
+      playButton.setAttribute("aria-label", clock.shouldAnimate ? "Pause" : "Play");
     } catch (_) { /* master viewer being torn down */ }
   }
   // exact time on top, editable (type to seek); selection bounds editable too

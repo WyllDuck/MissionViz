@@ -1,6 +1,8 @@
 import { state, nextPaneId, globePanes, findTopic, isNumericTopic, showHint, topicKey, topicUnitsStr } from './state.js';
 import { fitPane, followNow, selectionPoints, avgOf, frameGlobe, applyEntityVisibility } from './selection.js';
 import { frameAllTracks, drawNED } from './plotting_tools/mapview/view3d.js';
+import { destroyCanvasGlobe } from './plotting_tools/mapview/canvas_globe.js';
+import { destroyLeafletMap } from './plotting_tools/mapview/leaflet_map.js';
 import { Plot2DTool } from './plotting_tools/plot2d/plot2d.js';
 import { Plot3DTool } from './plotting_tools/plot3d/plot3d.js';
 import { MapViewTool } from './plotting_tools/mapview/view3d.js';
@@ -39,10 +41,19 @@ function renderViewports() {
     if (p._ro) p._ro.disconnect();
     if (p._ro3) p._ro3.disconnect();
     if (p._onResize) window.removeEventListener("resize", p._onResize);
-    if (p._handler) p._handler.destroy();
+    if (p._floatResize) {
+      window.removeEventListener("resize", p._floatResize);
+      p._floatResize = null;
+    }
+    destroyLeafletMap(p);
+    destroyCanvasGlobe(p);
+    if (p._handler) {
+      try { p._handler.destroy(); } catch (_) {}
+      p._handler = null;
+    }
     if (p.viewer) {
-      p.viewer.trackedEntity = undefined;
-      p.viewer.destroy();
+      try { p.viewer.trackedEntity = undefined; } catch (_) {}
+      try { p.viewer.destroy(); } catch (_) {}
       p.viewer = null;
     }
     if (p.chart) {
@@ -114,6 +125,8 @@ function renderViewports() {
       p.camMode = p.camMode || "follow";
       p.opts = p.opts || { labels: true, traces: true, points: true, frames: state.showTF };
       p.tool.render(body); // MapViewTool -> initGlobeInto
+      if (!p.viewer) title.textContent = p.leafletMap ? "Map (fallback)" : p.canvasGlobe ? "2D globe (fallback)" : "3D view unavailable";
+      if (p.viewer) {
       // camera tools: bottom-left of the 3D pane (NED widget sits in the corner)
       const tools = document.createElement("div");
       tools.className = "pane-tools";
@@ -238,6 +251,7 @@ function renderViewports() {
           ],
         ]);
       });
+      }
     } else if (p.type === "plot3d") {
       title.textContent = `3D plot (${(p.axes || []).length}/3 axes)`;
       el.querySelector(".revert").style.display = "";
@@ -312,13 +326,36 @@ function floatPane(p) {
     const i = state.panes.filter((x) => x.floating).length;
     p.fpos = { left: 60 + i * 36, top: 48 + i * 32, width: 430, height: 270 };
   }
-  const f = p.fpos;
-  p.el.style.left = f.left != null ? f.left + "px" : "auto";
-  p.el.style.top = f.top != null ? f.top + "px" : "auto";
-  p.el.style.bottom = f.bottom != null ? f.bottom + "px" : "auto";
-  p.el.style.right = "auto";
-  p.el.style.width = f.width + "px";
-  p.el.style.height = f.height + "px";
+
+  // Keep floating panes inside the available viewport. The default profile
+  // uses a bottom offset for large globes, but that offset can be negative on
+  // short screens; clamp both axes instead of clipping the pane off-screen.
+  const place = () => {
+    const f = p.fpos;
+    const layerW = layer.clientWidth;
+    const layerH = layer.clientHeight;
+    if (!layerW || !layerH) return;
+    const width = Math.min(f.width || 430, Math.max(0, layerW - 16));
+    const height = Math.min(f.height || 270, Math.max(0, layerH - 16));
+    let left = f.left != null ? f.left : 60;
+    let top = f.top != null ? f.top : f.bottom != null ? layerH - f.bottom - height : 48;
+    const maxTop = Math.max(0, layerH - height);
+    const minTop = f.top == null && f.bottom != null ? Math.min(64, maxTop) : 0;
+    left = Math.max(0, Math.min(left, Math.max(0, layerW - width)));
+    top = Math.max(minTop, Math.min(top, maxTop));
+    p.el.style.left = left + "px";
+    p.el.style.top = top + "px";
+    p.el.style.bottom = "auto";
+    p.el.style.right = "auto";
+    p.el.style.width = width + "px";
+    p.el.style.height = height + "px";
+  };
+  place();
+  if (!p._floatResize) {
+    p._floatResize = place;
+    window.addEventListener("resize", p._floatResize);
+  }
+
   // drag by the header
   const head = p.el.querySelector(".pane-head");
   if (head && !head._dragWired) {
@@ -348,6 +385,10 @@ function floatPane(p) {
 }
 function dockPane(p) {
   p.floating = false;
+  if (p._floatResize) {
+    window.removeEventListener("resize", p._floatResize);
+    p._floatResize = null;
+  }
   p.el.classList.remove("floating");
   p.el.style.cssText = "";
   const vp = document.getElementById("viewports");
@@ -377,6 +418,7 @@ function autoLayout() {
 // the globe, the remaining panes re-expand to use the freed space
 function layoutGrid() {
   const vp = document.getElementById("viewports");
+  vp.classList.toggle("has-floating", state.panes.some((p) => p.floating));
   const n = state.panes.filter((p) => !p.floating).length;
   const cols = n <= 1 ? 1 : 2;
   const rows = n <= 1 ? 1 : n === 2 ? 1 : 2;
@@ -403,7 +445,7 @@ function singleView() {
 }
 function closePane(p) {
   if (state.panes.length <= 1) return;
-  if (p.type === "globe" && globePanes().length <= 1) {
+  if (p.type === "globe" && p.viewer && globePanes().length <= 1) {
     showHint("Keep at least one 3D view open");
     return;
   }

@@ -4,7 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>MissionViz — Flight Console</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='%232563eb'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/leaflet/leaflet.css" onerror="this.onerror=null;this.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'" />
   <!-- Cesium + Chart.js widget CSS/JS: vendored in the Docker image (offline),
        pinned CDN fallback for local dev without npm -->
   <link rel="stylesheet" href="/static/cesium/Widgets/widgets.css"
@@ -25,53 +27,23 @@
   <script src="/static/cesium/Cesium.js" onerror="loadCesiumFromCDN()"></script>
   <script src="/static/chartjs/chart.umd.js"
           onerror="loadScript('https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.js')"></script>
+  <script src="/static/leaflet/leaflet.js"
+          onerror="loadScript('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js')"></script>
 </head>
 <body>
   <div id="app">
     <div id="topbar">
       <div id="menubar"></div>
       <div id="toolbar">
-      <span id="brand" title="MissionViz">
-        <svg class="logo" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true">
-          <circle cx="16" cy="16" r="6.5" fill="var(--accent)"/>
-          <ellipse cx="16" cy="16" rx="14" ry="5.2" fill="none" stroke="var(--dim)" stroke-width="1.4" transform="rotate(-24 16 16)"/>
-          <path d="M27.5 6.5 l2.6 2.6 -5.2 1.4 z" fill="var(--danger)"/>
-          <circle cx="27.9" cy="7.4" r="1.1" fill="var(--text)"/>
-        </svg>
-        <span class="accent">MissionViz</span><span class="dim"> — Flight Console v1.0</span>
-      </span>
-      <button id="btn-play" class="btn-primary" title="Play / pause">❚❚ Pause</button>
-      <button id="btn-skip-prev" title="Skip to previous event / segment boundary">⏮</button>
-      <button id="btn-skip-next" title="Skip to next event / segment boundary">⏭</button>
-      <button id="btn-reset" title="Back to T+0">Reset</button>
-      <button id="btn-refresh" title="Reimport the .bag from disk (after recomputing it, e.g. in a notebook) — swaps the data in place, keeps your panes, plots and selections">⟳</button>
-      <label class="ctl" title="Automatically reimport the data when the .bag file changes on disk (keeps the current view setup)">
-        <input type="checkbox" id="chk-autorefresh" /> auto
-      </label>
-      <label class="ctl">Rate
-        <select id="sel-rate">
-          <option value="1">1×</option>
-          <option value="10">10×</option>
-          <option value="20" selected>20×</option>
-          <option value="60">60×</option>
-          <option value="240">240×</option>
-          <option value="600">600×</option>
-        </select>
-      </label>
-      <label class="ctl">Mode
-        <select id="sel-mode">
-          <option value="loop" selected>Loop</option>
-          <option value="once">Once</option>
-          <option value="back">Backwards</option>
-        </select>
-      </label>
-      <span class="ctl">T+ <input id="inp-time" class="prop-input" style="width:64px" value="0.0" title="current time — type to seek"> s</span>
-      <span class="ctl" id="sel-time" style="display:none">sel <input id="inp-t0" class="prop-input" style="width:56px" title="selection start (s)"> – <input id="inp-t1" class="prop-input" style="width:56px" title="selection end (s)"> s</span>
-      <button id="btn-theme" title="Toggle day / night theme">
-        <svg class="sun" viewBox="0 0 24 24" width="15" height="15"><circle cx="12" cy="12" r="4.4" fill="currentColor"/><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5 5l1.8 1.8M17.2 17.2L19 19M19 5l-1.8 1.8M6.8 17.2L5 19"/></g></svg>
-        <svg class="moon" viewBox="0 0 24 24" width="15" height="15"><path d="M20.4 14.2A8.5 8.5 0 0 1 9.8 3.6a8.5 8.5 0 1 0 10.6 10.6z" fill="currentColor"/></svg>
-      </button>
-      <span id="status"></span>
+        <span id="brand" title="MissionViz">
+          <svg class="logo" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true">
+            <circle cx="16" cy="16" r="6.5" fill="var(--accent)"/>
+            <ellipse cx="16" cy="16" rx="14" ry="5.2" fill="none" stroke="var(--dim)" stroke-width="1.4" transform="rotate(-24 16 16)"/>
+            <path d="M27.5 6.5 l2.6 2.6 -5.2 1.4 z" fill="var(--danger)"/>
+            <circle cx="27.9" cy="7.4" r="1.1" fill="var(--text)"/>
+          </svg>
+          <span class="accent">MissionViz</span><span class="dim"> — Flight Console v1.0</span>
+        </span>
       </div>
     </div>
     <div id="tabbar"></div>
@@ -138,6 +110,43 @@
     </div>
     <div id="sidebar-rail" title="Show the settings panel"><button id="btn-side-open">▸</button></div>
     <div id="timeline"></div>
+    <div id="bottombar" aria-label="Playback and recording controls">
+      <button id="btn-play" class="btn-primary bottom-icon" type="button" title="Play / pause" aria-label="Play / pause">❚❚</button>
+      <button id="btn-skip-prev" class="bottom-icon" type="button" title="Skip to previous event / segment boundary" aria-label="Previous marker">⏮</button>
+      <button id="btn-skip-next" class="bottom-icon" type="button" title="Skip to next event / segment boundary" aria-label="Next marker">⏭</button>
+      <button id="btn-reset" class="bottom-icon" type="button" title="Back to T+0" aria-label="Reset playback">↺</button>
+      <span id="status" aria-live="polite"></span>
+      <label class="bottom-select" title="Playback rate">
+        <select id="sel-rate" aria-label="Playback rate">
+          <option value="1">1×</option>
+          <option value="10">10×</option>
+          <option value="20" selected>20×</option>
+          <option value="60">60×</option>
+          <option value="240">240×</option>
+          <option value="600">600×</option>
+        </select>
+      </label>
+      <label class="bottom-select" title="Playback mode">
+        <select id="sel-mode" aria-label="Playback mode">
+          <option value="loop" selected>Loop</option>
+          <option value="once">Once</option>
+          <option value="back">Backwards</option>
+        </select>
+      </label>
+      <button id="btn-theme" class="bottom-icon" type="button" title="Toggle day / night theme" aria-label="Toggle day / night theme">
+        <svg class="sun" viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="4.4" fill="currentColor"/><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5 5l1.8 1.8M17.2 17.2L19 19M19 5l-1.8 1.8M6.8 17.2L5 19"/></g></svg>
+        <svg class="moon" viewBox="0 0 24 24" width="16" height="16"><path d="M20.4 14.2A8.5 8.5 0 0 1 9.8 3.6a8.5 8.5 0 0 1 10.6 10.6z" fill="currentColor"/></svg>
+      </button>
+      <button id="bag-status" class="bottom-status" type="button" data-status="current" title="Displayed data matches the ROS bag" aria-live="polite">
+        <span class="status-dot" aria-hidden="true"></span>
+      </button>
+      <button id="btn-refresh" class="bottom-icon" type="button" title="Reimport the ROS bag from disk — keeps panes, plots, and selections" aria-label="Reload ROS bag">⟳</button>
+      <label class="bottom-auto" title="Automatically reload when the ROS bag changes on disk">
+        <input type="checkbox" id="chk-autorefresh" aria-label="Automatically update from ROS bag" />
+      </label>
+      <span id="sel-time" class="bottom-selection" style="display:none"><input id="inp-t0" class="prop-input" style="width:56px" title="selection start (s)"> – <input id="inp-t1" class="prop-input" style="width:56px" title="selection end (s)"> s</span>
+      <input id="inp-time" type="hidden" value="0.0" />
+    </div>
   </div>
   <input type="file" id="file-input" accept=".bag,application/octet-stream" hidden />
   <script type="module" src="/static/js/main.js"></script>

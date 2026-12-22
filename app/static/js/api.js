@@ -13,6 +13,8 @@
 import { state } from "./state.js";
 
 const DTYPE = { f8: Float64Array, f4: Float32Array, i4: Int32Array, u1: Uint8Array };
+let watchSource = null;
+let watchPageHideWired = false;
 
 // ---------------- catalog / meta ----------------
 
@@ -90,11 +92,20 @@ export async function reloadBag() {
 
 // GET /api/watch — SSE stream; calls cb(diff) on every `bag` event. Returns the EventSource.
 export function watchBag(cb) {
+  if (watchSource) watchSource.close();
   const es = new EventSource("/api/watch");
+  watchSource = es;
   es.addEventListener("bag", (ev) => {
     try { cb(JSON.parse(ev.data)); } catch { /* ignore malformed events */ }
   });
   es.onerror = () => { /* EventSource retries by itself */ };
+  if (!watchPageHideWired) {
+    window.addEventListener("pagehide", () => {
+      watchSource?.close();
+      watchSource = null;
+    }, { once: true });
+    watchPageHideWired = true;
+  }
   return es;
 }
 

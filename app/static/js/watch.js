@@ -5,6 +5,7 @@
 //   auto tick -> on a `bag` event, swap the data automatically if the toggle is on
 // The UI setup (panes, plots, selections, theme) is kept — only the data changes.
 import { state, showHint } from "./state.js";
+import { setBagStatus } from "./activitybar.js";
 import { reloadData } from "./reload.js";
 import { reloadBag, watchBag } from "./api.js";
 
@@ -25,33 +26,59 @@ function diffSummary(d) {
 export function wireWatch() {
   const btn = document.getElementById("btn-refresh");
   const chk = document.getElementById("chk-autorefresh");
+  const statusButton = document.getElementById("bag-status");
   chk.checked = state.autoRefresh;
+  setBagStatus("current");
   chk.addEventListener("change", () => {
     state.autoRefresh = chk.checked;
     localStorage.setItem("mviz-autorefresh", chk.checked ? "1" : "0");
+    if (state.autoRefresh && state.bagStatus === "stale") btn.click();
   });
   btn.addEventListener("click", async () => {
     btn.classList.add("busy");
+    setBagStatus("checking");
     try {
       const d = await reloadBag();
       btn.classList.remove("badge");
       await reloadData(); // in-place: keeps panes, plots, selections
+      setBagStatus("current");
       showHint("⟳ " + diffSummary(d));
     } catch (e) {
+      setBagStatus("error", "Reload failed: " + e.message);
       showHint("reload failed: " + e.message);
     } finally {
       btn.classList.remove("busy");
     }
   });
+  statusButton?.addEventListener("click", () => {
+    if (state.bagStatus === "current") showHint(state.bagStatusMessage);
+    else if (state.bagStatus !== "checking") btn.click();
+  });
   // SSE stream of bag-change events from the server (via api.js)
   watchBag((d) => {
     btn.classList.remove("badge");
-    if (d.type === "error") { showHint(d.error); return; }
+    if (d.type === "error") {
+      setBagStatus("error", d.error);
+      showHint(d.error);
+      return;
+    }
+    if (d && !d.changed) {
+      setBagStatus("current");
+      return;
+    }
     if (state.autoRefresh) {
+      setBagStatus("checking");
       reloadData() // in-place data swap, no page reload
-        .then(() => showHint("⟳ auto: " + diffSummary(d)))
-        .catch((e) => showHint("auto reload failed: " + e.message));
+        .then(() => {
+          setBagStatus("current");
+          showHint("⟳ auto: " + diffSummary(d));
+        })
+        .catch((e) => {
+          setBagStatus("error", "Auto reload failed: " + e.message);
+          showHint("auto reload failed: " + e.message);
+        });
     } else {
+      setBagStatus("stale");
       showHint("bag changed on disk: " + diffSummary(d) + " — press ⟳ to reload");
       btn.classList.add("badge");
     }

@@ -1,7 +1,7 @@
 // MissionViz frontend entry point — assembles all the modules.
 // One module per visualization area (see AGENTS.md): state, ctxmenu, selection,
 // panes, view3d, plot2d, plot3d, timebar, clock, settings, menubar, theme, toolbar.
-import { state, assignColors, nextPaneId, PALETTE } from "./state.js";
+import { state, assignColors, nextPaneId, PALETTE, showHint } from "./state.js";
 import { makeProfilePane, renderViewports } from "./panes.js";
 import { loadTabs, renderTabbar } from "./tabs.js";
 import { buildSidePanel, renderPinned, renderProperties, wireSidebar, setInspector, toggleSidebar } from "./settings.js";
@@ -39,16 +39,18 @@ async function start() {
   renderTabbar();
   buildSidePanel(rec);
   buildMenubar();
-  renderViewports(); // globe panes add the OSM base layer themselves (initGlobeInto)
-  setTerrain(true, true); // terrain with depth when online; ellipsoid fallback offline
-  buildTimeline(rec);
-  renderPinned();
-  renderProperties();
+
+  // Wire the non-3D interface before optional visualizations. A WebGL/Cesium
+  // failure must not leave the toolbar, timeline, or settings without handlers.
   initTheme();
   wireToolbar();
   wireFileInput();
-  wireWatch(); // ⟳ reload button + auto-refresh on .bag change (SSE /api/watch); data swaps in place
+  wireWatch(); // ⟳ reload button + auto-refresh on .bag change (SSE /api/watch)
   wireSidebar();
+
+  buildTimeline(rec);
+  renderPinned();
+  renderProperties();
   // the brand icon selects the GENERAL configuration in the settings panel
   // (and reopens the sidebar if minimized)
   document.getElementById("brand").addEventListener("click", () => {
@@ -62,6 +64,18 @@ async function start() {
   wireHud(); // HUD drag/minimize/click-to-pick-topics
   document.getElementById("app").classList.toggle("hide-sidebar", !state.showSidebar);
   document.getElementById("app").classList.toggle("compact-tl", state.compactTL);
+
+  // The globe is optional: a browser without working WebGL must not prevent
+  // the timeline, plots, toolbar, or inspector from initializing.
+  try {
+    renderViewports(); // globe panes add the OSM base layer themselves
+    if (state.panes.some((p) => p.type === "globe" && p.viewer)) {
+      setTerrain(true, true); // terrain with depth when online; ellipsoid fallback offline
+    }
+  } catch (err) {
+    console.warn("3D view initialization failed; continuing without it:", err);
+    showHint("3D view unavailable — timeline, plots, and settings are still available");
+  }
   state.started = true;
 }
 
@@ -69,10 +83,17 @@ async function start() {
 window.state = state;
 window.MV = { state, seek, selectOnly, setTrace, renderTimelineRows, toggleCompact, setBaseMap, applyTheme };
 
+function reportStartupError(err) {
+  console.error("MissionViz startup failed:", err);
+  const status = document.getElementById("status");
+  if (status) status.textContent = "Startup failed: " + (err?.message || err);
+  showHint("MissionViz could not finish startup — see the browser console");
+}
+
 if (window.Cesium) {
-  start();
+  start().catch(reportStartupError);
 } else {
-  window.addEventListener("cesium-ready", start);
+  window.addEventListener("cesium-ready", () => start().catch(reportStartupError));
 }
 
 export { start };

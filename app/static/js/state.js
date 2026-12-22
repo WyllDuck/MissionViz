@@ -10,7 +10,7 @@ const state = {
   rec: null, epoch: null, parts: {}, partProps: {},
   dragging: false, theme: "light", started: false,
   panes: [], cols: 1, rows: 1,
-  master: null, tickHandler: null, currentT: 0,
+  master: null, tickHandler: null, fallbackClock: null, fallbackTimer: null, currentT: 0,
   selection: new Set(), follow: true,
   tView: { t0: 0, t1: 600 }, timeDrag: null, timeSel: null, selDrag: null,
   mode: localStorage.getItem("mviz-mode") || "loop", rate: 20,
@@ -37,7 +37,8 @@ const state = {
   selPane: null, // pane selected for the inspector (plot settings)
   hudTopics: JSON.parse(localStorage.getItem("mviz-hud") || "[]"), // topicKeys stacked in the HUD box
   hudExpanded: new Set(), // HUD rows expanded to show every component (multi-line)
-  autoRefresh: localStorage.getItem("mviz-autorefresh") === "1", // auto-reload page when the .bag changes on disk
+  autoRefresh: localStorage.getItem("mviz-autorefresh") === "1", // automatically reload data when the .bag changes on disk
+  bagStatus: "current", bagStatusMessage: "Displayed data matches the ROS bag",
   // view tabs: each tab = { name, color, panes: [...] }; state.panes IS the active tab's array
   tabs: [],
   activeTab: 0,

@@ -9,6 +9,7 @@ function paneCanvas(p) {
     p.viewer.scene.render(); // make sure the canvas holds the current frame
     return p.viewer.canvas;
   }
+  if (p.type === "globe" && p._canvasGlobeCanvas) return p._canvasGlobeCanvas;
   if (p.chart) return p.chart.canvas;
   if (p._canvas3) return p._canvas3;
   return null;

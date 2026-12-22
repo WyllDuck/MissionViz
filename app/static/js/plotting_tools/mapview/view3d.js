@@ -3,6 +3,8 @@ import { applyEntityVisibility, setHoverPart, wireHover, selectionPoints, avgOf,
 import { refreshMapPills } from '../../settings.js';
 import { PlottingTool, colorForPane } from '../plotting_tool.js';
 import { OVERPASS_URLS, overpassQuery, parseOverpassBuildings } from './osm.js';
+import { renderCanvasGlobe } from './canvas_globe.js';
+import { renderLeafletMap, destroyLeafletMap } from './leaflet_map.js';
 function frameAllTracks(viewer) {
   const all = [];
   for (const part of state.rec.parts) {
@@ -173,7 +175,79 @@ function buildPartModel(viewer, part, prop, orient, composedQuat, color, mdl, ki
   return ents;
 }
 
+function webglAvailable() {
+  try {
+    const canvas = document.createElement("canvas");
+    const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+    if (!gl) return false;
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 function initGlobeInto(container, pane) {
+  try {
+    return initGlobeView(container, pane);
+  } catch (err) {
+    // A missing/broken WebGL context must not prevent the rest of MissionViz
+    // from initializing. Prefer a real tiled map; retain the canvas globe and
+    // a simple message only if those backups also cannot be created.
+    try { pane._ro?.disconnect(); } catch (_) {}
+    pane._ro = null;
+    if (pane._onResize) window.removeEventListener("resize", pane._onResize);
+    pane._onResize = null;
+    try { pane._handler?.destroy(); } catch (_) {}
+    pane._handler = null;
+    if (pane.viewer) {
+      try { pane.viewer.destroy(); } catch (_) {}
+    }
+    pane.viewer = null;
+    pane.webglError = err;
+    container.replaceChildren();
+    let backupRendered = false;
+    try {
+      renderLeafletMap(container, pane);
+      backupRendered = true;
+    } catch (mapErr) {
+      destroyLeafletMap(pane);
+      console.warn("Leaflet map fallback failed:", mapErr);
+    }
+    if (!backupRendered) {
+      try {
+        renderCanvasGlobe(container, pane);
+        backupRendered = true;
+      } catch (canvasErr) {
+        console.warn("Canvas globe fallback failed:", canvasErr);
+      }
+    }
+    if (!backupRendered) {
+      const fallback = document.createElement("div");
+      fallback.className = "globe-fallback";
+      fallback.setAttribute("role", "status");
+      const title = document.createElement("strong");
+      title.textContent = "3D view unavailable";
+      const message = document.createElement("p");
+      message.textContent =
+        "The 3D renderer could not start (WebGL may be unavailable). Timeline, plots, and settings are still available.";
+      fallback.append(title, message);
+      container.appendChild(fallback);
+    }
+    if (!pane._webglWarned) {
+      console.warn("Cesium globe initialization failed:", err);
+      pane._webglWarned = true;
+    }
+    return null;
+  }
+}
+
+function initGlobeView(container, pane) {
+  if (!webglAvailable()) {
+    const err = new Error("WebGL is not available in this browser");
+    err.name = "WebGLUnavailableError";
+    throw err;
+  }
   const viewer = new Cesium.Viewer(container, {
     baseLayer: false, // no satellite imagery; terrain/graticule are toggleable layers
     timeline: false,
@@ -189,6 +263,7 @@ function initGlobeInto(container, pane) {
     preserveDrawingBuffer: true, // needed for PNG/JPG export of the 3D view
   });
   pane.viewer = viewer;
+  pane.webglError = null;
   const globe = viewer.scene.globe;
   globe.enableLighting = false;
   viewer.cesiumWidget.creditContainer.style.display = "none";
@@ -793,10 +868,18 @@ function wireCamera(el, p) {
 export class MapViewTool extends PlottingTool {
   render(body) {
     initGlobeInto(body, this.pane);
-    applyTrackColorBy(this.pane);
+    if (this.pane.viewer) applyTrackColorBy(this.pane);
   }
   props(el) {
     const p = this.pane;
+    if (!p.viewer) {
+      el.innerHTML = p.leafletMap
+        ? `<div class="prop-head">Map (fallback)</div><div class="hint">WebGL is unavailable, so MissionViz is using a tiled OpenStreetMap view with recorded tracks. Pan and zoom directly on the map.</div>`
+        : p.canvasGlobe
+          ? `<div class="prop-head">2D globe (fallback)</div><div class="hint">WebGL is unavailable, so MissionViz is using the interactive canvas globe. Drag to rotate, use the wheel to zoom, and double-click to reset. You can still use the timeline and settings.</div>`
+          : `<div class="prop-head">3D view</div><div class="hint">The 3D renderer is unavailable. You can still use the timeline and settings, or drag a topic here to create a plot.</div>`;
+      return;
+    }
     // the globe's own settings: camera modes + export image + camera reset
     // (base map / terrain / buildings live in the general settings)
     el.innerHTML =
