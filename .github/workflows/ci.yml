@@ -65,6 +65,15 @@ jobs:
       # "WyllDuck/MissionViz", so compute the lowercase form for the tags
       - name: Lowercase image repo for ghcr
         run: echo "REPO_LOWER=$(echo '${{ github.repository }}' | tr 'A-Z' 'a-z')" >> "$GITHUB_ENV"
+      # github.ref_name is "1/merge" on pull requests, which is not a valid
+      # Docker tag. Keep branch/tag names for other events and use pr-N for PRs.
+      - name: Compute safe image tag
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "IMAGE_TAG=pr-${{ github.event.pull_request.number }}" >> "$GITHUB_ENV"
+          else
+            echo "IMAGE_TAG=${{ github.ref_name }}" >> "$GITHUB_ENV"
+          fi
       - uses: docker/login-action@v3
         if: startsWith(github.ref, 'refs/tags/')
         with:
@@ -76,6 +85,6 @@ jobs:
           push: ${{ startsWith(github.ref, 'refs/tags/') }}
           tags: |
             ghcr.io/${{ env.REPO_LOWER }}:latest
-            ghcr.io/${{ env.REPO_LOWER }}:${{ github.ref_name }}
+            ghcr.io/${{ env.REPO_LOWER }}:${{ env.IMAGE_TAG }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
