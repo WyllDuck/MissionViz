@@ -1,8 +1,8 @@
 # MissionViz MVP (working title; see `docs/` for the full spec)
 
-> **📚 Project Wiki & Documentation:**
-> - [User Guide](docs/wiki/user-guide.md) — Comprehensive guide explaining all features, 3D globe, 2D/3D plots, timeline, and workflows.
-> - [Developer Guide](docs/wiki/developer-guide.md) — Deep technical dive into architecture, server APIs, data model, rosbags, and testing/CI.
+> **📚 Project Documentation:**
+> - [User Guide](docs/user-guide.md) — Comprehensive guide explaining all features, 3D globe, 2D/3D plots, timeline, and workflows.
+> - [Developer Guide](docs/developer-guide.md) — Deep technical dive into architecture, server APIs, data model, rosbags, and testing/CI.
 
 Smallest useful demo of the EarthViz/MissionViz idea: **one data file with an
 invented multipart launch recording → Python server → webapp** with a 3D globe
@@ -183,10 +183,10 @@ pytest
 
 ## Documentation
 
-### Project wiki
+### Guides
 
-- **[User Guide](docs/wiki/user-guide.md)** — end-user introduction, Docker/Podman and development setup, the Cesium globe and camera modes, 2D/3D plots, timeline and topic selection, inspector, exports, watch mode, troubleshooting, and bundled UI screenshots.
-- **[Developer Guide](docs/wiki/developer-guide.md)** — repository architecture, ROS1 `.bag` data model and producer APIs, binary wire protocol, server API reference, frontend ES modules and renderers, testing, CI, and development gotchas.
+- **[User Guide](docs/user-guide.md)** — end-user introduction, Docker/Podman and development setup, the Cesium globe and camera modes, 2D/3D plots, timeline and topic selection, inspector, exports, watch mode, troubleshooting, and bundled UI screenshots.
+- **[Developer Guide](docs/developer-guide.md)** — repository architecture, ROS1 `.bag` data model and producer APIs, binary wire protocol, server API reference, frontend ES modules and renderers, testing, CI, and development gotchas.
 
 ### Reference
 

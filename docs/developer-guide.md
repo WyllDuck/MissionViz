@@ -1,0 +1,510 @@
+# MissionViz Developer Guide
+
+This guide explains the current MissionViz codebase: the FastAPI/rosbags backend, the ROS1 recording schema, the binary series protocol, the browser ES-module architecture, and the test/CI contracts. It is intended for developers adding importers, view tools, API behavior, or frontend features.
+
+For end-user workflows, see the [User Guide](user-guide.md). The normative recording-format notes are in [`schema-v1-bag.md`](schema-v1-bag.md), and the human-readable requirements-to-test mapping is in [`requirements.md`](requirements.md).
+
+## Contents
+
+1. [Repository layout and architecture](#1-repository-layout-and-architecture)
+2. [Data model and recording production](#2-data-model-and-recording-production)
+3. [Server and API reference](#3-server-and-api-reference)
+4. [Frontend architecture](#4-frontend-architecture)
+5. [Testing and CI](#5-testing-and-ci)
+6. [Development workflows and gotchas](#6-development-workflows-and-gotchas)
+
+## 1. Repository layout and architecture
+
+MissionViz is a Python FastAPI server plus a browser frontend written as native ES modules. There is no frontend bundler or build step in the development server. The container build vendors the browser libraries with npm.
+
+```text
+├── Dockerfile / docker-compose.yml   # python:3.14-slim; npm stage vendors Cesium/Chart.js/Leaflet
+├── requirements.txt                  # pinned server and test dependencies
+├── AGENTS.md                         # compressed project context and hard-won gotchas
+├── .github/workflows/ci.yml          # pytest matrix, JS checks/unit tests, image build
+├── missionviz_msgs/                  # ROS1 message package and producer APIs
+│   ├── msg/*.msg                     # RecordingMeta, Part, Model, Segment, TopicInfo, Event
+│   ├── types.py                      # rosbags TypeStore registration and type-name conversion
+│   ├── rosbag.py                     # append-style Rosbag builder; atomic publish
+│   ├── bagio.py                      # dict-style write_bag wrapper and kind/type mappings
+│   └── examples/write_demo_bag.py    # demo mission generator
+├── scripts/make_bag.py               # regenerates data/recordings/*.bag
+├── data/recordings/*.bag             # recordings; the demo bag is the default
+├── app/
+│   ├── main.py                       # FastAPI routes, active recording, upload/reload/watch
+│   ├── bagstore.py                   # rosbags Reader wrapper: catalog, windows, diffs
+│   ├── encode.py                     # binary column envelope and test decoder
+│   ├── cache.py                      # small OrderedDict LRU for parsed windows
+│   ├── watcher.py                    # polling fingerprinter, reload callback, SSE broadcast
+│   └── static/
+│       ├── index.html                # application shell and script/CSS fallback loading
+│       ├── style.css                 # light/night themes through CSS variables
+│       └── js/
+│           ├── main.js               # boot/orchestration and debug handles
+│           ├── api.js                # the only backend HTTP/SSE import path
+│           ├── state.js              # shared mutable state and sampling/display helpers
+│           ├── panes.js              # pane grid, tool dispatch, split/float/drop behavior
+│           ├── clock.js              # master/fallback clock, tick, seek, HUD
+│           ├── selection.js          # part selection, visibility, camera modes
+│           ├── timebar.js            # timeline, topic selection, search, time props
+│           ├── settings.js           # inspector dispatcher only
+│           ├── general.js            # general sidebar, pins, display and HUD controls
+│           ├── tabs.js               # view tabs, persistence, YAML view-config export
+│           ├── menubar.js/toolbar.js # menus and transport/upload wiring
+│           ├── watch.js/reload.js    # SSE/manual reload and in-place data swap
+│           ├── exportpane.js         # PNG/JPG/CSV/SVG export
+│           ├── ctxmenu.js/theme.js/activitybar.js
+│           ├── timeutil.js/cammath.js/yaml.js  # pure, node-tested helpers
+│           ├── package.json          # {"type":"module"} for node --check
+│           └── plotting_tools/
+│               ├── plotting_tool.js  # PlottingTool base class and shared options
+│               ├── colormap.js       # pure ParaView-style LUTs
+│               ├── plot2d/plot2d.js  # Chart.js Plot2DTool
+│               ├── plot3d/plot3d.js  # custom-canvas Plot3DTool
+│               └── mapview/
+│                   ├── view3d.js     # Cesium MapViewTool, layers, buildings, camera props
+│                   ├── osm.js        # pure Overpass query/parse/height helpers
+│                   ├── leaflet_map.js# tiled-map fallback when WebGL is unavailable
+│                   └── canvas_globe.js# interactive 2D canvas-globe fallback
+├── tests/
+│   ├── test_api.py                   # FastAPI TestClient and bag/wire/reload tests
+│   ├── test_ui_contract.py           # source/DOM/CSS/export/route/packaging contracts
+│   ├── colormap.test.mjs             # node LUT tests
+│   ├── buildings.test.mjs            # node Overpass helper tests
+│   └── frontend_units.test.mjs       # node timeutil/cammath/yaml tests
+└── docs/                             # regular Markdown guides and reference docs
+    ├── user-guide.md                 # end-user workflows and UI screenshots
+    ├── developer-guide.md            # architecture, API, data model, and CI
+    ├── images/                       # UI captures referenced by the user guide
+    ├── spec.md / schema-v1-bag.md    # product specification and recording format
+    ├── requirements.md               # requirements-to-test mapping
+    ├── feature-status.md             # implemented features and known limitations
+    └── repo-skeleton.md              # original repository skeleton
+```
+
+### 1.1 Request and rendering lifecycle
+
+```text
+browser start()
+  ├─ fetchCatalog()                 GET /api/recording       (metadata, no series)
+  ├─ loadAllSeries()                GET /api/topics/...      (binary/JSON series)
+  ├─ state.rec / topic.series       shared mutable frontend state
+  ├─ renderViewports()              pane type → PlottingTool subclass
+  └─ master clock / fallback clock  onTick → globe, plots, timeline, pins, HUD, cameras
+```
+
+At server import/startup, `app/main.py` opens the bag selected by `MVIZ_BAG` (default `data/recordings/invented-ascent-multipart.bag`), creates a 64-entry window cache, and starts the watcher unless `MVIZ_WATCH=0`. The active `BagRecording` owns a `rosbags.rosbag1.Reader`; a lock serializes reader access because the reader is not thread-safe.
+
+The browser initially fetches the catalog and then all topic series in chunks of eight. Each topic uses its catalog `max_points`, falling back to 2,000. The resulting `topic.series` objects are shared by all views; views do not independently re-fetch data for every frame.
+
+## 2. Data model and recording production
+
+### 2.1 ROS1 bag schema v1.0-bag
+
+A recording is one **ROS1 v2.0 `.bag`** (`#ROSBAG V2.0`, normally lz4-compressed chunks), read and written with the pure-Python [`rosbags`](https://pypi.org/project/rosbags/) library. No ROS installation is required. The catalog identifies itself as `schema_version: "1.0-bag"`.
+
+```text
+/mviz/meta                 missionviz_msgs/RecordingMeta  (latched catalog)
+/mviz/events               missionviz_msgs/Event          (one message per event)
+/mviz/<part>/<topic>       typed series messages
+```
+
+| Display kind | ROS1 type | Server wire columns | Browser series shape |
+|---|---|---|---|
+| `position_lla` | `sensor_msgs/NavSatFix` | `t, lat, lon, alt` | `{t, lat, lon, alt}`; degrees, degrees, metres |
+| `quaternion` | `geometry_msgs/QuaternionStamped` | `t, w, x, y, z` | `{t, q: [[w,x,y,z], ...]}` |
+| `scalar` | `std_msgs/Float64` | `t, v` | `{t, v}` |
+| `text` / constant text | `std_msgs/String` | small JSON `series: {t, v}` | `{t, v}` with string values |
+
+ROS quaternion messages store `(x,y,z,w)`. `BagRecording.read_window()` deliberately writes **w-first** columns, and `api.js` converts them to the frontend's `series.q` rows in `[w,x,y,z]` order. Code that consumes quaternion topics must use `series.q`, not `series.v`.
+
+### 2.2 `missionviz_msgs` definitions
+
+| Message | Important fields |
+|---|---|
+| `RecordingMeta` | `header`, `name`, ISO-8601 UTC `epoch`, `duration_s`, `Part[] parts`, `Segment[] segments`, `TopicInfo[] topics` |
+| `Part` | `id`, `label`, `parent` (empty for root), `born`, `died` (`-1` means alive), `Model model` |
+| `Model` | `kind` (`rocket`, `satellite`, `fairing`, `boat`, `building`, or empty), dimensions, `panel_span`, `deck_height`, `antenna`, `engines`, `fins`, `legs` |
+| `Segment` | `name`, `t_start`, `t_end`; intervals may overlap |
+| `TopicInfo` | full `topic`, `part_id`, relative `name`, `ros_type`, `units`, `frame`, `t_start`, `t_end`, `const`, `interp`, `max_points` |
+| `Event` | `header`, convenience `t`, `name`, `kind`, optional `payload_json` |
+
+`missionviz_msgs/types.py` registers the custom `.msg` files into a `Stores.ROS1_NOETIC` TypeStore. `cdr()` converts ROS1 names such as `std_msgs/Float64` to rosbags' internal `std_msgs/msg/Float64`; `ros1()` performs the reverse conversion for on-disk names.
+
+### 2.3 Catalog JSON
+
+`GET /api/recording` is built from the latched metadata and bag connections. It intentionally contains **no `series` arrays**. Its shape is approximately:
+
+```json
+{
+  "schema_version": "1.0-bag",
+  "name": "invented-ascent-multipart",
+  "epoch": "2026-01-01T00:00:00Z",
+  "duration_s": 6000.0,
+  "events": [{"t": 12.0, "name": "liftoff", "kind": "imported"}],
+  "segments": [{"name": "ascent", "t_start": 0.0, "t_end": 520.0}],
+  "parts": [{
+    "id": "vehicle",
+    "label": "Vehicle",
+    "parent": null,
+    "born": 0.0,
+    "died": null,
+    "model": {"kind": "rocket", "body_length": 10.0},
+    "topics": [{
+      "name": "speed",
+      "path": "/mviz/vehicle/speed",
+      "type": "scalar",
+      "ros_type": "std_msgs/Float64",
+      "units": "m/s",
+      "frame": "",
+      "t_start": 0.0,
+      "t_end": 6000.0,
+      "const": false,
+      "interp": "",
+      "max_points": 2000
+    }]
+  }]
+}
+```
+
+`died: null` represents a part still alive at the end; `model: null` represents no model. Position units may be returned as a list when the metadata contains comma-separated units. Topic `t_start`/`t_end` bound the series lifetime and are also used to clamp following and sampling at the edges.
+
+### 2.4 Time, sparse data, and constants
+
+- `t` is seconds since the recording epoch. Bag timestamps are `epoch_ns + round(t * 1e9)` nanoseconds.
+- The `Rosbag` builder fills `header.stamp` automatically for stamped message types unless a header is supplied.
+- Ordinary scalar sampling uses the nearest sample. `interp: "step"` and `const` topics hold the last value at or before the requested time.
+- `const` topics are displayed with the timeline's zebra treatment; they are not a separate wire type.
+- `max_points` is the per-topic server decimation cap. The frontend uses `topic.max_points || 2000`, so zero/unset selects the default.
+
+### 2.5 Producing bags
+
+Use the append-style builder when messages are computed incrementally:
+
+```python
+from missionviz_msgs import Rosbag
+
+with Rosbag("data/recordings/mission.bag", epoch="2026-01-01T00:00:00Z") as bag:
+    bag.append(
+        "/mviz/meta", t=0.0, latching=True,
+        msg_type="missionviz_msgs/RecordingMeta",
+        fields={
+            "name": "mission",
+            "epoch": "2026-01-01T00:00:00Z",
+            "duration_s": 600.0,
+            # Replace these with your recording's catalog entries.
+            "parts": [], "segments": [], "topics": [],
+        },
+    )
+    bag.append(
+        "/mviz/events", t=12.0,
+        msg_type="missionviz_msgs/Event",
+        fields={"t": 12.0, "name": "liftoff", "kind": "imported", "payload_json": "{}"},
+    )
+    bag.append_series(
+        "/mviz/vehicle/speed", "std_msgs/Float64",
+        t=[0.0, 1.0, 2.0], v=[0.0, 10.0, 25.0],
+    )
+    # NavSatFix: lat=[...], lon=[...], alt=[...]
+    # QuaternionStamped: q=[[w,x,y,z], ...]
+```
+
+`append()` also accepts a ready-made rosbags message object through `msg=`. Nested plain dictionaries are recursively converted by `build_msg()`. A topic cannot be registered with two different message types.
+
+The builder writes to `<path>.tmp`, closes the writer/index, and publishes with `os.replace()` only when the context exits successfully. A failed context removes the temporary file. This atomic publish is required for the disk watcher: readers should never observe a partially written bag. `missionviz_msgs.bagio.write_bag(path, rec_dict)` is the convenience wrapper for an already assembled recording dictionary; it writes metadata, events, and each topic series through the same builder.
+
+## 3. Server and API reference
+
+The routes live in `app/main.py`; parsing/windowing is in `app/bagstore.py`; wire encoding is in `app/encode.py`.
+
+| Method and path | Inputs | Response and behavior |
+|---|---|---|
+| `GET /api/recording` | none | Typed catalog JSON: schema/name/epoch/duration, events, segments, and `parts[].topics[]` metadata, **without series**. |
+| `GET /api/meta` | none | `{name, epoch, duration_s, bag, n_parts, n_topics, n_events}`. |
+| `GET /api/topics/{path:path}` | `t0=0`, optional `t1`, `max_points=2000` | One windowed topic. Numeric types return `application/octet-stream` binary columns; String returns JSON. Unknown/unsupported topics return 404. |
+| `GET /api/recording/bag` | none | `FileResponse` for the active `.bag`, with its filename. |
+| `POST /api/recording?filename=x.bag` | raw request body | Validates `#ROSBAG` magic and `.bag` filename, parses a temporary upload, swaps the active recording, clears the cache, resets watcher baseline, and returns the new meta. Invalid input returns 400. |
+| `POST /api/reload` | none | Re-opens the active path, swaps the recording, clears the cache, and returns a diff. This is a POST-only route. |
+| `GET /api/watch` | none | SSE stream (`text/event-stream`) emitting `event: bag` and JSON diff data when the active file changes. |
+| `GET /` and `/static/*` | none | Serves `index.html` and the frontend assets. |
+
+Example requests:
+
+```bash
+curl -s http://127.0.0.1:8000/api/meta
+curl -s 'http://127.0.0.1:8000/api/topics/mviz/vehicle/position?t0=0&t1=600&max_points=2000' -o position.bin
+curl -s -X POST --data-binary @data/recordings/invented-ascent-multipart.bag \
+  'http://127.0.0.1:8000/api/recording?filename=invented-ascent-multipart.bag'
+```
+
+### 3.1 Window reading and decimation
+
+`BagRecording.read_window(topic, t0, t1, max_points)`:
+
+1. Looks up the bag connection and supported ROS type.
+2. Converts the relative time window to bag nanosecond timestamps using the recording epoch.
+3. Deserializes messages under the reader lock and packs columns according to `COLUMNS`.
+4. If the row count exceeds a truthy `max_points`, selects evenly spaced indices with `np.linspace(0, n - 1, max_points).astype(int)`.
+5. Returns numeric NumPy columns, or lists for String topics.
+
+The route clamps `t0` to at least zero and `t1` to the recording duration. Its cache key is `(topic, round(t0, 6), round(t1, 6), max_points)`. The LRU holds 64 parsed windows and is cleared on upload/reload.
+
+### 3.2 Binary column envelope
+
+Numeric responses use this layout:
+
+```text
+[uint32 little-endian header_len]
+[JSON header, UTF-8, exactly header_len bytes]
+[column 0 bytes][column 1 bytes]...
+```
+
+The header has this form:
+
+```json
+{
+  "topic": "/mviz/vehicle/position",
+  "ros_type": "sensor_msgs/NavSatFix",
+  "encoding": "bin",
+  "count": 2000,
+  "columns": [
+    {"name": "t", "dtype": "f8", "offset": 0, "bytes": 16000},
+    {"name": "lat", "dtype": "f8", "offset": 16000, "bytes": 16000}
+  ]
+}
+```
+
+`offset` and `bytes` are relative to the first byte after the JSON header. `encode_window()` currently coerces every numeric column to contiguous little-endian float64 (`<f8`); `decode_window()` also knows `f4`, `i4`, and `u1` for tests/future producers. The browser reads the header with `DataView`, slices each column, and wraps it in the appropriate typed array before converting to ordinary arrays for the shared series object.
+
+`std_msgs/String` is the exception: it is sent as plain JSON with `encoding: "json"` and `series: {t, v}`, without the uint32 prefix. This keeps small text/constant topics simple.
+
+Responses carry an ETag derived from the bag MD5 and window key, plus `Cache-Control: public, max-age=31536000, immutable`. A matching `If-None-Match` receives **304 Not Modified**. A new bag has a new MD5/ETag; upload and reload also clear the server-side LRU.
+
+### 3.3 Reload diffs and SSE watcher
+
+`BagRecording.diff(other)` compares catalog topic paths and bag-index message counts. A typical payload is:
+
+```json
+{
+  "type": "bag",
+  "changed": true,
+  "added_topics": ["/mviz/vehicle/new_topic"],
+  "removed_topics": [],
+  "changed_topics": [{
+    "topic": "/mviz/vehicle/speed",
+    "t0": [0.0, 0.0],
+    "t1": [500.0, 600.0],
+    "count": [100, 120]
+  }],
+  "duration_s": [500.0, 600.0],
+  "n_events": [8, 9],
+  "bag": "mission.bag",
+  "bag_md5": "..."
+}
+```
+
+`BagWatcher` polls `(md5, size, mtime_ns)` every two seconds. On a fingerprint change it invokes the reload callback and broadcasts the diff to all registered asyncio queues. A reload exception is broadcast as `{"type":"error", "error":"reload failed: ..."}` and the watcher continues polling. SSE frames are formatted as:
+
+```text
+event: bag
+data: {"type":"bag", ...}
+
+```
+
+`GET /api/watch` registers a queue and removes it when the client disconnects. `MVIZ_WATCH=0` disables the background watcher at startup; manual `POST /api/reload` remains available.
+
+## 4. Frontend architecture
+
+### 4.1 Module responsibilities
+
+| Module | Responsibility |
+|---|---|
+| `main.js` | Boot sequence, default tab/profile pane, global wiring, optional globe initialization, `window.state` and `window.MV` debug handles |
+| `api.js` | **Only** module that directly calls `/api` or creates the `/api/watch` `EventSource`; binary decoding and upload/download helpers |
+| `state.js` | Mutable `state`, topic keys (`partId|topicName`), colors, shapes, dtype icons, numeric validation, nearest/step sampling, value formatting, TF quaternion helper |
+| `panes.js` | `TOOLS = {plot: Plot2DTool, plot3d: Plot3DTool, globe: MapViewTool}`, grid/layout, teardown/rebuild, float/dock, topic drops, four-pane limit |
+| `clock.js` | Master Cesium clock or fallback `Cesium.Clock`, playback bounds/rate/mode, `onTick`, `seek`, auto-centering, HUD and pinned-value updates |
+| `selection.js` | Part selection/visibility/trace/hover, average selection position, lifetime clamping, camera anchor/frame/attach/frozen logic |
+| `timebar.js` | Sticky timeline rows, segments/events, topic circles and Excel-style selection, search, drag payloads, time gestures, playhead and time/part/topic props |
+| `settings.js` | Dispatcher for `general`, `tab`, `time`, `part`, `topic`, and `pane` inspector targets; override persistence/application |
+| `general.js` | General sidebar sections, recording summary, pinned rows, display/density controls, HUD topic picker |
+| `tabs.js` | Tab CRUD/switching, `mviz-tabs` persistence, pane serialization/hydration, YAML view-config export |
+| `menubar.js`, `toolbar.js` | File/Edit/View/Settings/Help menus; transport, rate/mode, theme, file upload |
+| `watch.js`, `reload.js` | Manual/auto refresh, diff toast/status, catalog+series reload and in-place state reconciliation |
+| `exportpane.js` | Canvas image export, CSV row generation, lightweight SVG generation |
+| `ctxmenu.js`, `theme.js`, `activitybar.js` | Context menus, CSS theme application, bag status indicator |
+| `timeutil.js`, `cammath.js`, `yaml.js` | Pure helpers for axis steps/markers, camera offset math, and YAML serialization |
+
+### 4.2 State and persistence
+
+`state.js` deliberately uses a shared mutable object rather than a reactive framework. Important fields include `rec`, `epoch`, `panes`, `tabs`/`activeTab`, `currentT`, `tView`, `timeSel`, `selection`, `topicSel`/`topicSelAnchor`, `pinned`, `overrides`, `partVis`, `trace`, `infoLayers`, `evOrder`/`evStyle`, `hudTopics`, `inspector`, and playback/base-map preferences.
+
+`state.panes` is always the **active tab's array**. Tab switching re-points that reference; modules should mutate the array in place rather than replacing it casually. Topic identity in selection/pin/override structures is generally `partId|topicName`, while the recording path is `/mviz/<part>/<topic>`.
+
+Browser preferences are persisted under `mviz-*` keys, including `mviz-tabs`, `mviz-pins`, `mviz-props`, `mviz-mode`, `mviz-theme`, `mviz-basemap`, `mviz-buildings`, `mviz-layers`, `mviz-compact`, `mviz-density`, `mviz-search`, `mviz-evorder`, `mviz-evstyle`, `mviz-ned`, `mviz-autorefresh`, and HUD keys. These are browser-local UI preferences, not changes to the recording.
+
+### 4.3 Pane lifecycle and drag-and-drop
+
+`renderViewports()` is the central rebuild operation. Before creating new panes it:
+
+- removes the master clock tick handler;
+- disconnects resize observers and window listeners;
+- destroys Leaflet/canvas fallbacks, Cesium viewers, and Chart.js charts;
+- clears per-pane viewer/chart references and rebuilds the grid.
+
+This teardown is necessary because a destroyed Cesium viewer's `.clock` getter can throw. The resize call for a live Cesium pane is `viewer.cesiumWidget.resize()`.
+
+Each pane gets `p.tool = new TOOLS[p.type](p)` and the tool owns both `render(body)` and `props(el)`. Empty tabs render a `.vp-empty` drop target. Floating panes move between the grid and `#float-layer`; docking reinserts them and re-runs layout.
+
+Drag payloads are `application/x-mviz-topic` for one topic and `application/x-mviz-topics` for a multi-selection. `dropSelectionOnPane()` implements the user-facing rules: one usable topic → time plot, two → XY, three numeric scalars → 3D, more than three → hint. `dropTopicOnPane()` also implements ordinary multi-curve drops, automatic dual-axis assignment, third-numeric-topic conversion to 3D, and Shift-drop 3D creation/extension. Quaternion/text topics are rejected for ordinary plots; `isNumericTopic()` gates 3D axes.
+
+### 4.4 `PlottingTool` base class
+
+`plotting_tools/plotting_tool.js` defines the shared contract:
+
+```js
+class PlottingTool {
+  constructor(pane) { this.pane = pane; this.api = api; }
+  render(bodyEl) { /* subclass */ }
+  update(t) { /* optional per-tick redraw */ }
+  props(el) { /* subclass settings UI */ }
+}
+```
+
+The base class also supplies:
+
+- PNG/JPG buttons for every tool and CSV/SVG buttons for plot tools;
+- selection `filter` versus `highlight` mode and event-overlay toggle;
+- value-based `colorBy` controls and LUT sampling helpers;
+- lazy `import()` of `panes.js` and `exportpane.js` inside handlers.
+
+The module must remain **acyclic at evaluation time** because subclasses execute `class X extends PlottingTool` while modules are being evaluated. It statically imports only the low-level API/state/colormap dependencies; higher-level modules are lazy-loaded in callbacks. New tools should follow that rule and keep their own `props()` UI in their own file.
+
+### 4.5 Renderers
+
+**MapViewTool / Cesium.** `view3d.js` creates a `Cesium.Viewer` with built-in widgets disabled, `baseLayer: false`, and `preserveDrawingBuffer: true` for image export. It builds sampled position properties, track polylines, track points, markers/labels, primitive models, and TF arrows. Base maps use Cesium 1.148 constructor APIs: `new OpenStreetMapImageryProvider({url})` and `new UrlTemplateImageryProvider({url})`; older `fromUrl` statics are not used. Terrain uses `ArcGISTiledElevationTerrainProvider.fromUrl(TERRAIN_URL)` with `EllipsoidTerrainProvider` fallback.
+
+The globe initialization is wrapped in a fallback chain: Cesium → `renderLeafletMap()` → `renderCanvasGlobe()` → explanatory unavailable UI. This keeps the non-WebGL application functional. `leaflet_map.js` draws tiled base layers, tracks, and current markers; `canvas_globe.js` projects a sphere onto a 2D canvas and supports drag rotation, wheel zoom, and double-click reset.
+
+OSM buildings are intentionally **not** `CesiumOSMBuildings` (which needs an ion token). Pure `osm.js` builds an Overpass query and parses building ways/heights; `view3d.js` tries multiple mirrors, detects XML/HTML error pages even with HTTP 200, applies retry/cooldown, extrudes polygons, and caches a bbox only after success. Async callbacks re-check `pane.viewer === v` before touching entities because panes can be rebuilt while a request is in flight.
+
+**Plot2DTool / Chart.js.** `plot2d.js` creates one Chart.js line chart per pane. `plotDatasets()` handles ordinary time series, position components, step/constant lines, XY sampling, selection filtering, and value-based point colors. `cursorPlugin` draws the current-time line/markers; `overlayPlugin` draws selection shading, segment names, and event lines/rings. `applyLimits()` applies automatic/fixed `x`, `y`, and `y1` limits. The canvas context menu finds the nearest visible curve by pixel distance and offers removal/axis movement.
+
+**Plot3DTool / custom canvas.** `plot3d.js` uses a 2D canvas, not WebGL and not Matplotlib. It normalizes three axis ranges, applies `rx`/`ry` rotation and `s` zoom, and projects points with a perspective factor. It draws cube edges, colored axis arrows and labels, min/mid/max tick markers and values, a time-ordered trajectory, depth-sorted scatter points, optional event rings/names, and a current-time ring. `ResizeObserver` triggers redraws; mouse drag/wheel/contextmenu handlers own interaction. `limits3`, `selMode`, `showEvents`, and `colorBy` are pane state.
+
+### 4.6 Clock, selection, and camera math
+
+`clock.js` uses the first live globe viewer as master when available. With no WebGL viewer it creates a fallback `Cesium.Clock` and ticks it with a 50 ms timer, so playback and linked plots still work. `applyClockConfig()` sets start/stop from `timeSel` or the full recording, `CLAMPED` for Once and `LOOP_STOP` otherwise, and a signed multiplier for Backwards. `seek()` clamps to the selected period; `centerTimeView()` keeps the playhead centered but clamps at recording edges.
+
+`selection.js` stores selected part IDs and computes either one position or the average of several. `partPositionAt()` clamps to the position topic's lifetime, which keeps follow alive after a dead part's last sample. Camera modes are:
+
+- `follow`: Cesium `trackedEntity` orbit following;
+- `frame`: rigid transform in the anchor ENU frame;
+- `attach`: rigid transform in ENU composed with the body TF quaternion;
+- `frozen`: retain the current transform/pose.
+
+`camAttach`, `camLookAt`, and `camRot` add an explicit anchor, a second look-at target, and fixed heading/pitch/roll offsets. Rigid offsets are captured as **vectors** relative to the anchor using `camera.positionWC`, then stored across loop wraps. Pure `cammath.js` converts between local `(x=east,y=north,z=up)` and heading/pitch/range and clamps engagement range. `frameGlobe()` uses a nonzero destination such as `Cartesian3.fromDegrees(0, 0, 2.5e7)`; setting the destination to `Cartesian3.ZERO` can break Cesium camera-changed handling.
+
+The NED widget uses the camera `viewMatrix` rotation, not a projection of the camera position. TF arrows and model orientation use the composed ENU/body quaternion; quaternion series are always read through `series.q`.
+
+### 4.7 Timeline, inspector, tabs, and reload
+
+`timebar.js` owns the timeline DOM and its interactions. It renders sticky time/segment/event rows, variable-height overlapping segment lanes, event sublevels and SVG shapes, part/topic rows, lifetime lines/dots, and the playhead pill. Its wheel handler returns early over `.tl-label` so the list can scroll natively. `timeutil.js` supplies pixel-aware `niceStep()` and strict previous/next marker helpers.
+
+`settings.js` only switches on `state.inspector.kind` and delegates to `general.js`, `tabs.js`, `timebar.js`, or `pane.tool.props()`. This prevents the settings panel from becoming a second copy of every feature's UI.
+
+`tabs.js` serializes pane fields including `type`, `series`, `axes`, `xy`, `mode`, `floating`, `fpos`, `opts`, `camMode`, `camAttach`, `camLookAt`, `camRot`, `showPoints`, `selMode`, `showEvents`, `limits`, `limits3`, and `colorBy`. Hydration drops references to topics that no longer exist. `yaml.js` is a small pure serializer; it is not a general YAML library.
+
+`reload.js` fetches the new catalog and **all new series before** assigning `state.rec`, avoiding half-loaded clock ticks. It then clamps time state, removes vanished selections/pins/HUD picks/pane references, rebuilds the sidebar/timeline/viewports, reapplies terrain and clock configuration, seeks to the clamped current time, and saves the reconciled tabs. `watch.js` chooses between automatic reload and a stale badge based on `state.autoRefresh`.
+
+## 5. Testing and CI
+
+### 5.1 Run checks locally
+
+```bash
+# Python API and source/UI contract tests
+.venv/bin/python -m pytest -q
+
+# Pure frontend unit suites (Node)
+node tests/colormap.test.mjs
+node tests/buildings.test.mjs
+node tests/frontend_units.test.mjs
+
+# Parse every frontend ES module, recursively
+find app/static/js -name '*.js' | sort | while read f; do
+  node --check "$f"
+done
+```
+
+`app/static/js/package.json` contains `{"type":"module"}`, allowing `node --check` to parse the files as ESM. The pure helper modules must remain import-free with respect to DOM/Cesium so the Node suites can execute them directly.
+
+### 5.2 What the suites cover
+
+| Suite | Coverage |
+|---|---|
+| `tests/test_api.py` | Catalog shape and demo invariants; meta/index routes; NavSatFix and quaternion binary columns; scalar step/const behavior; orbit/lifetimes; unknown-topic 404; window clamping/decimation; ETag/304; text/event envelopes; SSE; bag download; valid/invalid upload; append-builder round trip; reload diff; watcher file-change detection |
+| `tests/test_ui_contract.py` | Required HTML IDs and control order; JS exports; plotting-tool inheritance/props; single backend import path; timeline hooks; tabs/pane hooks; plot/camera/colormap contracts; CI wiring; pure-module wiring; OSM buildings; inspector dispatch; CSS hooks; server routes; message package/demo bag; Dockerfile/CI packaging |
+| `tests/colormap.test.mjs` | Six LUTs, endpoints, clamping, interpolation, unknown-map fallback, degenerate ranges |
+| `tests/buildings.test.mjs` | Overpass query/bbox/output cap, at least four HTTPS mirrors, height rules, way/ring parsing, empty results, XML/HTML/JSON/error-remark failures |
+| `tests/frontend_units.test.mjs` | Pixel-aware axis steps, previous/next markers, camera HPR/local round trips and range clamping, YAML scalars/nesting/arrays |
+
+The pytest UI contract tests are **source and packaging contract checks**, not a substitute for interactive browser verification. Browser checks remain important for Cesium/WebGL, layout, drag-and-drop, and canvas rendering.
+
+### 5.3 GitHub Actions workflow
+
+`.github/workflows/ci.yml` runs on pushes to `master`/`main`, version tags (`v*`), and pull requests.
+
+| Job | Details |
+|---|---|
+| `test` | Ubuntu, Python matrix **3.11, 3.12, 3.13, 3.14**; installs `requirements.txt`; runs `python -m pytest -q` and the UI contract suite verbosely |
+| `js-syntax` | Node 22; recursively runs `node --check` over `app/static/js`; runs all three Node unit suites |
+| `build-image` | Runs after both test jobs; uses buildx and GitHub Actions cache; builds the container; logs in/pushes to GHCR only for tags; lowercases the repository name for GHCR and tags `latest` plus the ref name |
+
+Workflow permissions are `contents: read`, `packages: write`, and `actions: read` (the latter is needed by the image job's `type=gha` cache). `requirements.txt` selects NumPy 2.5.5 on Python 3.12+ and 2.4.0 on older interpreters; test dependencies include `httpx2==2.18.0` and `pytest==9.2.0`.
+
+## 6. Development workflows and gotchas
+
+### 6.1 Routine workflows
+
+```bash
+# Regenerate the demo recording, then restart the development server
+.venv/bin/python scripts/make_bag.py
+.venv/bin/uvicorn app.main:app --port 8000
+
+# Build and run the self-contained image
+podman build -t missionviz-mvp .
+podman run -d --name missionviz -p 8000:8000 localhost/missionviz-mvp
+
+# Or use Docker Compose
+docker compose up --build
+```
+
+When changing the bag schema or catalog, update `missionviz_msgs/msg/*.msg`, `types.py` registration if necessary, `bagio.py`/`rosbag.py`, `bagstore.py`, frontend consumers, and `tests/test_api.py` together. When changing UI behavior, update the relevant source contract in `tests/test_ui_contract.py` and the human-readable `docs/requirements.md` where appropriate.
+
+### 6.2 Hard-won implementation rules
+
+- **One backend path:** do not add direct `fetch("/api…")` or `EventSource` calls outside `api.js`; `test_single_backend_import_path` enforces this.
+- **Keep the base tool acyclic:** subclasses extend `PlottingTool` at module evaluation. Use lazy imports for higher-level modules inside handlers.
+- **Keep pure helpers pure:** `timeutil.js`, `cammath.js`, `yaml.js`, `colormap.js`, and `mapview/osm.js` are directly imported by Node tests; do not add DOM/Cesium dependencies to them.
+- **Cesium 1.148 APIs:** use constructor-based imagery providers and load `Widgets/widgets.css` explicitly. ES modules are deferred; do not touch `Cesium` at module top level before the CDN/local script is ready—construct Cesium objects lazily inside functions.
+- **Viewer teardown:** detach tick handlers and destroy handlers/viewers safely during `renderViewports()`. A destroyed viewer's `.clock` getter may throw. Use `viewer.cesiumWidget.resize()` for resize.
+- **Camera math:** use `positionWC` and vector offsets for frame following; preserve offsets across loop wraps. Never use `Cartesian3.ZERO` as a camera destination. Use the camera `viewMatrix` for the NED widget.
+- **Quaternions:** wire columns are w-first and frontend attitude data is `series.q` rows `[w,x,y,z]`; do not treat them as scalar `series.v`.
+- **Timeline input:** return early from the wheel handler over `.tl-label` so native list scrolling works. Keep the playhead pill clamped and the toolbar wrapping on narrow windows.
+- **Async globe work:** after `await`, verify that the pane still owns the same viewer before touching entities. For building loads, compute the camera world position synchronously because `positionWC` may be stale immediately after viewer creation.
+- **Overpass is flaky:** retain mirror failover, HTTP/error-page handling, backoff/cooldown, and success-only bbox caching. Show a graceful hint rather than breaking the globe.
+- **Atomic bag writes:** use the supplied builder or tmp-file-plus-`os.replace`; otherwise the watcher can read a partial file.
+- **Local networking:** prefer `http://127.0.0.1:8000` over `localhost` when container port forwarding is IPv6-flaky. Some environments require rootless Podman because the Docker daemon socket is restricted; use the runtime available on your machine.
+
+### 6.3 Adding a view tool checklist
+
+1. Add a directory under `app/static/js/plotting_tools/` and a class extending `PlottingTool`.
+2. Implement `render(body)`, optional `update(t)`, and `props(el)`; keep feature-specific settings in that module.
+3. Register the pane type in `TOOLS` in `panes.js` and define its drop/serialization behavior in `panes.js`/`tabs.js` as needed.
+4. Route any backend access through `api.js`; add pure calculations to an import-free helper when they can be node-tested.
+5. Add or update API/UI contract tests and the relevant Node suite; run the complete local check commands above.
+6. Document the user workflow in `docs/user-guide.md` and the implementation contract here.
+
+### 6.4 Documentation layout
+
+The README links to both guides as ordinary files in the main repository. `docs/user-guide.md` and `docs/developer-guide.md` are versioned with the code, and `docs/images/` contains the screenshots referenced by the user guide. No submodule or separate documentation checkout is required; edit these files and commit them with the related code changes.
