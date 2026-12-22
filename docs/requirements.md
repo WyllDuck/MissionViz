@@ -8,7 +8,8 @@ Automated checks: `tests/test_api.py` (bag API), `tests/test_ui_contract.py` (re
 contract), `js-syntax` job (`node --check` on every ES module + the node unit suites
 `tests/colormap.test.mjs`, `tests/buildings.test.mjs`, `tests/frontend_units.test.mjs`
 for the pure frontend modules `colormap.js` / `mapview/osm.js` / `timeutil.js` +
-`cammath.js` + `yaml.js`), `build-image` job.
+`cammath.js` + `yaml.js`), `build-image` job, and `.github/workflows/doc-images.yml`
+(recomputes the documentation screenshots from the real UI on every push).
 
 ## Packaging / process
 | # | Requirement | Status | Checked by |
@@ -19,6 +20,7 @@ for the pure frontend modules `colormap.js` / `mapview/osm.js` / `timeutil.js` +
 | P4 | Push to remote automatically after each batch | ✅ | `git push origin master` per batch (see git log) |
 | P5 | AGENTS.md + skills file to compress context | ✅ | files exist (repo contract) |
 | P6 | FELIN and everything outside `project_earthviz/` out of scope | ✅ | process rule |
+| P7 | Documentation UI screenshots are recomputed from the real webapp on every push; changed images are auto-committed with `[skip ci]` | ✅ | `test_doc_images_automation`; `.github/workflows/doc-images.yml` |
 
 ## Data & server (ROS1 .bag via rosbags)
 | # | Requirement | Status | Checked by |

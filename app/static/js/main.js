@@ -16,6 +16,7 @@ import { initTheme } from "./theme.js";
 import { wireToolbar, wireFileInput } from "./toolbar.js";
 import { fetchCatalog, loadAllSeries } from "./api.js";
 import { wireWatch } from "./watch.js";
+import { setup as setupDocShot } from "./docshots.js";
 
 async function start() {
   const rec = await fetchCatalog(); // typed catalog, no series
@@ -76,7 +77,10 @@ async function start() {
 
 // small console/debug handle (also used by automated browser tests)
 window.state = state;
-window.MV = { state, seek, selectOnly, setTrace, renderTimelineRows, toggleCompact, setBaseMap, applyTheme };
+window.MV = { state, seek, selectOnly, setTrace, renderTimelineRows, toggleCompact, setBaseMap, applyTheme,
+  // deterministic UI states for the documentation screenshots — driven by
+  // scripts/make_doc_images.py (see app/static/js/docshots.js)
+  docShots: { setup: setupDocShot } };
 
 function reportStartupError(err) {
   console.error("MissionViz startup failed:", err);

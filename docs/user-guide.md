@@ -411,13 +411,13 @@ For reliable watching, producers should never expose a half-written bag. The sup
 
 ## 9. System images and UI screenshots
 
-The following images are bundled with the project documentation and use the included demo recording. They are real UI captures, not mockups. The overview was captured in a browser where WebGL was unavailable, so it intentionally shows the **Leaflet map fallback**; a WebGL-enabled browser shows the Cesium globe instead. Plot and timeline captures show the same linked console and may differ with viewport size, theme, enabled layers, and playback time.
+The following images are bundled with the project documentation and use the included demo recording. They are real UI captures, not mockups, and are **regenerated automatically on every push** by `scripts/make_doc_images.py` in `.github/workflows/doc-images.yml`. Captures use fixed viewport sizes, the light theme, paused playback times, and blocked external tile/terrain/Overpass requests for reproducibility; the overview therefore shows the real Cesium globe on the **Bare** ellipsoid. See [Automated documentation images](developer-guide.md#65-automated-documentation-images) for local regeneration and CI details.
 
-### Figure 1 — Main console and map fallback
+### Figure 1 — Main console and Cesium globe
 
-![MissionViz main console with map fallback](images/ui-overview.png)
+![MissionViz main console with Cesium globe](images/ui-overview.png)
 
-The capture shows the top menu and six-action transport with Rate/Mode selectors, the view tab, map pane with recorded tracks, right settings panel, bottom timeline, and the 28 px status bar with its left-aligned `T+`/rate readout. In a normal WebGL-enabled browser, the map pane is the Cesium 3D globe with the camera and layer controls described above.
+The capture shows the top menu and six-action transport with Rate/Mode selectors, the view tab, Cesium globe pane with recorded tracks, right settings panel, bottom timeline, and the 28 px status bar with its left-aligned `T+`/rate readout. External imagery is blocked for the automated capture, so the globe uses the Bare base map; online browsers can select OSM map or Satellite as described above.
 
 ### Figure 2 — 2D multi-curve plot with dual Y axes
 

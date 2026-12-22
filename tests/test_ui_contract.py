@@ -399,3 +399,38 @@ def test_dockerfile_and_ci():
     ci = read(ROOT / ".github" / "workflows" / "ci.yml")
     assert "pytest" in ci and "node --check" in ci and "build" in ci
     assert "branches: [master, main]" in ci  # auto-run on push
+
+
+def test_doc_images_automation():
+    """Docs screenshots are recomputed from the real UI on every push."""
+    script = read(ROOT / "scripts" / "make_doc_images.py")
+    shots = read(JS / "docshots.js")
+    main = read(JS / "main.js")
+    workflow = read(ROOT / ".github" / "workflows" / "doc-images.yml")
+    pins = read(ROOT / "scripts" / "requirements-docimages.txt")
+    guide = read(ROOT / "docs" / "user-guide.md")
+
+    assert "playwright==" in pins  # pinned package also pins the Chromium build
+    assert 'from "./docshots.js"' in main
+    assert "docShots: { setup: setupDocShot }" in main
+    assert "window.MV.docShots.setup" in script
+    assert "shouldAnimate = false" in shots  # captures never advance during settling
+    assert "route.abort()" in script  # external tiles/terrain/Overpass stay deterministic
+
+    filenames = {
+        "overview": "ui-overview.png",
+        "plot2d": "ui-plot2d-pane.png",
+        "timeline": "ui-timeline.png",
+        "plot3d": "ui-plot3d-pane.png",
+    }
+    for name, filename in filenames.items():
+        assert f"async {name}()" in shots
+        assert filename in script
+        assert f"images/{filename}" in guide
+        assert (ROOT / "docs" / "images" / filename).exists()
+
+    assert "branches: [master, main]" in workflow
+    assert "python scripts/make_doc_images.py" in workflow
+    assert "contents: write" in workflow
+    assert "git add -- docs/images" in workflow
+    assert "[skip ci]" in workflow  # the auto-commit must not retrigger itself

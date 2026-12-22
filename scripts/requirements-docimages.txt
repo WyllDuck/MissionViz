@@ -1,0 +1,5 @@
+# Pinned Playwright for scripts/make_doc_images.py — the pin also pins the
+# Chromium build (playwright install chromium), which keeps the rendering
+# (and therefore the docs images) stable across machines and CI runs.
+# Upgrade deliberately: bump here, reinstall, and let CI recommit the images.
+playwright==1.66.1

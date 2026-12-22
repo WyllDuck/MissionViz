@@ -75,7 +75,7 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 └── docs/                             # regular Markdown guides and reference docs
     ├── user-guide.md                 # end-user workflows and UI screenshots
     ├── developer-guide.md            # architecture, API, data model, and CI
-    ├── images/                       # UI captures referenced by the user guide
+    ├── images/                       # UI captures referenced by the user guide; auto-recomputed by CI
     ├── spec.md / schema-v1-bag.md    # product specification and recording format
     ├── requirements.md               # requirements-to-test mapping
     ├── feature-status.md             # implemented features and known limitations
@@ -508,3 +508,21 @@ When changing the bag schema or catalog, update `missionviz_msgs/msg/*.msg`, `ty
 ### 6.4 Documentation layout
 
 The README links to both guides as ordinary files in the main repository. `docs/user-guide.md` and `docs/developer-guide.md` are versioned with the code, and `docs/images/` contains the screenshots referenced by the user guide. No submodule or separate documentation checkout is required; edit these files and commit them with the related code changes.
+
+### 6.5 Automated documentation images
+
+`scripts/make_doc_images.py` regenerates every figure in user-guide section 9 from the real webapp. It starts the FastAPI server on the committed demo recording, opens headless Chromium through Playwright, and calls the deterministic states in `app/static/js/docshots.js` via `window.MV.docShots.setup(name)`. Those states fix the pane layout, playback time, light theme, and camera; they also pause every clock so the capture cannot advance while rendering settles. `main.js` only imports and exposes this hook.
+
+The driver blocks external requests (OSM/Esri tiles, ArcGIS terrain, and Overpass), except for the pinned Cesium/Chart.js/Leaflet CDN fallbacks used by development checkouts without vendored libraries. This keeps the captures reproducible and makes the overview show the real Cesium globe on the Bare ellipsoid. `scripts/requirements-docimages.txt` pins Playwright, which also pins the Chromium build; upgrade that pin deliberately and let CI recommit the resulting images.
+
+Run locally from the repository root:
+
+```bash
+python -m pip install -r scripts/requirements-docimages.txt
+python -m playwright install chromium
+python scripts/make_doc_images.py                 # all four figures into docs/images/
+python scripts/make_doc_images.py --shots overview,plot2d
+python scripts/make_doc_images.py --out /tmp/mviz-images  # optional dry-run location
+```
+
+`.github/workflows/doc-images.yml` runs the same command on every push to `master`/`main` (and on manual dispatch). Runs are serialized per branch; if any image changes, the workflow commits `docs/images/` back with `[skip ci]`, which prevents an infinite CI loop. The workflow needs `contents: write`, and the branch must allow the GitHub Actions token to push. Do not edit the PNGs manually: change the UI or the state definitions in `docshots.js`, then regenerate locally or let CI do it. Local and CI captures can differ by a few pixels because of system fonts; the CI-generated images are the reference. `test_doc_images_automation` in `tests/test_ui_contract.py` checks the script/hook/workflow wiring and stable image paths.
