@@ -179,6 +179,9 @@ pytest
 
 ## Docs & context
 
+- **Project Wiki**:
+  - [User Guide](docs/wiki/user-guide.md) — Comprehensive guide for end-users explaining all functionalities of MissionViz in depth (Globe view, KSP camera modes, 2D/3D plots, timeline, inspector, export, watch mode).
+  - [Developer Guide](docs/wiki/developer-guide.md) — Comprehensive guide for developers explaining architecture, data model (`schema-v1-bag.md`), server API reference, frontend ES modules, and testing/CI pipelines.
 - `AGENTS.md` — compressed project context (data model, API, UI map, gotchas, commands)
 - `.opencode/skills/missionviz/SKILL.md` — data-processing structure + UI style guide
 
