@@ -100,11 +100,11 @@ For local development without the vendored web libraries, `index.html` can fall 
 - **File → Open recording…** uploads a raw ROS1 `.bag` through `POST /api/recording`. The filename must end in `.bag`, and the body must be a valid MissionViz bag. A successful upload replaces the active in-memory recording and reloads the page.
 - **File → Download recording (.bag)** downloads the active file through `GET /api/recording/bag`.
 - **`python scripts/make_bag.py`** regenerates `data/recordings/invented-ascent-multipart.bag` from `missionviz_msgs/examples/write_demo_bag.py`.
-- **File → Reload** reloads the browser page. This is different from the transport-bar **⟳** button, which re-reads data from disk without a full page reload; see [Watch mode](#82-automated-disk-reloading-watch-mode).
+- **File → Reload** reloads the browser page. This is different from the bottom status bar **⟳** button, which re-reads data from disk without a full page reload; see [Watch mode](#82-automated-disk-reloading-watch-mode).
 
 ### 2.4 A first five-minute tour
 
-1. Press **Play** in the transport bar. Watch the playhead, pinned values, plots, and part markers move together.
+1. Press **Play** in the top-bar transport. Watch the playhead, pinned values, plots, and part markers move together.
 2. Click a part name in the timeline to select/follow it. Shift-click additional parts to follow their average position.
 3. Drag one numeric topic onto a pane for a time plot. Drag a second topic onto the same plot for another curve.
 4. Select two topics with the circle indicators and drag the selection onto a pane for an X-vs-Y plot. Select three numeric topics for a 3D plot.
@@ -119,7 +119,7 @@ If Cesium cannot start, MissionViz keeps the rest of the application usable. It 
 
 ### 3.1 Base maps and layers
 
-The general settings panel (select the MissionViz brand icon) and the View menu expose the following controls.
+The general settings panel (**Settings → General settings**) and the View menu expose the following controls.
 
 | Control | Behavior |
 |---|---|
@@ -333,11 +333,14 @@ The left side of the TIME row contains the **filter topics…** search box and t
 | Plain click | Seek to that time and clear the period selection |
 | Double-click inside a selection | Focus/zoom to the selected period |
 | Double-click elsewhere | Reset to the full recording window |
-| **⏮ / ⏭** beside Play | Jump to the previous/next event time or segment boundary |
+| **Start / End** (outer transport buttons) | Jump to the selected period's bounds, or to the recording start/end when no period is selected |
+| **Previous / Next** beside Play | Jump to the previous/next event time or segment boundary |
+| **Play/Pause** | Start or pause the synchronized playback clock |
+| **Loop** | Toggle Loop/Once; the Mode selector also provides Backwards playback |
 | Playhead `T+…s` pill | Shows the exact current time and stays clamped inside the lane |
-| Rate and mode selectors | Choose playback multiplier and Loop/Once/Backwards behavior |
+| **Rate / Mode** selectors in the top bar | Rates: 1×, 10×, 20×, 60×, 100×, 200×, 240×, 600×; modes: Loop/Once/Backwards |
 
-While playing or seeking, the visible time window auto-centers on the playhead, clamped at the recording boundaries. If a period is selected, playback is clamped/looped inside that period. Selection also updates linked globe tracks, 2D/3D plots, event markers, topic dots, and lifetime-line highlighting.
+The transport and both selectors are in the **top bar**. The **28 px bottom status bar** keeps Playing/Paused, `T+…`, the current rate, and mode on the left, with theme and recording-reload controls on the right. While playing or seeking, the visible time window auto-centers on the playhead, clamped at the recording boundaries. If a period is selected, playback is clamped/looped inside that period. Selection also updates linked globe tracks, 2D/3D plots, event markers, topic dots, and lifetime-line highlighting.
 
 ### 6.6 Compact mode
 
@@ -349,12 +352,14 @@ The right panel is a **single-target inspector**. `settings.js` dispatches the c
 
 | Inspector target | How to select it | What you can edit |
 |---|---|---|
-| **General** | Click the MissionViz brand icon | Theme, base map, terrain, graticule, buildings, density, HUD topic picker, recording summary, pinned topics |
+| **General** | **Settings → General settings** | Theme, base map, terrain, graticule, buildings, density, HUD topic picker, recording summary, pinned topics |
 | **View tab** | Click a view tab | Tab name and color; tab layout is persisted |
 | **Time** | Click the TIME row | Compact mode, visible time window, density |
 | **Part** | Click a part name | Color, globe visibility, trace, metadata |
 | **Topic** | Click a topic row | Color, units, pin state, type/lifetime/value information |
 | **Pane** | Click a pane header | The selected tool's own props: curves/axes, limits, events, selection mode, color-by, camera, and export |
+
+Checkboxes use the same custom control throughout the app: a saturated blue fill and clear checkmark in the light theme, with a brighter blue fill and dark checkmark in the dark theme. Hover, keyboard-focus, disabled, and forced-colors states are also styled.
 
 ### 7.1 Pinned live values
 
@@ -396,11 +401,11 @@ MissionViz supports a notebook/recompute workflow:
 1. A producer writes a new ROS1 `.bag` atomically (temporary file plus `os.replace`).
 2. `app/watcher.py` polls the active file's MD5, size, and mtime every two seconds.
 3. On a change, the server re-opens the bag, computes a diff, and broadcasts an SSE **`event: bag`** on `GET /api/watch`.
-4. The browser either reloads data automatically or marks the transport-bar **⟳** button as stale.
+4. The browser either reloads data automatically or marks the bottom status bar **⟳** button as stale.
 
 The diff reports added/removed topics, per-topic old/new time ranges and message counts, duration, event count, and bag identity. With **auto-refresh** enabled (`mviz-autorefresh`), `reloadData()` fetches the new catalog and all series before swapping `state.rec`, then rebuilds the timeline, panels, and viewports **in place**. Pane layout, plots, selections, pins, theme, and HUD picks are preserved where their topics still exist; references to vanished topics are dropped. A toast summarizes the diff. With auto-refresh off, the ⟳ button receives a badge and you choose when to reload.
 
-The transport-bar **⟳** calls `POST /api/reload` and then performs the same in-place data refresh. **File → Reload** is a full browser page reload. Uploading a new recording also reloads the page after the upload succeeds.
+The bottom status bar **⟳** calls `POST /api/reload` and then performs the same in-place data refresh. **File → Reload** is a full browser page reload. Uploading a new recording also reloads the page after the upload succeeds.
 
 For reliable watching, producers should never expose a half-written bag. The supplied `Rosbag` builder writes to `<name>.bag.tmp` and atomically renames it only after a successful close.
 
@@ -412,7 +417,7 @@ The following images are bundled with the project documentation and use the incl
 
 ![MissionViz main console with map fallback](images/ui-overview.png)
 
-The capture shows the menu/transport bars, view tab, map pane with recorded tracks, right settings panel, and bottom timeline. In a normal WebGL-enabled browser, the map pane is the Cesium 3D globe with the camera and layer controls described above.
+The capture shows the top menu and six-action transport with Rate/Mode selectors, the view tab, map pane with recorded tracks, right settings panel, bottom timeline, and the 28 px status bar with its left-aligned `T+`/rate readout. In a normal WebGL-enabled browser, the map pane is the Cesium 3D globe with the camera and layer controls described above.
 
 ### Figure 2 — 2D multi-curve plot with dual Y axes
 
@@ -440,7 +445,7 @@ Three numeric topics form the green/blue/red axes in drop order. The custom canv
 |---|---|
 | **Map (fallback)** or **2D globe (fallback)** | WebGL/WebGL2 is unavailable or blocked. Enable graphics acceleration/WebGL in the browser, then reload. Timeline and plots remain usable without it. |
 | Globe is bare or tiles/buildings/terrain are missing | Those layers need internet. Select **Bare** for deliberate offline use; check tile/Overpass/ArcGIS connectivity for online layers. |
-| A regenerated bag does not appear | Restart the development server after running `scripts/make_bag.py`, or use the transport-bar ⟳/auto-refresh workflow for an atomically replaced active bag. |
+| A regenerated bag does not appear | Restart the development server after running `scripts/make_bag.py`, or use the bottom status bar ⟳/auto-refresh workflow for an atomically replaced active bag. |
 | A topic cannot be plotted | Text and quaternion topics are not ordinary scalar curves. A 3D axis also rejects binary `{0,1}` and non-finite/non-numeric data. |
 | A drop does not create the expected plot | One topic makes a time plot, two make X-vs-Y, and three numeric topics make 3D. More than three selected topics are not auto-plotted. The workspace supports four panes. |
 | `localhost` does not connect | Try `http://127.0.0.1:8000`, especially with container port forwarding on Linux. |

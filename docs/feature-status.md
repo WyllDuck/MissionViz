@@ -64,7 +64,7 @@ Last updated: 2026-12-11. Statuses: ✅ done & browser-verified · 🟡 partial 
 | Segmented pill buttons, blue primary actions | ✅ | theme/map/density pills, blue Play + "Reset cameras" |
 | Bottom-left profile plot, bottom-center view tabs | ✅ | floating alt-profile pane, Home/Top/Orbit tabs (cockpit overlay removed 2026-12-12) |
 | Minimizable sidebar and timebar | ✅ | ⟨ button + rail; ▾ timebar button (compact) |
-| Slim top bar | ✅ | menubar + transport merged into one 33 px row (was 74 px) |
+| Wrapping top bar + compact bottom status bar | ✅ | menus + six-action SVG transport + rate/mode in the top bar; left-aligned T+/rate status and recording controls in a 28 px bottom bar |
 | Events as colored shapes (circle/square/triangle/…) customizable per sublevel, top-4 when collapsed, drag&drop to order | ✅ | one sublevel per event `kind`, 8 shapes + color picker (right-click), legend chips draggable, collapsed (or compact mode) shows top 4 only |
 
 ## UI refinements (2026-12-11 round 2)
@@ -74,7 +74,8 @@ Last updated: 2026-12-11. Statuses: ✅ done & browser-verified · 🟡 partial 
 | Expanded timebar = half the screen height | ✅ | `#app` row `50vh` (compact → auto) |
 | Event icons overflow fixed, event sublevels 70% taller | ✅ | 25 px sublevels, 13 px icons, `overflow:hidden` |
 | Colliding event names hidden, hover reveals full name | ✅ | `.ev-name.faded {opacity:0}`, hover → 1 + bg |
-| Day/night toggle as icon + MissionViz logo | ✅ | inline SVG logo in `#brand`; sun/moon icon button (CSS-driven by theme) |
+| Day/night toggle as icon; top MissionViz brand removed | ✅ | sun/moon button in the compact bottom bar; General settings remains available through **Settings → General settings** |
+| Custom theme-aware checkboxes | ✅ | shared `input[type="checkbox"]` styling: saturated blue light theme, brighter blue/dark check in night theme, hover/focus/disabled/forced-colors states |
 | Top-left 3D overlay customizable: click HUD → settings topic picker; topics stack as name + value@T + units; translucent box, highlight on hover. No default T+/altitude — starts empty | ✅ | `#hud` (z-50, dark translucent, hover ring), `mviz-hud`, settings "HUD overlay" section, `renderHudTopics` in `clock.js` |
 | Timebar left column: type icon + name + units per topic (position/quaternion/float/int/bool/text/image/sound/…) | ✅ | `topicDtype` + `typeIcon` in `state.js`, shown in every topic row |
 

@@ -18,6 +18,10 @@
   --seg: #eef1f5;
   --hud-bg: rgba(255, 255, 255, 0.92);
   --shadow: 0 1px 3px rgba(16, 24, 40, 0.12);
+  --checkbox-bg: #ffffff;
+  --checkbox-border: #8b98a9;
+  --checkbox-checked: #2563eb;
+  --checkbox-mark: #ffffff;
 }
 
 [data-theme="night"] {
@@ -35,6 +39,10 @@
   --seg: #262b33;
   --hud-bg: rgba(30, 33, 38, 0.92);
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  --checkbox-bg: #1c2127;
+  --checkbox-border: #778397;
+  --checkbox-checked: #60a5fa;
+  --checkbox-mark: #101827;
 }
 
 * {
@@ -80,14 +88,14 @@ body {
   display: grid;
   height: 100vh;
   grid-template-columns: minmax(0, 1fr) 300px;
-  /* topbar, tab bar, main view, timeline, and compact playback bar */
-  grid-template-rows: minmax(34px, auto) 26px minmax(0, 1fr) minmax(160px, 40vh) 34px;
+  /* topbar, tab bar, main view, timeline, and compact status bar */
+  grid-template-rows: minmax(34px, auto) 26px minmax(0, 1fr) minmax(160px, 40vh) 28px;
 }
 
 /* compact timebar: the row shrinks to just time + segments + events (top 4
    event sublevels) so the 3D view gains the freed vertical space */
 #app.compact-tl {
-  grid-template-rows: minmax(34px, auto) 26px minmax(0, 1fr) auto 34px;
+  grid-template-rows: minmax(34px, auto) 26px minmax(0, 1fr) auto 28px;
 }
 
 #app.hide-sidebar {
@@ -129,22 +137,22 @@ body {
 }
 
 #app.hide-timeline {
-  grid-template-rows: minmax(34px, auto) 26px minmax(0, 1fr) 0 34px;
+  grid-template-rows: minmax(34px, auto) 26px minmax(0, 1fr) 0 28px;
 }
 
 #app.hide-timeline #timeline {
   display: none;
 }
 
-/* ---------- compact bottom playback / recording bar ---------- */
+/* ---------- compact bottom status / recording bar ---------- */
 #bottombar {
   grid-column: 1 / -1;
   grid-row: 5;
-  height: 34px;
+  height: 28px;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 6px;
+  gap: 8px;
+  padding: 0 8px;
   overflow-x: auto;
   overflow-y: hidden;
   background: var(--panel);
@@ -152,45 +160,44 @@ body {
   z-index: 300;
 }
 #bottombar .bottom-icon {
-  width: 28px;
-  min-width: 28px;
-  height: 26px;
+  width: 26px;
+  min-width: 26px;
+  height: 22px;
   padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
-}
-#bottombar #btn-play {
-  min-width: 28px;
-}
-#bottombar .bottom-select select {
-  width: 48px;
-  padding: 2px 1px;
-  font-size: 10px;
-}
-#bottombar #sel-mode {
-  width: 62px;
+  font-size: 11px;
 }
 #bottombar #status {
-  margin-left: 0;
+  margin: 0 8px 0 0;
   flex: 1 1 auto;
   color: var(--text);
   font-size: 11px;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
+  text-align: left;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
 }
+#bottom-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
 #bottombar .bottom-status {
-  width: 24px;
-  min-width: 24px;
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
   padding: 0;
 }
 #bottombar .status-dot {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: #22c55e;
   box-shadow: 0 0 0 2px color-mix(in srgb, #22c55e 25%, transparent);
@@ -207,11 +214,12 @@ body {
 #bottombar .bottom-auto {
   display: inline-flex;
   align-items: center;
+  gap: 5px;
   padding: 0 2px;
-}
-#bottombar .bottom-auto input {
-  accent-color: var(--accent);
-  margin: 0;
+  color: var(--dim);
+  font-size: 10px;
+  white-space: nowrap;
+  cursor: pointer;
 }
 #bottombar .bottom-selection {
   display: flex;
@@ -222,11 +230,11 @@ body {
   white-space: nowrap;
 }
 #bottombar .bottom-selection input {
-  padding: 2px;
+  padding: 1px 2px;
   font-size: 10px;
 }
 
-/* ---------- slim top bar: navigation and branding only ---------- */
+/* ---------- top bar: menus, playback transport, rate, and mode ---------- */
 #topbar {
   grid-column: 1 / -1;
   grid-row: 1;
@@ -310,29 +318,105 @@ body {
   margin: 4px 2px;
 }
 
-/* ---------- toolbar (inside the top bar, right of the menus) — wraps on narrow
-   windows instead of overflow:hidden clipping the time indicator off-screen ---------- */
+/* ---------- toolbar (right of the menus) — wraps instead of clipping controls ---------- */
 #toolbar {
-  flex: 1;
+  flex: 1 1 420px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   align-content: center;
-  gap: 2px 6px;
-  padding: 2px 10px;
+  gap: 3px 8px;
+  padding: 2px 8px;
   min-width: 0;
 }
 
-#brand {
-  font-weight: 600;
-  font-size: 13px;
-  margin-right: 8px;
-  color: var(--text);
+#transport {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel2);
+}
+#transport .transport-icon {
+  width: 30px;
+  min-width: 30px;
+  height: 26px;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dim);
+}
+#transport .transport-icon:hover {
+  border-color: var(--line);
+  background: var(--hover);
+  color: var(--accent);
+}
+#transport .transport-icon:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+#transport .transport-icon:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+#transport .transport-icon:disabled:hover {
+  border-color: transparent;
+  background: transparent;
+  color: var(--dim);
+}
+#transport .transport-svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+#transport #btn-play {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+#transport #btn-play:hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  filter: brightness(1.08);
+}
+#transport #btn-play .icon-play {
+  display: none;
+}
+#transport #btn-play[data-playing="false"] .icon-play {
+  display: block;
+}
+#transport #btn-play[data-playing="false"] .icon-pause {
+  display: none;
+}
+#transport #btn-loop[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: var(--sel);
+  color: var(--accent);
+}
+#toolbar .transport-setting {
+  flex: 0 0 auto;
+  gap: 5px;
+  font-size: 11px;
   white-space: nowrap;
 }
-
-#brand .accent {
-  color: var(--accent);
+#toolbar .transport-setting select {
+  padding: 3px 5px;
+  background: var(--panel2);
+  font-size: 11px;
+}
+#sel-rate {
+  width: 74px;
+}
+#sel-mode {
+  width: 82px;
 }
 
 .dim {
@@ -374,10 +458,6 @@ select:focus-visible {
   font-weight: 600;
 }
 
-#btn-play {
-  min-width: 86px;
-}
-
 /* bag reload: ⟳ button gets a badge dot when new data is available on disk */
 #btn-refresh {
   position: relative;
@@ -403,10 +483,6 @@ select:focus-visible {
 
 @keyframes mviz-spin {
   to { transform: rotate(360deg); }
-}
-
-#chk-autorefresh {
-  accent-color: var(--accent);
 }
 
 .btn-primary:hover,
@@ -437,14 +513,6 @@ select:focus-visible {
   text-overflow: ellipsis;
   min-width: 0;
   flex: 0 1 auto;
-}
-
-/* skip buttons sit with the play button */
-#btn-skip-prev,
-#btn-skip-next {
-  font-size: 13px;
-  line-height: 1.4;
-  padding: 3px 8px;
 }
 
 /* ---------- right: settings / inspector panel ---------- */
@@ -532,8 +600,63 @@ select:focus-visible {
   cursor: pointer;
 }
 
-.chk input {
-  accent-color: var(--accent);
+/* Custom checkboxes: saturated, theme-aware, and consistent across Brave/Chromium. */
+input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--checkbox-border);
+  border-radius: 4px;
+  background-color: var(--checkbox-bg);
+  cursor: pointer;
+  vertical-align: middle;
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+input[type="checkbox"]::after {
+  content: "";
+  width: 4px;
+  height: 7px;
+  margin-top: -2px;
+  border-right: 2px solid var(--checkbox-mark);
+  border-bottom: 2px solid var(--checkbox-mark);
+  transform: rotate(45deg) scale(0);
+  transition: transform 100ms ease;
+  pointer-events: none;
+}
+input[type="checkbox"]:checked {
+  border-color: var(--checkbox-checked);
+  background-color: var(--checkbox-checked);
+}
+input[type="checkbox"]:checked::after {
+  transform: rotate(45deg) scale(1);
+}
+input[type="checkbox"]:hover {
+  border-color: var(--checkbox-checked);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--checkbox-checked) 14%, transparent);
+}
+input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+input[type="checkbox"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+@media (forced-colors: active) {
+  input[type="checkbox"] {
+    appearance: auto;
+    -webkit-appearance: auto;
+  }
+  input[type="checkbox"]::after {
+    display: none;
+  }
 }
 
 #btn-reset-cam {
@@ -1099,21 +1222,11 @@ select:focus-visible {
   border-color: var(--accent);
 }
 
-/* logo + day/night icon in the top bar */
-#brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-#brand .logo {
-  flex: 0 0 auto;
-}
-
+/* day/night icon in the compact bottom bar */
 #btn-theme {
   display: inline-flex;
   align-items: center;
-  padding: 3px 7px;
+  padding: 2px 5px;
 }
 
 [data-theme="light"] #btn-theme .moon {
@@ -1433,10 +1546,7 @@ select:focus-visible {
 }
 
 .tl-label .part-vis {
-  accent-color: var(--accent);
-  width: 13px;
-  height: 13px;
-  margin: 0;
+  flex: 0 0 auto;
 }
 
 .tl-label .part-toggle {

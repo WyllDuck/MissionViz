@@ -3,11 +3,29 @@ import { applyTheme } from './theme.js';
 import { applyClockConfig, seek, updateHud } from './clock.js';
 import { renderTimeSel, prevMarker, nextMarker } from './timebar.js';
 import { uploadBag } from './api.js';
+
+function syncModeControls() {
+  const modeSel = document.getElementById("sel-mode");
+  const loopButton = document.getElementById("btn-loop");
+  if (modeSel) modeSel.value = state.mode;
+  if (!loopButton) return;
+  const looping = state.mode === "loop";
+  const label = looping
+    ? "Loop playback — click to play once"
+    : state.mode === "once"
+      ? "Play once — click to loop"
+      : "Backwards playback — click to loop";
+  loopButton.setAttribute("aria-pressed", String(looping));
+  loopButton.setAttribute("aria-label", label);
+  loopButton.title = label;
+}
+
 function applyMode() {
   const dur = state.rec.duration_s;
   applyClockConfig();
   if (state.mode === "back" && state.currentT < dur * 0.5) seek(state.timeSel ? state.timeSel.t1 : dur);
   else if (state.mode !== "back" && state.currentT >= dur - 1e-6) seek(state.timeSel ? state.timeSel.t0 : 0);
+  syncModeControls();
 }
 
 function wireToolbar() {
@@ -28,19 +46,28 @@ function wireToolbar() {
     const m = nextMarker(state.currentT);
     if (m !== null) seek(m);
   });
-  document.getElementById("btn-reset").addEventListener("click", () => seek(0));
-  document.getElementById("sel-rate").addEventListener("change", (e) => {
+  // Start/End use the selected period when present; seek() also clamps to it.
+  document.getElementById("btn-reset").addEventListener("click", () => seek(state.timeSel ? state.timeSel.t0 : 0));
+  document.getElementById("btn-end").addEventListener("click", () => seek(state.timeSel ? state.timeSel.t1 : state.rec.duration_s));
+  const rateSel = document.getElementById("sel-rate");
+  rateSel.value = String(state.rate);
+  rateSel.addEventListener("change", (e) => {
     state.rate = Number(e.target.value) || 20;
     applyMode();
   });
   const modeSel = document.getElementById("sel-mode");
-  modeSel.value = state.mode;
   modeSel.addEventListener("change", (e) => {
     state.mode = e.target.value;
     localStorage.setItem("mviz-mode", state.mode);
     applyMode();
   });
-  // exact current time, typeable to seek
+  document.getElementById("btn-loop").addEventListener("click", () => {
+    state.mode = state.mode === "loop" ? "once" : "loop";
+    localStorage.setItem("mviz-mode", state.mode);
+    applyMode();
+  });
+  syncModeControls();
+  // hidden exact-time input remains synchronized for scripted callers
   document.getElementById("inp-time").addEventListener("change", (e) => {
     const v = parseFloat(e.target.value);
     if (!isNaN(v)) seek(Math.min(state.rec.duration_s, Math.max(0, v)));

@@ -123,24 +123,23 @@ function seek(t) {
 
 function updateHud(t) {
   // the HUD overlay shows ONLY the user-picked topics (table below the head);
-  // T+ time / vehicle altitude live in the top toolbar, not here anymore
+  // T+ time / playback rate live in the bottom status bar, not here anymore
   if (state.master) {
     try {
       const clock = state.master.clock;
-      const themeLabel = state.theme === "night" ? "Dark" : "Light";
       const zoomed = state.tView.t0 > 0 || state.tView.t1 < state.rec.duration_s;
       const win = zoomed ? ` · win T+${state.tView.t0.toFixed(0)}–${state.tView.t1.toFixed(0)}s` : "";
       const modeLabel = state.mode === "loop" ? "Loop" : state.mode === "once" ? "Once" : "Back";
       const sel = state.timeSel ? ` · sel T+${state.timeSel.t0.toFixed(0)}–${state.timeSel.t1.toFixed(0)}s` : "";
       document.getElementById("status").textContent =
-        `${clock.shouldAnimate ? "Playing" : "Paused"} · T+ ${t.toFixed(1)} s · ${themeLabel} · ${Math.abs(clock.multiplier)}× · ${modeLabel}${win}${sel}`;
+        `${clock.shouldAnimate ? "Playing" : "Paused"} · T+ ${t.toFixed(1)} s · ${Math.abs(clock.multiplier)}× · ${modeLabel}${win}${sel}`;
       const playButton = document.getElementById("btn-play");
-      playButton.textContent = clock.shouldAnimate ? "❚❚" : "▶";
+      playButton.dataset.playing = String(clock.shouldAnimate);
       playButton.title = clock.shouldAnimate ? "Pause" : "Play";
       playButton.setAttribute("aria-label", clock.shouldAnimate ? "Pause" : "Play");
     } catch (_) { /* master viewer being torn down */ }
   }
-  // exact time on top, editable (type to seek); selection bounds editable too
+  // Keep the hidden exact-time input and editable selection bounds synchronized.
   const inpT = document.getElementById("inp-time");
   if (inpT && document.activeElement !== inpT) inpT.value = t.toFixed(1);
   const selSpan = document.getElementById("sel-time");

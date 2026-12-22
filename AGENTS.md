@@ -29,14 +29,14 @@ container. Post-processing only — no simulation, no live streams, no control.
 │   ├── bagstore.py                   # rosbags Reader wrapper: catalog + windowed columnar reads (rostopic list/echo)
 │   ├── encode.py                     # binary wire envelope (uint32 header len + JSON header + raw f8 columns)
 │   └── cache.py                      # LRU for parsed windows
-│   ├── static/index.html             # shell: topbar(menus+transport), sidebar(right), viewports, timeline
+│   ├── static/index.html             # shell: topbar(menus+transport+rate/mode), sidebar(right), viewports, timeline, 28px bottom status
 │   ├── static/style.css              # themes via CSS vars on <html data-theme="light|night">
 │   └── static/js/                    # frontend as ES modules (no build step; package.json {type:module} lets node --check parse them, recursive)
-│   ├── main.js                       # entry/orchestrator only: boot + sets state.inspector targets (brand icon, tabs, time, panes)
+│   ├── main.js                       # entry/orchestrator only: boot + sets state.inspector targets (Settings menu, tabs, time, panes)
 │   ├── api.js                        # the ONLY backend import path (fetchCatalog, loadSeries/loadAllSeries, reloadBag, watchBag, uploadBag, downloadBag)
 │   ├── state.js / clock.js / ctxmenu.js / selection.js / theme.js / toolbar.js / menubar.js / settings.js / general.js / tabs.js / timebar.js / watch.js / reload.js / exportpane.js
 │   ├── settings.js                   # settings DISPATCHER only: renderProperties() switches state.inspector.kind → owning module
-│   ├── general.js                    # general config UI (shown for inspector kind "general", selected via the brand icon)
+│   ├── general.js                    # general config UI (shown for inspector kind "general", selected via Settings → General settings)
 │   ├── timebar.js                    # timeline (its own file) + owns time/part/topic inspector UIs; imports api.js
 │   ├── tabs.js                       # view tabs (tab bar, mviz-tabs persistence, YAML view-config export, tab props UI)
 │   ├── exportpane.js                 # per-pane export: PNG/JPG (all panes), CSV/SVG (plots)
@@ -55,7 +55,7 @@ container. Post-processing only — no simulation, no live streams, no control.
 │   ├── timebar.js                    # bottom timeline: parts/topics rows, segments, event sublevels, time zoom/selection
 │   ├── clock.js                      # master clock, tick, seek, HUD overlay
 │   ├── settings.js                   # right settings/inspector panel (pills, pinned, properties, pane props)
-│   ├── menubar.js / theme.js / toolbar.js  # top bar menus, theming, transport + File>Open
+│   ├── menubar.js / theme.js / toolbar.js  # menus, top transport/rate/mode, bottom theme/status + File>Open
 │   └── package.json                  # {"type":"module"} so `node --check` parses the modules as ESM
 ├── tests/test_api.py                 # pytest: bag API tests (TestClient) — windows, decimation, ETag/304, upload/reload/watch
 ├── tests/test_ui_contract.py         # pytest: requirements contract (DOM/CSS hooks, JS exports, routes, packaging, CI wiring)
@@ -152,16 +152,19 @@ series (binary → typed arrays → the same `series` object shape as before: `{
   `X/Y selected` counter; no "TIME" text anymore. The playhead **auto-centers** the time window
   while playing/seeking (`centerTimeView` in `clock.js`, clamped at 0/end) and carries a **time
   pill** (`#ph-time`, `T+…s`, clamped into the lane); ⏮/⏭ skip buttons (prev/next event or segment
-  boundary, `timebar.js prevMarker/nextMarker`) live in the **top bar next to Play**
-  (`#btn-skip-prev/next`, wired in `toolbar.js`, enabled in `updatePlayhead`). Time-axis labels use a
-  pixel-aware step (`niceStep(w, laneW/w)`) so they never overlap; the toolbar wraps
-  (`#toolbar { flex-wrap: wrap }`, topbar row `minmax(34px,auto)`) so the `T+ [time] s` indicator
-  is never clipped on narrow windows.
+  boundary, `timebar.js prevMarker/nextMarker`) live in the **top transport** between Start and Play/Next/End;
+  the full order is **Start → Previous → Play/Pause → Next → End → Loop**, followed by Rate and Mode.
+  Start/End respect `state.timeSel`; Loop toggles Loop/Once and syncs `#btn-loop[aria-pressed]` with
+  `#sel-mode` (Backwards remains available there). Buttons are wired in `toolbar.js`; previous/next are
+  enabled in `updatePlayhead`. Time-axis labels use a pixel-aware step (`niceStep(w, laneW/w)`) so they
+  never overlap; the toolbar wraps (`#toolbar { flex-wrap: wrap }`, topbar row `minmax(34px,auto)`) so
+  transport/rate/mode are never clipped. The **28 px bottom status bar** keeps Playing/Paused, `T+`,
+  current rate, and mode left-aligned in `#status` (truncated on narrow windows), with theme/reload on the right.
   Segment clicks store `timeSel.name` (shown as the highlight label on plots).
 - **Inspector = single target, dispatched**: `state.inspector = { kind: "general"|"tab"|"time"|"part"|"topic"|"pane" }`.
   `settings.js renderProperties()` only switches on the kind and delegates — general sections
-  (`#sec-general`) are visible only for "general" (brand icon in the topbar selects it and
-  un-minimizes the sidebar); tab → `renderTabProps` (tabs.js); time → `renderTimeProps`
+  (`#sec-general`) are visible only for "general" (**Settings → General settings** selects it and
+  un-minimizes the sidebar; the old top brand/logo is removed); tab → `renderTabProps` (tabs.js); time → `renderTimeProps`
   (timebar.js; TIME row click selects it, the ▾ chip toggles compact); part/topic →
   `renderPartProps`/`renderTopicProps` (timebar.js); pane → `pane.tool.props(el)` — the plot
   tool's own settings UI in its file under `plotting_tools/`.
@@ -286,7 +289,8 @@ podman build -t missionviz-mvp . && podman run -d --name missionviz -p 8000:8000
 10. ✅ Event shapes: sublevel per event `kind`, 8 SVG shapes + color picker (right-click legend chip
     or marker), legend chips drag&drop to reorder (`mviz-evorder`), collapsed/compact shows top 4
     sublevels only; overlapping event names fade. NED widget click → NED/ENU/ECEF (`mviz-ned`).
-    Slim single-row topbar (34 px). Compact timebar frees its grid row (`#app.compact-tl`).
+    Wrapping topbar with six-action SVG transport + Rate/Mode; 28 px bottom status bar with left T+/rate readout.
+    Custom theme-aware checkboxes replace native accent rendering. Compact timebar frees its grid row (`#app.compact-tl`).
     Floating panes re-expand the grid (`layoutGrid()`). Pane-header click → inspector shows plot
     settings (curves: color/axis/remove, points toggle; 3D: axes list). Full report: `docs/feature-status.md`.
 

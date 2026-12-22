@@ -1,7 +1,7 @@
 // settings.js — the settings panel DISPATCHER only. It never builds feature UI:
 // renderProperties() switches on state.inspector.kind and delegates to the module
 // that owns the selected target:
-//   general -> general.js        (brand icon in the topbar selects this)
+//   general -> general.js        (Settings → General settings selects this)
 //   tab     -> tabs.js           (selecting a view tab)
 //   time    -> timebar.js        (clicking the TIME row)
 //   part    -> timebar.js        (part row in the timeline)

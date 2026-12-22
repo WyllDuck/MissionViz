@@ -1,5 +1,5 @@
 // general.js — the GENERAL configuration UI (shown when the inspector target is
-// "general", i.e. after clicking the MissionViz brand icon). settings.js only
+// "general", selected through Settings → General settings). settings.js only
 // dispatches here; this module owns the general settings.
 import { state, topicKey, topicColor, topicDtype, topicValueAt, typeIcon, globePanes } from './state.js';
 import { renderHudTopics } from './clock.js';
@@ -148,5 +148,5 @@ export function renderGeneralInspector(el) {
     `<div class="prop-head">General</div>` +
     `<div class="hint">Display, map, density, HUD and recording sections are above.
      Select a view tab, the TIME row, a part/topic row, or a plot pane to edit
-     that target here — click the MissionViz logo (top left) to come back.</div>`;
+     that target here — use Settings → General settings to come back.</div>`;
 }

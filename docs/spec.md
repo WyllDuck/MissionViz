@@ -132,10 +132,11 @@ model; server-side downsampling bounds data volume, so ECharts' raw-speed edge
 matters less); Vite. Apache-2.0. Rust: not in v1; replace hot modules with
 PyO3/maturin only when profiling shows a need.
 
-**UI layout (Foxglove-style):** top toolbar (play/pause, speed, time); left tree =
-topics grouped by part; center = Cesium globe with live parts; right = linked
-plot panels; bottom = timeline with three bands (segment bar, event markers,
-topic rows with lifetime bars). Right-click a part anywhere → scoped session in a
+**UI layout (Foxglove-style):** top toolbar (Start/Previous/Play/Next/End/Loop,
+speed, mode) plus a compact bottom status bar (time, rate, recording state); left
+tree = topics grouped by part; center = Cesium globe with live parts; right =
+linked plot panels; bottom = timeline with three bands (segment bar, event
+markers, topic rows with lifetime bars). Right-click a part anywhere → scoped session in a
 new window + isolate / export-part-bundle actions.
 
 ---

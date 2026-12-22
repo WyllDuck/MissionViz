@@ -51,15 +51,10 @@ async function start() {
   buildTimeline(rec);
   renderPinned();
   renderProperties();
-  // the brand icon selects the GENERAL configuration in the settings panel
-  // (and reopens the sidebar if minimized)
-  document.getElementById("brand").addEventListener("click", () => {
-    if (!state.showSidebar) toggleSidebar(true);
-    setInspector({ kind: "general" });
-  });
+  // General is the initial inspector target; Settings → General settings returns here.
   setInspector({ kind: "general" });
   // HUD starts empty: only topics the user picks in the settings picker appear
-  // (the T+ time / vehicle altitude live in the top toolbar, not in the overlay)
+  // (the T+ time / playback rate live in the bottom status bar, not in the overlay)
   renderHudTopics();
   wireHud(); // HUD drag/minimize/click-to-pick-topics
   document.getElementById("app").classList.toggle("hide-sidebar", !state.showSidebar);

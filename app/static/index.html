@@ -35,15 +35,48 @@
     <div id="topbar">
       <div id="menubar"></div>
       <div id="toolbar">
-        <span id="brand" title="MissionViz">
-          <svg class="logo" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true">
-            <circle cx="16" cy="16" r="6.5" fill="var(--accent)"/>
-            <ellipse cx="16" cy="16" rx="14" ry="5.2" fill="none" stroke="var(--dim)" stroke-width="1.4" transform="rotate(-24 16 16)"/>
-            <path d="M27.5 6.5 l2.6 2.6 -5.2 1.4 z" fill="var(--danger)"/>
-            <circle cx="27.9" cy="7.4" r="1.1" fill="var(--text)"/>
-          </svg>
-          <span class="accent">MissionViz</span><span class="dim"> — Flight Console v1.0</span>
-        </span>
+        <div id="transport" role="group" aria-label="Playback transport">
+          <button id="btn-reset" class="transport-icon" type="button" title="Go to the start of the selected period (or T+0)" aria-label="Go to start">
+            <svg class="transport-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 5v14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M19 5 8 12l11 7z" fill="currentColor"/></svg>
+          </button>
+          <button id="btn-skip-prev" class="transport-icon" type="button" title="Skip to previous event / segment boundary" aria-label="Previous marker">
+            <svg class="transport-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 5l11 7-11 7z" fill="currentColor"/><path d="M19 5v14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+          </button>
+          <button id="btn-play" class="btn-primary transport-icon transport-play" type="button" title="Play / pause" aria-label="Play / pause" data-playing="true">
+            <svg class="transport-svg icon-play" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+            <svg class="transport-svg icon-pause" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/></svg>
+          </button>
+          <button id="btn-skip-next" class="transport-icon" type="button" title="Skip to next event / segment boundary" aria-label="Next marker">
+            <svg class="transport-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 5v14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg>
+          </button>
+          <button id="btn-end" class="transport-icon" type="button" title="Go to the end of the selected period (or the recording)" aria-label="Go to end">
+            <svg class="transport-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 5l11 7-11 7z" fill="currentColor"/><path d="M19 5v14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+          </button>
+          <button id="btn-loop" class="transport-icon loop-toggle" type="button" title="Loop playback — click to play once" aria-label="Loop playback — click to play once" aria-pressed="true">
+            <svg class="transport-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></g></svg>
+          </button>
+        </div>
+        <label class="ctl transport-setting" title="Playback rate">
+          <span>Rate</span>
+          <select id="sel-rate" aria-label="Playback rate">
+            <option value="1">1×</option>
+            <option value="10">10×</option>
+            <option value="20" selected>20×</option>
+            <option value="60">60×</option>
+            <option value="100">100×</option>
+            <option value="200">200×</option>
+            <option value="240">240×</option>
+            <option value="600">600×</option>
+          </select>
+        </label>
+        <label class="ctl transport-setting" title="Playback mode">
+          <span>Mode</span>
+          <select id="sel-mode" aria-label="Playback mode">
+            <option value="loop" selected>Loop</option>
+            <option value="once">Once</option>
+            <option value="back">Backwards</option>
+          </select>
+        </label>
       </div>
     </div>
     <div id="tabbar"></div>
@@ -64,7 +97,7 @@
     <div id="sidebar">
       <div class="side-head"><span class="side-title">Settings</span><button id="btn-side-min" title="Minimize panel">⟨</button></div>
       <!-- general configuration: visible only while the inspector target is "general"
-           (selected by clicking the MissionViz brand icon in the topbar) -->
+           (selected through Settings → General settings in the top menu) -->
       <div id="sec-general">
       <div class="side-sec">
         <div class="tree-title">Display</div>
@@ -110,41 +143,23 @@
     </div>
     <div id="sidebar-rail" title="Show the settings panel"><button id="btn-side-open">▸</button></div>
     <div id="timeline"></div>
-    <div id="bottombar" aria-label="Playback and recording controls">
-      <button id="btn-play" class="btn-primary bottom-icon" type="button" title="Play / pause" aria-label="Play / pause">❚❚</button>
-      <button id="btn-skip-prev" class="bottom-icon" type="button" title="Skip to previous event / segment boundary" aria-label="Previous marker">⏮</button>
-      <button id="btn-skip-next" class="bottom-icon" type="button" title="Skip to next event / segment boundary" aria-label="Next marker">⏭</button>
-      <button id="btn-reset" class="bottom-icon" type="button" title="Back to T+0" aria-label="Reset playback">↺</button>
+    <div id="bottombar" aria-label="Playback status and recording controls">
       <span id="status" aria-live="polite"></span>
-      <label class="bottom-select" title="Playback rate">
-        <select id="sel-rate" aria-label="Playback rate">
-          <option value="1">1×</option>
-          <option value="10">10×</option>
-          <option value="20" selected>20×</option>
-          <option value="60">60×</option>
-          <option value="240">240×</option>
-          <option value="600">600×</option>
-        </select>
-      </label>
-      <label class="bottom-select" title="Playback mode">
-        <select id="sel-mode" aria-label="Playback mode">
-          <option value="loop" selected>Loop</option>
-          <option value="once">Once</option>
-          <option value="back">Backwards</option>
-        </select>
-      </label>
-      <button id="btn-theme" class="bottom-icon" type="button" title="Toggle day / night theme" aria-label="Toggle day / night theme">
-        <svg class="sun" viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="4.4" fill="currentColor"/><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5 5l1.8 1.8M17.2 17.2L19 19M19 5l-1.8 1.8M6.8 17.2L5 19"/></g></svg>
-        <svg class="moon" viewBox="0 0 24 24" width="16" height="16"><path d="M20.4 14.2A8.5 8.5 0 0 1 9.8 3.6a8.5 8.5 0 0 1 10.6 10.6z" fill="currentColor"/></svg>
-      </button>
-      <button id="bag-status" class="bottom-status" type="button" data-status="current" title="Displayed data matches the ROS bag" aria-live="polite">
-        <span class="status-dot" aria-hidden="true"></span>
-      </button>
-      <button id="btn-refresh" class="bottom-icon" type="button" title="Reimport the ROS bag from disk — keeps panes, plots, and selections" aria-label="Reload ROS bag">⟳</button>
-      <label class="bottom-auto" title="Automatically reload when the ROS bag changes on disk">
-        <input type="checkbox" id="chk-autorefresh" aria-label="Automatically update from ROS bag" />
-      </label>
-      <span id="sel-time" class="bottom-selection" style="display:none"><input id="inp-t0" class="prop-input" style="width:56px" title="selection start (s)"> – <input id="inp-t1" class="prop-input" style="width:56px" title="selection end (s)"> s</span>
+      <div id="bottom-actions">
+        <span id="sel-time" class="bottom-selection" style="display:none"><input id="inp-t0" class="prop-input" style="width:56px" title="selection start (s)"> – <input id="inp-t1" class="prop-input" style="width:56px" title="selection end (s)"> s</span>
+        <button id="btn-theme" class="bottom-icon" type="button" title="Toggle day / night theme" aria-label="Toggle day / night theme">
+          <svg class="sun" viewBox="0 0 24 24" width="15" height="15"><circle cx="12" cy="12" r="4.4" fill="currentColor"/><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5 5l1.8 1.8M17.2 17.2L19 19M19 5l-1.8 1.8M6.8 17.2L5 19"/></g></svg>
+          <svg class="moon" viewBox="0 0 24 24" width="15" height="15"><path d="M20.4 14.2A8.5 8.5 0 0 1 9.8 3.6a8.5 8.5 0 0 1 10.6 10.6z" fill="currentColor"/></svg>
+        </button>
+        <button id="bag-status" class="bottom-status" type="button" data-status="current" title="Displayed data matches the ROS bag" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+        </button>
+        <button id="btn-refresh" class="bottom-icon" type="button" title="Reimport the ROS bag from disk — keeps panes, plots, and selections" aria-label="Reload ROS bag">⟳</button>
+        <label class="bottom-auto" title="Automatically reload when the ROS bag changes on disk">
+          <input type="checkbox" id="chk-autorefresh" aria-label="Automatically update from ROS bag" />
+          <span>Auto</span>
+        </label>
+      </div>
       <input id="inp-time" type="hidden" value="0.0" />
     </div>
   </div>

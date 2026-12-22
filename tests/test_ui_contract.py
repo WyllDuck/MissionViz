@@ -20,20 +20,71 @@ def read(p):
 
 def test_index_shell_elements():
     html = read(STATIC / "index.html")
-    for el in ['id="app"', 'id="topbar"', 'id="brand"', 'id="tabbar"', 'id="viewports"', 'id="sidebar"',
-               'id="sec-general"', 'id="props"',
-               'id="timeline"', 'id="hud"', 'id="btn-refresh"', 'id="chk-autorefresh"',
-               'id="btn-play"', 'id="btn-skip-prev"', 'id="btn-skip-next"', 'id="btn-reset"',
-               'id="inp-time"', 'id="file-input"']:
+    for el in ['id="app"', 'id="topbar"', 'id="transport"', 'id="tabbar"', 'id="viewports"', 'id="sidebar"',
+               'id="sec-general"', 'id="props"', 'id="timeline"', 'id="hud"',
+               'id="btn-refresh"', 'id="chk-autorefresh"', 'id="status"',
+               'id="btn-play"', 'id="btn-skip-prev"', 'id="btn-skip-next"',
+               'id="btn-reset"', 'id="btn-end"', 'id="btn-loop"',
+               'id="sel-rate"', 'id="sel-mode"', 'id="inp-time"', 'id="file-input"']:
         assert el in html, f"index.html missing {el}"
-    # ⏮/⏭ skip buttons sit in the top bar right with the play button
-    m = re.search(r'id="btn-play".*?id="btn-skip-prev".*?id="btn-skip-next".*?id="btn-reset"', html, re.S)
-    assert m, "skip buttons must follow the play button in the topbar"
+    assert 'id="brand"' not in html, "the top-bar MissionViz brand/logo must stay removed"
+
+    topbar = html.split('<div id="topbar">', 1)[1].split('<div id="tabbar">', 1)[0]
+    bottombar = html.split('<div id="bottombar"', 1)[1].split('<input id="inp-time"', 1)[0]
+    transport_order = ["btn-reset", "btn-skip-prev", "btn-play", "btn-skip-next", "btn-end", "btn-loop", "sel-rate", "sel-mode"]
+    positions = [topbar.index(f'id="{el}"') for el in transport_order]
+    assert positions == sorted(positions), "top transport must be Start → Previous → Play → Next → End → Loop → Rate → Mode"
+    for el in transport_order:
+        assert f'id="{el}"' not in bottombar, f"{el} must not remain in the bottom bar"
+    assert bottombar.index('id="status"') < bottombar.index('id="bottom-actions"'), "T+/rate status stays left of the bottom actions"
+
+    rate_select = topbar.split('id="sel-rate"', 1)[1].split('</select>', 1)[0]
+    rates = re.findall(r'<option value="([^"]+)"', rate_select)
+    assert rates == ["1", "10", "20", "60", "100", "200", "240", "600"]
     # recordings are .bag uploads now
     assert 'accept=".bag' in html
     # tab name/color UI is owned by tabs.js (rendered into #props), not static HTML
     tabs_src = read(JS / "tabs.js")
     assert 'id="tab-name"' in tabs_src and 'id="tab-color"' in tabs_src
+
+
+def test_transport_layout_contract():
+    toolbar = read(JS / "toolbar.js")
+    assert 'getElementById("btn-end")' in toolbar and 'getElementById("btn-loop")' in toolbar
+    assert "state.timeSel ? state.timeSel.t0 : 0" in toolbar  # Start respects a selected period
+    assert "state.timeSel ? state.timeSel.t1 : state.rec.duration_s" in toolbar  # End respects it too
+    assert 'state.mode === "loop" ? "once" : "loop"' in toolbar
+    assert "syncModeControls" in toolbar and '"aria-pressed"' in toolbar
+    assert 'localStorage.setItem("mviz-mode", state.mode)' in toolbar
+
+    clock = read(JS / "clock.js")
+    assert "playButton.dataset.playing = String(clock.shouldAnimate)" in clock
+    assert "playButton.textContent" not in clock  # SVG play/pause icons must not be erased
+    assert "T+ ${t.toFixed(1)} s · ${Math.abs(clock.multiplier)}×" in clock
+
+    menubar = read(JS / "menubar.js")
+    assert "General settings" in menubar and "setInspector" in menubar
+    assert 'getElementById("brand")' not in read(JS / "main.js")
+
+
+def test_checkbox_theme_contract():
+    css = read(STATIC / "style.css")
+    light = re.search(r':root,\s*\[data-theme="light"\]\s*\{([^}]*)\}', css, re.S)
+    night = re.search(r'\[data-theme="night"\]\s*\{([^}]*)\}', css, re.S)
+    assert light and night
+    for name in ["--checkbox-bg", "--checkbox-border", "--checkbox-checked", "--checkbox-mark"]:
+        assert name in light.group(1) and name in night.group(1), f"missing theme variable {name}"
+    assert "--checkbox-checked: #2563eb" in light.group(1)
+    assert "--checkbox-checked: #60a5fa" in night.group(1)  # brighter, not pale/washed out
+    assert "--checkbox-mark: #101827" in night.group(1)  # dark check on the bright blue fill
+
+    rule = re.search(r'input\[type="checkbox"\]\s*\{([^}]*)\}', css, re.S)
+    assert rule and "appearance: none" in rule.group(1) and "-webkit-appearance: none" in rule.group(1)
+    assert "border-radius: 4px" in rule.group(1)
+    assert 'input[type="checkbox"]:checked::after' in css
+    assert 'input[type="checkbox"]:focus-visible' in css
+    assert "@media (forced-colors: active)" in css
+    assert "accent-color" not in css, "native accent rendering would override the custom theme"
 
 
 # ---------------- JS modules: required exports ----------------
@@ -268,8 +319,9 @@ def test_inspector_dispatch():
         assert kind in s, f"settings.js dispatcher missing kind {kind}"
     assert "pane.tool.props" in s.replace(" ", "") or "tool.props" in s
     assert "sec-general" in s  # general sections hidden unless general is selected
-    main = read(JS / "main.js")
-    assert '"brand"' in main and "general" in main  # brand icon -> general settings
+    menubar = read(JS / "menubar.js")
+    assert "General settings" in menubar and "setInspector" in menubar  # menu -> general settings
+    assert 'getElementById("brand")' not in read(JS / "main.js")
     tb = read(JS / "timebar.js")
     assert '"time"' in tb and "renderTimeProps" in tb  # TIME row -> time settings
     tabs = read(JS / "tabs.js")
@@ -282,17 +334,23 @@ def test_inspector_dispatch():
 
 def test_css_hooks():
     css = read(STATIC / "style.css")
-    for hook in ["#tabbar", ".tsel", ".sel-count", ".tl-search", ".tl-toggle", ".vp-empty",
-                 "#ph-time",  # playhead time indicator (skip buttons moved to the topbar)
+    for hook in ["#tabbar", "#transport", "#bottombar", "#bottom-actions",
+                 ".tsel", ".sel-count", ".tl-search", ".tl-toggle", ".vp-empty",
+                 "#ph-time",  # playhead time indicator (transport lives in the topbar)
                  ".ev-subhead",
                  "#timeline.compact .tl-row.time",  # TIME row stays darker in compact mode
                  ".tl-row.time"]:
         assert hook in css, f"style.css missing {hook}"
-    # the toolbar wraps instead of clipping the T+ time indicator off-screen
+    # the toolbar wraps instead of clipping transport/rate/mode off-screen
     m = re.search(r"#toolbar\s*\{([^}]*)\}", css)
     assert m and "flex-wrap: wrap" in m.group(1), "#toolbar must wrap so controls stay visible"
     m = re.search(r"#app\s*\{([^}]*)\}", css)
     assert m and "minmax(34px, auto)" in m.group(1), "topbar grid row must be allowed to grow"
+    assert m and "minmax(160px, 40vh) 28px" in m.group(1), "bottom status row must stay compact"
+    m = re.search(r"#bottombar\s*\{([^}]*)\}", css)
+    assert m and re.search(r"height:\s*28px", m.group(1))
+    m = re.search(r"#bottombar #status\s*\{([^}]*)\}", css)
+    assert m and "text-align: left" in m.group(1) and "flex: 1 1 auto" in m.group(1)
     # units: right-aligned + italic
     m = re.search(r"\.units\s*\{([^}]*)\}", css)
     assert m and "margin-left: auto" in m.group(1) and "font-style: italic" in m.group(1)

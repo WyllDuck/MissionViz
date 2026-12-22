@@ -329,7 +329,7 @@ data: {"type":"bag", ...}
 | `settings.js` | Dispatcher for `general`, `tab`, `time`, `part`, `topic`, and `pane` inspector targets; override persistence/application |
 | `general.js` | General sidebar sections, recording summary, pinned rows, display/density controls, HUD topic picker |
 | `tabs.js` | Tab CRUD/switching, `mviz-tabs` persistence, pane serialization/hydration, YAML view-config export |
-| `menubar.js`, `toolbar.js` | File/Edit/View/Settings/Help menus; transport, rate/mode, theme, file upload |
+| `menubar.js`, `toolbar.js` | File/Edit/View/Settings/Help menus; top transport/rate/mode, General-settings menu action, bottom theme/status wiring, file upload |
 | `watch.js`, `reload.js` | Manual/auto refresh, diff toast/status, catalog+series reload and in-place state reconciliation |
 | `exportpane.js` | Canvas image export, CSV row generation, lightweight SVG generation |
 | `ctxmenu.js`, `theme.js`, `activitybar.js` | Context menus, CSS theme application, bag status indicator |

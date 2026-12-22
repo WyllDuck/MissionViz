@@ -407,7 +407,7 @@ function renderTimelineRows() {
     el.dataset.t0 = s.t_start;
     el.dataset.t1 = s.t_end;
     el.title = `${s.name}: T+${s.t_start}s – T+${s.t_end}s — click to select this period, double-click to focus`;
-    // click = select this segment's period (shown in the top bar, events light up)
+    // click = select this segment's period (shown in the bottom status bar, events light up)
     el.addEventListener("click", () => {
       state.timeSel = { t0: s.t_start, t1: s.t_end, name: s.name }; // name shown when plots highlight the selection
       renderTimeSel();

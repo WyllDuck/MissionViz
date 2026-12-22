@@ -5,7 +5,7 @@ import { frameAllTracks, setGraticule, setTerrain, setBaseMap, setBuildings, set
 import { downloadBag } from './api.js';
 import { toggleCompact, setTView, renderTimelineRows } from './timebar.js';
 import { saveViewConfig } from './tabs.js';
-import { toggleSidebar, renderPinned, renderProperties } from './settings.js';
+import { toggleSidebar, renderPinned, renderProperties, setInspector } from './settings.js';
 import { applyTheme } from './theme.js';
 function buildMenubar() {
   const bar = document.getElementById("menubar");
@@ -77,6 +77,14 @@ function buildMenubar() {
     {
       label: "Settings",
       items: [
+        {
+          label: "General settings",
+          action: () => {
+            if (!state.showSidebar) toggleSidebar(true);
+            setInspector({ kind: "general" });
+          },
+        },
+        { sep: true },
         { label: "Theme: Light", checked: () => state.theme === "light", action: () => applyTheme("light") },
         { label: "Theme: Dark", checked: () => state.theme === "night", action: () => applyTheme("night") },
       ],
