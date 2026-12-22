@@ -51,8 +51,11 @@ Event:         header, t, name, kind, payload_json
 
 ## Demo data
 
-`python scripts/make_bag.py` → `data/recordings/invented-ascent-multipart.bag`
+The demo generator lives in the [MissionViz-examples](https://github.com/WyllDuck/MissionViz-examples)
+submodule. From the app root, run `git submodule update --init examples` followed by
+`python examples/make_bag.py` → `data/recordings/invented-ascent-multipart.bag`
 (invented ascent + staging + SECO + ~1.1 orbits, 10 parts, 48 topics, 13 events).
+The prebuilt bag remains in the app; the generator uses the app's core `missionviz_msgs` package.
 
 ## Producing bags (append-style API)
 

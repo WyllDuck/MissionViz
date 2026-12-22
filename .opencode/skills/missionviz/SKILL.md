@@ -8,7 +8,7 @@ description: MissionViz data-processing structure and UI style guide. Use when a
 ## 1. Data processing structure
 
 **One .bag file = one recording.** The pipeline is: producer (Jupyter notebook or
-`missionviz_msgs/examples/write_demo_bag.py`) → `data/recordings/<name>.bag` (ROS1 .bag via
+`examples/write_demo_bag.py`) → `data/recordings/<name>.bag` (ROS1 .bag via
 pure-Python `rosbags`) → FastAPI (`app/main.py` + `app/bagstore.py`: catalog + windowed
 columnar reads, server-side decimation) → browser (ES modules in `app/static/js/`, entry
 `main.js` + `topicfetch.js` binary series loader).
@@ -41,8 +41,10 @@ Recording = ROS1 bag (schema v1.0-bag), topics under `/mviz/...`:
 - Topic flags in `TopicInfo`: `units`, `frame`, `const` (single sample → gray zebra row), `interp: "step"` (sparse),
   `max_points` (server decimation cap, default 2000).
 
-Demo data: `python scripts/make_bag.py` regenerates `data/recordings/invented-ascent-multipart.bag`
+Demo data: initialize the MissionViz-examples submodule with `git submodule update --init examples`,
+then `python examples/make_bag.py` regenerates `data/recordings/invented-ascent-multipart.bag`
 (10 parts incl. Earth + electronics bay, 48 topics, 13 events, 7 segments; booster impact T+481, fairing T+432, max-Q T+36).
+The generator uses the app's core `missionviz_msgs` package; only the demo script and wrapper moved.
 **After regenerating, restart the server** (the bag is opened once at startup).
 
 Server: `GET /api/recording` (typed catalog JSON, no series), `GET /api/topics/<path>?t0&t1&max_points`

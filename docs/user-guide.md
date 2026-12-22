@@ -81,7 +81,8 @@ To use a different recording with Compose, set `MVIZ_BAG` or place the file in `
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python scripts/make_bag.py       # regenerate the demo .bag
+git submodule update --init examples         # fetch the demo generator
+.venv/bin/python examples/make_bag.py       # regenerate the demo .bag
 .venv/bin/uvicorn app.main:app --port 8000
 ```
 
@@ -99,7 +100,7 @@ For local development without the vendored web libraries, `index.html` can fall 
 
 - **File → Open recording…** uploads a raw ROS1 `.bag` through `POST /api/recording`. The filename must end in `.bag`, and the body must be a valid MissionViz bag. A successful upload replaces the active in-memory recording and reloads the page.
 - **File → Download recording (.bag)** downloads the active file through `GET /api/recording/bag`.
-- **`python scripts/make_bag.py`** regenerates `data/recordings/invented-ascent-multipart.bag` from `missionviz_msgs/examples/write_demo_bag.py`.
+- **`git submodule update --init examples && python examples/make_bag.py`** regenerates `data/recordings/invented-ascent-multipart.bag` from `examples/write_demo_bag.py`. The generator lives in [MissionViz-examples](https://github.com/WyllDuck/MissionViz-examples) and uses the app's core `missionviz_msgs` package; the prebuilt bag stays in the app.
 - **File → Reload** reloads the browser page. This is different from the bottom status bar **⟳** button, which re-reads data from disk without a full page reload; see [Watch mode](#82-automated-disk-reloading-watch-mode).
 
 ### 2.4 A first five-minute tour
@@ -445,7 +446,7 @@ Three numeric topics form the green/blue/red axes in drop order. The custom canv
 |---|---|
 | **Map (fallback)** or **2D globe (fallback)** | WebGL/WebGL2 is unavailable or blocked. Enable graphics acceleration/WebGL in the browser, then reload. Timeline and plots remain usable without it. |
 | Globe is bare or tiles/buildings/terrain are missing | Those layers need internet. Select **Bare** for deliberate offline use; check tile/Overpass/ArcGIS connectivity for online layers. |
-| A regenerated bag does not appear | Restart the development server after running `scripts/make_bag.py`, or use the bottom status bar ⟳/auto-refresh workflow for an atomically replaced active bag. |
+| A regenerated bag does not appear | Restart the development server after running `examples/make_bag.py`, or use the bottom status bar ⟳/auto-refresh workflow for an atomically replaced active bag. |
 | A topic cannot be plotted | Text and quaternion topics are not ordinary scalar curves. A 3D axis also rejects binary `{0,1}` and non-finite/non-numeric data. |
 | A drop does not create the expected plot | One topic makes a time plot, two make X-vs-Y, and three numeric topics make 3D. More than three selected topics are not auto-plotted. The workspace supports four panes. |
 | `localhost` does not connect | Try `http://127.0.0.1:8000`, especially with container port forwarding on Linux. |

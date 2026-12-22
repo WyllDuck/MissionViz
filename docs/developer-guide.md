@@ -22,13 +22,14 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 ├── requirements.txt                  # pinned server and test dependencies
 ├── AGENTS.md                         # compressed project context and hard-won gotchas
 ├── .github/workflows/ci.yml          # pytest matrix, JS checks/unit tests, image build
-├── missionviz_msgs/                  # ROS1 message package and producer APIs
+├── missionviz_msgs/                  # core ROS1 schema, reader, and producer APIs
 │   ├── msg/*.msg                     # RecordingMeta, Part, Model, Segment, TopicInfo, Event
 │   ├── types.py                      # rosbags TypeStore registration and type-name conversion
 │   ├── rosbag.py                     # append-style Rosbag builder; atomic publish
-│   ├── bagio.py                      # dict-style write_bag wrapper and kind/type mappings
-│   └── examples/write_demo_bag.py    # demo mission generator
-├── scripts/make_bag.py               # regenerates data/recordings/*.bag
+│   └── bagio.py                      # dict-style write_bag wrapper and kind/type mappings
+├── examples/                         # MissionViz-examples submodule (demo generator)
+│   ├── make_bag.py                   # regenerate data/recordings/*.bag
+│   └── write_demo_bag.py             # invented multipart launch scenario
 ├── data/recordings/*.bag             # recordings; the demo bag is the default
 ├── app/
 │   ├── main.py                       # FastAPI routes, active recording, upload/reload/watch
@@ -467,8 +468,9 @@ Workflow permissions are `contents: read`, `packages: write`, and `actions: read
 ### 6.1 Routine workflows
 
 ```bash
-# Regenerate the demo recording, then restart the development server
-.venv/bin/python scripts/make_bag.py
+# Fetch the demo generator, regenerate the recording, then restart the server
+git submodule update --init examples
+.venv/bin/python examples/make_bag.py
 .venv/bin/uvicorn app.main:app --port 8000
 
 # Build and run the self-contained image

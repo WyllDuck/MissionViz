@@ -13,7 +13,7 @@ Serves one ROS1 .bag recording (see missionviz_msgs/ and app/bagstore.py):
 
 The bag is opened once at startup (path from MVIZ_BAG, default
  data/recordings/invented-ascent-multipart.bag — regenerate with
- `python scripts/make_bag.py`). Series are read lazily per window and cached
+ `git submodule update --init examples && python examples/make_bag.py`). Series are read lazily per window and cached
  (app/cache.py); the browser receives compact binary columns, not JSON arrays.
 """
 
@@ -46,7 +46,7 @@ DEFAULT_MAX_POINTS = 2000  # per-topic series cap served to the browser (LOD)
 def load_bag(path) -> BagRecording:
     path = Path(path)
     if not path.exists():
-        raise RuntimeError(f"recording bag not found: {path} (run `python scripts/make_bag.py`)")
+        raise RuntimeError(f"recording bag not found: {path} (run `git submodule update --init examples && python examples/make_bag.py`)")
     return BagRecording(path)
 
 

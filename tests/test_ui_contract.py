@@ -377,9 +377,18 @@ def test_missionviz_msgs_package():
     assert (pkg / "package.xml").exists()
     assert "class Rosbag" in read(pkg / "rosbag.py")
     assert "def write_bag" in read(pkg / "bagio.py")
-    assert (pkg / "examples" / "write_demo_bag.py").exists()
+    assert not (pkg / "examples" / "write_demo_bag.py").exists()  # moved to the examples submodule
     ts = read(pkg / "types.py")
     assert "ROS1_NOETIC" in ts and "register_msgs" in ts
+
+
+def test_example_generator_submodule():
+    """The demo generator is separate; app CI need not initialize its working tree."""
+    assert not (ROOT / "scripts" / "make_bag.py").exists()
+    modules = read(ROOT / ".gitmodules")
+    assert '[submodule "examples"]' in modules
+    assert "path = examples" in modules
+    assert "url = https://github.com/WyllDuck/MissionViz-examples.git" in modules
 
 
 def test_requirements_and_demo_bag():
@@ -387,14 +396,14 @@ def test_requirements_and_demo_bag():
     for dep in ["rosbags", "lz4", "fastapi", "uvicorn", "numpy"]:
         assert dep in req, f"requirements.txt missing {dep}"
     bags = list((ROOT / "data" / "recordings").glob("*.bag"))
-    assert bags, "no demo .bag in data/recordings/ (run scripts/make_bag.py)"
-    assert (ROOT / "scripts" / "make_bag.py").exists()
+    assert bags, "no prebuilt demo .bag in data/recordings/"
 
 
 def test_dockerfile_and_ci():
     df = read(ROOT / "Dockerfile")
     assert "python:3.14-slim" in df
     assert "COPY missionviz_msgs" in df
+    assert "COPY examples" not in df  # generator submodule is not part of the app image
     assert "EXPOSE 8000" in df
     ci = read(ROOT / ".github" / "workflows" / "ci.yml")
     assert "pytest" in ci and "node --check" in ci and "build" in ci
