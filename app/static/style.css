@@ -41,6 +41,30 @@
   box-sizing: border-box;
 }
 
+/* Global thin themed scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--dim) var(--panel2);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--panel2);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--dim);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text);
+}
+
 html,
 body {
   margin: 0;
@@ -55,19 +79,19 @@ body {
 #app {
   display: grid;
   height: 100vh;
-  grid-template-columns: 1fr 300px;
-  /* topbar row can grow (toolbar wraps instead of clipping the time indicator) */
-  grid-template-rows: minmax(34px, auto) 26px 1fr 50vh; /* topbar, tab bar, main, timebar (half the screen) */
+  grid-template-columns: minmax(0, 1fr) 300px;
+  /* topbar, tab bar, main view, timeline, and compact playback bar */
+  grid-template-rows: minmax(34px, auto) 26px minmax(0, 1fr) minmax(160px, 40vh) 34px;
 }
 
 /* compact timebar: the row shrinks to just time + segments + events (top 4
    event sublevels) so the 3D view gains the freed vertical space */
 #app.compact-tl {
-  grid-template-rows: minmax(34px, auto) 26px 1fr auto;
+  grid-template-rows: minmax(34px, auto) 26px minmax(0, 1fr) auto 34px;
 }
 
 #app.hide-sidebar {
-  grid-template-columns: 1fr 26px;
+  grid-template-columns: minmax(0, 1fr) 26px;
 }
 
 #app.hide-sidebar #sidebar {
@@ -105,15 +129,104 @@ body {
 }
 
 #app.hide-timeline {
-  grid-template-rows: minmax(34px, auto) 26px 1fr 0;
+  grid-template-rows: minmax(34px, auto) 26px minmax(0, 1fr) 0 34px;
 }
 
 #app.hide-timeline #timeline {
   display: none;
 }
 
-/* ---------- single slim top bar: menus + transport in one row (wraps when
-   narrow so the T+ time indicator and transport buttons are never clipped) ---------- */
+/* ---------- compact bottom playback / recording bar ---------- */
+#bottombar {
+  grid-column: 1 / -1;
+  grid-row: 5;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  z-index: 300;
+}
+#bottombar .bottom-icon {
+  width: 28px;
+  min-width: 28px;
+  height: 26px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+}
+#bottombar #btn-play {
+  min-width: 28px;
+}
+#bottombar .bottom-select select {
+  width: 48px;
+  padding: 2px 1px;
+  font-size: 10px;
+}
+#bottombar #sel-mode {
+  width: 62px;
+}
+#bottombar #status {
+  margin-left: 0;
+  flex: 1 1 auto;
+  color: var(--text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+#bottombar .bottom-status {
+  width: 24px;
+  min-width: 24px;
+  padding: 0;
+}
+#bottombar .status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #22c55e 25%, transparent);
+}
+#bottombar .bottom-status[data-status="stale"] .status-dot,
+#bottombar .bottom-status[data-status="error"] .status-dot {
+  background: #ef4444;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #ef4444 25%, transparent);
+}
+#bottombar .bottom-status[data-status="checking"] .status-dot {
+  background: #f59e0b;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #f59e0b 25%, transparent);
+}
+#bottombar .bottom-auto {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 2px;
+}
+#bottombar .bottom-auto input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+#bottombar .bottom-selection {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--dim);
+  font-size: 10px;
+  white-space: nowrap;
+}
+#bottombar .bottom-selection input {
+  padding: 2px;
+  font-size: 10px;
+}
+
+/* ---------- slim top bar: navigation and branding only ---------- */
 #topbar {
   grid-column: 1 / -1;
   grid-row: 1;
@@ -242,6 +355,14 @@ select {
 button:hover,
 select:hover {
   background: var(--hover);
+}
+select option {
+  background: var(--panel);
+  color: var(--text);
+}
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 /* blue primary action */
@@ -795,12 +916,72 @@ select:hover {
   display: block;
 }
 
+/* Shown when Cesium cannot initialize WebGL; the rest of the console stays usable. */
+.globe-fallback {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 24px;
+  text-align: center;
+  color: var(--dim);
+  background: var(--panel2);
+}
+.globe-fallback strong {
+  color: var(--text);
+  font-size: 14px;
+}
+.globe-fallback p {
+  max-width: 440px;
+  margin: 0;
+  line-height: 1.5;
+}
+#viewports.has-floating .globe-fallback {
+  display: none;
+}
+
+.leaflet-map {
+  width: 100%;
+  height: 100%;
+  background: var(--panel2);
+}
+.canvas-globe {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.canvas-globe-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+.canvas-globe-canvas:active {
+  cursor: grabbing;
+}
+.canvas-globe-hint {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--hud-bg);
+  color: var(--dim);
+  font-size: 10px;
+  pointer-events: none;
+}
+
 /* HUD overlay, top-left of the 3D view: DARK and translucent; on hover it
    becomes less translucent. Draggable anywhere, minimizable to a pill.
    Content = table with name | value | unit columns. */
 #hud {
   position: absolute;
-  top: 10px;
+  top: 24px;
   left: 12px;
   z-index: 50; /* above floating plot panes (float-layer is z-30) */
   background: rgba(13, 15, 20, 0.48);

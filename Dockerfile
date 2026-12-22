@@ -2,7 +2,7 @@
 # no ion token, no CDN needed at runtime).
 FROM node:22-bookworm-slim AS weblibs
 WORKDIR /build
-RUN npm install --no-audit --no-fund cesium@1.148.1 chart.js@4.6.3
+RUN npm install --no-audit --no-fund cesium@1.148.1 chart.js@4.6.3 leaflet@1.9.4
 
 # Stage 2: Python server + webapp + data.
 FROM python:3.14-slim
@@ -16,6 +16,9 @@ COPY missionviz_msgs ./missionviz_msgs
 COPY data ./data
 COPY --from=weblibs /build/node_modules/cesium/Build/Cesium ./app/static/cesium
 COPY --from=weblibs /build/node_modules/chart.js/dist/chart.umd.js ./app/static/chartjs/chart.umd.js
+COPY --from=weblibs /build/node_modules/leaflet/dist/leaflet.js ./app/static/leaflet/leaflet.js
+COPY --from=weblibs /build/node_modules/leaflet/dist/leaflet.css ./app/static/leaflet/leaflet.css
+COPY --from=weblibs /build/node_modules/leaflet/dist/images ./app/static/leaflet/images
 
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

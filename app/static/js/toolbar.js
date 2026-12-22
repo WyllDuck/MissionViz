@@ -1,6 +1,6 @@
 import { state } from './state.js';
 import { applyTheme } from './theme.js';
-import { applyClockConfig, seek } from './clock.js';
+import { applyClockConfig, seek, updateHud } from './clock.js';
 import { renderTimeSel, prevMarker, nextMarker } from './timebar.js';
 import { uploadBag } from './api.js';
 function applyMode() {
@@ -13,7 +13,10 @@ function applyMode() {
 function wireToolbar() {
   document.getElementById("btn-theme").addEventListener("click", () => applyTheme(state.theme === "light" ? "night" : "light"));
   document.getElementById("btn-play").addEventListener("click", () => {
-    if (state.master) state.master.clock.shouldAnimate = !state.master.clock.shouldAnimate;
+    if (state.master) {
+      state.master.clock.shouldAnimate = !state.master.clock.shouldAnimate;
+      updateHud(state.currentT);
+    }
   });
   // ⏮/⏭ with the play button: skip to the previous / next event or segment
   // boundary (enable/disable + tooltips are maintained in timebar updatePlayhead)

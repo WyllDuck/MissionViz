@@ -95,10 +95,9 @@ export function renderHudTopicList() {
 
 // wiring of the general settings sections (Display / density / HUD / recording)
 export function wireGeneral() {
-  // keep the panel from auto-scrolling when a control inside gets focus
-  document.getElementById("sidebar").addEventListener("mousedown", (e) => {
-    if (e.target.closest("button, select, input")) e.preventDefault();
-  });
+  // Native controls must keep their default mouse behavior. In particular,
+  // preventDefault() here prevents select dropdowns from opening and inputs
+  // from receiving focus in the inspector.
   renderHudTopicList();
   document.querySelectorAll("#pills-theme button").forEach((b) =>
     b.addEventListener("click", () => applyTheme(b.dataset.v))

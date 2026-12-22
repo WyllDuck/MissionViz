@@ -140,9 +140,15 @@ function drawPlot3d(pane) {
       ctx.stroke();
     }
   }
-  // axis arrows from the center + labels
+  // axis arrows from the center + labels (Matplotlib 3D style)
   ctx.font = "bold 11px sans-serif";
-  for (const [axis, col, lab] of [[0, AXIS3[0], "1"], [1, AXIS3[1], "2"], [2, AXIS3[2], "3"]]) {
+  for (const [axis, col] of [[0, AXIS3[0]], [1, AXIS3[1]], [2, AXIS3[2]]]) {
+    const aInfo = pane.axes && pane.axes[axis];
+    const label = aInfo ? `${axis + 1}: ${aInfo.topicName}` : `Axis ${axis + 1}`;
+    const minVal = mins[axis];
+    const maxVal = maxs[axis];
+    const midVal = (minVal + maxVal) / 2;
+
     const d = [0, 0, 0];
     d[axis] = 0.62;
     const q0 = proj([0, 0, 0]), q1 = proj(d);
@@ -153,7 +159,24 @@ function drawPlot3d(pane) {
     ctx.moveTo(q0[0], q0[1]);
     ctx.lineTo(q1[0], q1[1]);
     ctx.stroke();
-    ctx.fillText(lab, q1[0] + 3, q1[1] + 3);
+
+    // Matplotlib axis label and ticks
+    ctx.font = "bold 11px sans-serif";
+    ctx.fillText(label, q1[0] + 4, q1[1] + 4);
+
+    // Ticks at min, mid, max
+    for (const [tFrac, tVal] of [[-0.5, minVal], [0, midVal], [0.5, maxVal]]) {
+      const pTick = [0, 0, 0];
+      pTick[axis] = tFrac;
+      const qT = proj(pTick);
+      ctx.fillStyle = col;
+      ctx.fillRect(qT[0] - 1.5, qT[1] - 1.5, 3, 3);
+      
+      ctx.fillStyle = cssVar("--dim", "#888");
+      ctx.font = "9px monospace";
+      const valStr = Math.abs(tVal) >= 1000 || (Math.abs(tVal) < 0.01 && tVal !== 0) ? tVal.toExponential(1) : tVal.toFixed(1);
+      ctx.fillText(valStr, qT[0] + 6, qT[1] + 6);
+    }
   }
   // trajectory line in time order
   ctx.strokeStyle = cssVar("--dim", "#888");

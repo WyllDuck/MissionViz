@@ -1,5 +1,11 @@
 # MissionViz — AGENTS.md (compressed project context)
 
+## Agent & Git Workflow
+- Work by creating subagents based on tasks given.
+- Use git to commit, create branches, and manage changes.
+- Recompile the Docker image (`podman build -t missionviz-mvp .`) after UI or static changes so the website can be checked.
+- Keep responses concise with no extra text.
+
 Open-source post-processing workbench for Earth-vehicle recordings:
 **one data file → FastAPI server → webapp** (3D globe via CesiumJS + linked 2D/3D
 plots via Chart.js/custom canvas + parts/topics timeline + events), packaged in a
