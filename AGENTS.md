@@ -3,6 +3,7 @@
 ## Agent & Git Workflow
 - Work by creating subagents based on tasks given.
 - Use git to commit, create branches, and manage changes.
+- Recompile the Docker image (`podman build -t missionviz-mvp .`) after UI or static changes so the website can be checked.
 - Keep responses concise with no extra text.
 
 Open-source post-processing workbench for Earth-vehicle recordings:
