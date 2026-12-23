@@ -17,7 +17,7 @@ from rosbags.typesys.msg import normalize_msgtype, denormalize_msgtype
 MSG_DIR = Path(__file__).resolve().parent / "msg"
 
 # registration order: dependencies first (RecordingMeta references the rest)
-MSG_NAMES = ("Model", "Part", "Segment", "TopicInfo", "Event", "RecordingMeta")
+MSG_NAMES = ("Model", "Part", "Segment", "TopicInfo", "Event", "EphemerisSample", "RelativeState", "RecordingMeta")
 
 
 def cdr(name: str) -> str:

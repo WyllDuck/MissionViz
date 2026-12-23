@@ -5,7 +5,7 @@
 import { state, curTab, nextPaneId, findTopic, PALETTE, showHint } from "./state.js";
 import { renderViewports } from "./panes.js";
 import { setInspector } from "./settings.js";
-import { toYaml } from "./yaml.js"; // pure serializer, node-tested (tests/frontend_units.test.mjs)
+import { toYaml, fromYaml } from "./yaml.js"; // pure serializer/parser, node-tested
 
 const LS_KEY = "mviz-tabs";
 
@@ -33,8 +33,60 @@ function hydratePane(cfg) {
   return p;
 }
 
+function hydrateCompactPeriods(raw) {
+  if (!Array.isArray(raw)) return [];
+  const dur = state.rec?.duration_s ?? Infinity;
+  const seen = new Set();
+  const out = [];
+  raw.forEach((p, i) => {
+    if (!p || typeof p !== "object") return;
+    let t0 = Number(p.t0), t1 = Number(p.t1);
+    if (!Number.isFinite(t0) || !Number.isFinite(t1)) return;
+    t0 = Math.max(0, Math.min(dur, t0));
+    t1 = Math.max(0, Math.min(dur, t1));
+    if (!(t1 > t0)) return;
+    let id = String(p.id || `period-${i + 1}`);
+    if (seen.has(id)) id = `${id}-${i + 1}`;
+    seen.add(id);
+    const width = Number(p.width ?? p.widthPx ?? 40);
+    const collapsed = p.collapsed ?? p.compact ?? true;
+    out.push({
+      id,
+      name: String(p.name || ""),
+      t0, t1,
+      width: Number.isFinite(width) ? Math.max(8, Math.min(200, width)) : 40,
+      collapsed: collapsed !== false,
+    });
+  });
+  return out;
+}
+
+function tabToConfig(t) {
+  return {
+    name: t.name,
+    color: t.color,
+    panes: t.panes.map(paneToConfig),
+    compactPeriods: hydrateCompactPeriods(t.compactPeriods),
+  };
+}
+function hydrateTab(t, i) {
+  return {
+    name: t.name || `Tab ${i + 1}`,
+    color: t.color || PALETTE[i % PALETTE.length],
+    panes: (t.panes || []).map(hydratePane),
+    compactPeriods: hydrateCompactPeriods(t.compactPeriods),
+  };
+}
+function refreshTimeline() {
+  // Lazy import avoids the tabs ↔ settings ↔ timebar evaluation cycle.
+  return import("./timebar.js").then((m) => {
+    m.renderTimelineRows();
+    m.renderTimeSel();
+  });
+}
+
 export function saveTabs() {
-  const data = state.tabs.map((t) => ({ name: t.name, color: t.color, panes: t.panes.map(paneToConfig) }));
+  const data = state.tabs.map(tabToConfig);
   localStorage.setItem(LS_KEY, JSON.stringify(data));
 }
 
@@ -42,11 +94,7 @@ export function loadTabs() {
   try {
     const raw = JSON.parse(localStorage.getItem(LS_KEY) || "null");
     if (!Array.isArray(raw) || !raw.length) return null;
-    return raw.map((t, i) => ({
-      name: t.name || `Tab ${i + 1}`,
-      color: t.color || PALETTE[i % PALETTE.length],
-      panes: (t.panes || []).map(hydratePane),
-    }));
+    return raw.map(hydrateTab);
   } catch {
     return null;
   }
@@ -94,6 +142,7 @@ export function switchTab(i) {
   saveTabs();
   renderTabbar();
   renderViewports();
+  refreshTimeline(); // active tab owns its compact-period map
   setInspector({ kind: "tab" }); // selecting a tab shows the tab settings in the panel
 }
 
@@ -105,6 +154,7 @@ export function closeTab(i) {
   saveTabs();
   renderTabbar();
   renderViewports();
+  refreshTimeline();
   setInspector({ kind: "tab" });
 }
 
@@ -147,14 +197,57 @@ export function saveViewConfig(all) {
   const tabs = all ? state.tabs : [curTab()];
   const doc = {
     app: "missionviz",
-    config_version: 1,
+    config_version: 2,
     saved: new Date().toISOString(),
-    tabs: tabs.map((t) => ({ name: t.name, color: t.color, panes: t.panes.map(paneToConfig) })),
+    tabs: tabs.map(tabToConfig),
   };
   const yaml = toYaml(doc) + "\n";
   const base = (all ? "missionviz-view" : (curTab().name || "tab").replace(/[^\w-]+/g, "_")) || "tab";
   downloadFile(`${base}.yaml`, new Blob([yaml], { type: "text/yaml" }));
   showHint(`saved view config (${tabs.length} tab${tabs.length > 1 ? "s" : ""}) → ${base}.yaml`);
+}
+
+// File > Open view config: JSON or the MissionViz YAML subset emitted by
+// saveViewConfig(). Hydrating through the same tabToConfig/hydrateTab path as
+// localStorage makes compact periods portable to a fresh browser/profile.
+export async function loadViewConfig(text, filename = "view-config.yaml") {
+  let doc;
+  try {
+    doc = /^\s*[\[{]/.test(text) ? JSON.parse(text) : fromYaml(text);
+  } catch (err) {
+    throw new Error(`${filename}: invalid view config (${err.message})`);
+  }
+  if (doc?.app !== "missionviz" || !Array.isArray(doc.tabs) || !doc.tabs.length)
+    throw new Error(`${filename}: expected a MissionViz document with a non-empty tabs list`);
+  if (Number(doc.config_version || 1) > 2)
+    throw new Error(`${filename}: unsupported config_version ${doc.config_version}`);
+  state.tabs = doc.tabs.map(hydrateTab);
+  state.activeTab = 0;
+  state.panes = state.tabs[0].panes;
+  saveTabs();
+  renderTabbar();
+  renderViewports();
+  await refreshTimeline();
+  setInspector({ kind: "tab" });
+  showHint(`loaded view config “${filename}” (${state.tabs.length} tab${state.tabs.length === 1 ? "" : "s"})`);
+  return state.tabs;
+}
+
+export function wireViewConfigInput() {
+  const input = document.getElementById("view-config-input");
+  if (!input) return;
+  input.addEventListener("change", async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      await loadViewConfig(await file.text(), file.name);
+    } catch (err) {
+      console.error(err);
+      showHint(err.message || "Could not load view config");
+    } finally {
+      input.value = "";
+    }
+  });
 }
 
 export { toYaml, downloadFile };

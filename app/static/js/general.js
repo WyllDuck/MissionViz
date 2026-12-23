@@ -6,6 +6,7 @@ import { renderHudTopics } from './clock.js';
 import { renderTimelineRows } from './timebar.js';
 import { applyTheme } from './theme.js';
 import { setBaseMap, setTerrain, setGraticule, setBuildings, frameAllTracks } from './plotting_tools/mapview/view3d.js';
+import { setShowTF } from './selection.js';
 
 export function buildSidePanel(rec) {
   const nTopics = rec.parts.reduce((a, p) => a + p.topics.length, 0);
@@ -93,7 +94,7 @@ export function renderHudTopicList() {
   }
 }
 
-// wiring of the general settings sections (Display / density / HUD / recording)
+// wiring of the general settings sections and the shared bottom-bar density pills
 export function wireGeneral() {
   // Native controls must keep their default mouse behavior. In particular,
   // preventDefault() here prevents select dropdowns from opening and inputs
@@ -123,6 +124,31 @@ export function wireGeneral() {
     chkG.checked = state.showGraticule;
     chkG.addEventListener("change", () => setGraticule(chkG.checked));
   }
+  const chkTF = document.getElementById("chk-tf-tree");
+  if (chkTF) {
+    chkTF.checked = state.showTF;
+    chkTF.addEventListener("change", () => setShowTF(chkTF.checked));
+  }
+  const tfAxis = document.getElementById("tf-axis-length");
+  if (tfAxis) {
+    tfAxis.value = state.tfAxisLength;
+    tfAxis.addEventListener("change", () => {
+      state.tfAxisLength = Math.max(0.1, parseFloat(tfAxis.value) || 100);
+      tfAxis.value = state.tfAxisLength;
+      localStorage.setItem("mviz-tf-axis", String(state.tfAxisLength));
+      globePanes().forEach((p) => p.updateTFTree?.());
+    });
+  }
+  const tfLink = document.getElementById("tf-link-width");
+  if (tfLink) {
+    tfLink.value = state.tfLinkWidth;
+    tfLink.addEventListener("change", () => {
+      state.tfLinkWidth = Math.max(1, parseFloat(tfLink.value) || 4);
+      tfLink.value = state.tfLinkWidth;
+      localStorage.setItem("mviz-tf-link-width", String(state.tfLinkWidth));
+      globePanes().forEach((p) => p.updateTFTree?.());
+    });
+  }
   const chkB = document.getElementById("chk-bld");
   if (chkB) {
     chkB.checked = state.buildingsOn;
@@ -146,7 +172,7 @@ export function wireGeneral() {
 export function renderGeneralInspector(el) {
   el.innerHTML =
     `<div class="prop-head">General</div>` +
-    `<div class="hint">Display, map, density, HUD and recording sections are above.
+    `<div class="hint">Display, map, HUD and recording sections are above; timeline density is in the bottom bar.
      Select a view tab, the TIME row, a part/topic row, or a plot pane to edit
      that target here — use Settings → General settings to come back.</div>`;
 }

@@ -1,4 +1,4 @@
-import { state, partColor, sampleIndexAt } from "../../state.js";
+import { state, partColor, sampleIndexAt, positionTopic } from "../../state.js";
 
 const TAU = Math.PI * 2;
 
@@ -126,7 +126,7 @@ export function renderCanvasGlobe(container, pane) {
     for (const part of state.rec.parts) {
       if (part.id === "earth" || state.partVis[part.id] === false) continue;
       if ((state.trace[part.id] ?? true) === false) continue;
-      const pos = part.topics.find((t) => t.type === "position_lla");
+      const pos = positionTopic(part);
       const series = pos?.series;
       if (!series?.t?.length) continue;
       const color = partColor(part.id);

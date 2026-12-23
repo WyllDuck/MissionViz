@@ -1,4 +1,4 @@
-import { state, findTopic, topicKey, topicColor, topicUnitsStr, sampleIndexAt, cssVar, hexToRgba } from '../../state.js';
+import { state, findTopic, topicKey, topicColor, topicUnitsStr, sampleIndexAt, cssVar, hexToRgba, isPositionTopic } from '../../state.js';
 import { seek } from '../../clock.js';
 import { showCtx } from '../../ctxmenu.js';
 import { renderViewports, closePane } from '../../panes.js';
@@ -242,15 +242,15 @@ function plotDatasets(pane) {
   }
   for (const s of pane.series || []) {
     const topic = findTopic(s.partId, s.topicName);
-    if (!topic || topic.type === "text") continue; // text topics are not plottable
+    if (!topic || (!isPositionTopic(topic) && topic.type !== "scalar")) continue; // text/TF/vector topics are not scalar curves
     if (topic.type === "scalar" && (topic.series.v || []).some((x) => typeof x !== "number")) continue;
     const key = topicKey(s.partId, s.topicName);
     const color = topicColor(s.partId, s.topicName);
     const ser = topic.series;
     let arr, label;
-    if (topic.type === "position_lla") {
+    if (isPositionTopic(topic)) {
       arr = s.comp === "lat" ? ser.lat : s.comp === "lon" ? ser.lon : ser.alt;
-      label = `${s.partId}/position:${s.comp} (${s.comp === "alt" ? "m" : "deg"})`;
+      label = `${s.partId}/${topic.name}:${s.comp || "alt"} (${s.comp === "lat" || s.comp === "lon" ? "deg" : "m"})`;
     } else {
       arr = ser.v;
       label = `${s.partId}/${topic.name} (${topicUnitsStr(topic, key)})`;

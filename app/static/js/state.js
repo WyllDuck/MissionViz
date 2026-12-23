@@ -1,5 +1,6 @@
 /* global Cesium */
 // shared state + small helpers used by every module
+import { isPositionTopic, positionTopic } from "./trajectory.js";
 let paneSeq = 1;
 export function nextPaneId() { return paneSeq++; }
 const PALETTE = ["#ff9500", "#ff3b30", "#af52de", "#5e5ce6", "#32d74b", "#64d2ff"];
@@ -18,7 +19,11 @@ const state = {
   pinned: new Set(JSON.parse(localStorage.getItem("mviz-pins") || "[]")),
   overrides: JSON.parse(localStorage.getItem("mviz-props") || "{}"),
   contracted: new Set(JSON.parse(localStorage.getItem("mviz-collapsed") || "[]")),
-  partVis: {}, showTF: false, showGraticule: true, terrainOn: false,
+  partVis: {},
+  showTF: localStorage.getItem("mviz-tf-tree") === "1", // master TF-tree switch (axes + green links)
+  tfAxisLength: Math.max(0.1, parseFloat(localStorage.getItem("mviz-tf-axis")) || 100), // metres
+  tfLinkWidth: Math.max(1, parseFloat(localStorage.getItem("mviz-tf-link-width")) || 4),
+  showGraticule: true, terrainOn: false,
   selected: null, // { kind: 'part'|'topic', partId, topicName? }
   topicSel: new Set(), // multi-selected topic keys (partId|topicName) — circle indicators in the timebar
   topicSelAnchor: null, // last clicked topic key, anchor for shift-range selection
@@ -111,8 +116,8 @@ function isNumericTopic(topic) {
 // text / image / sound ... (future topic types pass through)
 function topicDtype(topic) {
   if (!topic) return "unknown";
-  if (topic.type === "position_lla") return "position";
-  if (topic.type === "quaternion") return "quaternion";
+  if (isPositionTopic(topic)) return "position";
+  if (topic.type === "quaternion" || topic.type === "relative_state") return "quaternion";
   if (["text", "image", "sound", "video", "blob"].includes(topic.type)) return topic.type;
   const v = (topic.series && topic.series.v) || [];
   if (v.length && v.every((x) => typeof x === "string")) return "text";
@@ -148,6 +153,24 @@ function topicValueLines(topic, t, key) {
     }
     return Math.abs(arr[lo] - t) <= Math.abs(arr[hi] - t) ? lo : hi;
   };
+  if (topic.type === "ephemeris") {
+    const i = nearest();
+    const p = s.position[i], v = s.velocity[i];
+    return [
+      { name: "position", value: p.map((x) => x.toFixed(3)).join(", "), unit: "m ECEF" },
+      { name: "velocity", value: v.map((x) => x.toFixed(3)).join(", "), unit: "m/s" },
+      { name: "frame", value: `${s.frame_id[i] || "ecef"} · ${s.object_id[i] || ""}`, unit: "" },
+    ];
+  }
+  if (topic.type === "relative_state") {
+    const i = nearest();
+    const p = s.position[i], q = s.orientation[i];
+    return [
+      { name: "TF", value: `${s.reference_id[i]} → ${s.target_id[i]}`, unit: Number(s.frame_type[i]) === 0 ? "RIC" : "BODY" },
+      { name: "position", value: p.map((x) => x.toFixed(3)).join(", "), unit: "m local" },
+      { name: "orientation", value: q.map((x) => x.toFixed(4)).join(", "), unit: "w,x,y,z" },
+    ];
+  }
   if (topic.type === "position_lla") {
     const i = nearest();
     return [
@@ -265,6 +288,15 @@ function topicValueAt(topic, t, key) {
     return Math.abs(arr[lo] - t) <= Math.abs(arr[hi] - t) ? lo : hi;
   })();
   if (i < 0) return "—";
+  if (topic.type === "ephemeris") {
+    const p = s.position[i], v = s.velocity[i];
+    const speed = Math.hypot(v[0], v[1], v[2]);
+    return `ECEF [${p.map((x) => x.toFixed(2)).join(", ")}] m · |v| ${speed.toFixed(2)} m/s`;
+  }
+  if (topic.type === "relative_state") {
+    const p = s.position[i];
+    return `${s.reference_id[i]} → ${s.target_id[i]} · [${p.map((x) => x.toFixed(3)).join(", ")}] m local`;
+  }
   if (topic.type === "position_lla") {
     return `lat ${s.lat[i].toFixed(4)}°, lon ${s.lon[i].toFixed(4)}°, alt ${(s.alt[i] / 1000).toFixed(1)} km`;
   }
@@ -304,4 +336,4 @@ function partTFQuat(partId, t) {
 }
 
 
-export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, globePanes, curTab, findPart, findTopic, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partTFQuat };
+export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, globePanes, curTab, findPart, findTopic, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partTFQuat, isPositionTopic, positionTopic };

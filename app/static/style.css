@@ -149,6 +149,7 @@ body {
   grid-column: 1 / -1;
   grid-row: 5;
   height: 28px;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -188,6 +189,26 @@ body {
   align-items: center;
   gap: 4px;
   flex: 0 0 auto;
+  flex-wrap: nowrap;
+  min-width: max-content;
+}
+/* The shared density control lives here, not in General settings. Keep it
+   compact enough for the existing 28px bottom-bar row. */
+#bottom-actions #pills-density {
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 1px;
+  margin: 0;
+  padding: 1px;
+  border-radius: 6px;
+}
+#bottom-actions #pills-density button {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 2px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 14px;
 }
 #bottombar .bottom-status {
   width: auto;
@@ -269,6 +290,21 @@ body {
   box-shadow: 0 0 9px color-mix(in srgb, #fbbf24 85%, transparent);
 }
 @media (max-width: 800px) {
+  #bottombar {
+    gap: 4px;
+    padding: 0 4px;
+  }
+  #bottombar #status {
+    flex: 1 1 80px;
+    min-width: 48px;
+    margin-right: 4px;
+  }
+  #bottombar .sel-count { font-size: 9.5px; }
+  #bottom-actions { gap: 2px; }
+  #bottom-actions #pills-density button {
+    padding: 2px 3px;
+    font-size: 9px;
+  }
   #bottombar .bottom-status {
     width: 26px;
     min-width: 26px;
@@ -1337,9 +1373,10 @@ input[type="checkbox"]:disabled {
   background: var(--sel);
 }
 
-/* selected/total topic counter in the TIME row's left column */
+/* selected/total topic counter in the static bottom bar (never in the TIME row) */
 .sel-count {
-  margin-left: auto;
+  flex: 0 0 auto;
+  margin: 0;
   font-size: 10.5px;
   color: var(--dim);
   font-variant-numeric: tabular-nums;
@@ -1723,7 +1760,8 @@ input[type="checkbox"]:disabled {
   box-shadow: 0 0 0 1.5px var(--panel), 0 0 6px var(--accent);
 }
 
-.topic-line.in-sel {
+.topic-line.in-sel,
+.topic-crowd-bar.in-sel {
   opacity: 1;
   box-shadow: 0 0 5px var(--accent);
 }
@@ -1793,6 +1831,19 @@ input[type="checkbox"]:disabled {
   margin-left: -2.5px;
   border-radius: 50%;
   cursor: crosshair;
+}
+
+/* a maximal run of crowded retained samples; interval highlighting still works
+   even though the bar itself never intercepts pointer events or shows values */
+.topic-crowd-bar {
+  position: absolute;
+  top: 50%;
+  height: 8px;
+  min-width: 6px;
+  margin-top: -4px;
+  border-radius: 4px;
+  opacity: 0.8;
+  pointer-events: none;
 }
 
 /* event labels fade when they overlap; full opacity on hover */
@@ -1913,6 +1964,45 @@ input[type="color"] {
   z-index: 4;
 }
 
+/* Axis-level hit target for compact-period actions. It deliberately occupies
+   only the TIME row; the full-height selection shade remains pointer-transparent. */
+#time-sel-handle {
+  position: absolute;
+  top: 0;
+  height: 24px;
+  min-width: 2px;
+  z-index: 7;
+  cursor: context-menu;
+  border-left: 1px solid var(--accent);
+  border-right: 1px solid var(--accent);
+  background: transparent;
+}
+#time-sel-handle:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.compact-period {
+  position: absolute;
+  top: 2px;
+  height: 19px;
+  min-width: 2px;
+  z-index: 6;
+  overflow: hidden;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 20%, var(--panel2));
+  color: var(--text);
+  font-size: 9px;
+  line-height: 17px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: context-menu;
+}
+.compact-period:hover {
+  background: color-mix(in srgb, var(--accent) 45%, var(--panel2));
+  box-shadow: 0 0 5px var(--accent);
+}
+
 /* ---------- context menu ---------- */
 #ctx-menu {
   position: fixed;
@@ -2026,7 +2116,7 @@ input[type="color"] {
   border-bottom: 1px solid var(--line);
   border-right: 1px solid var(--line);
   background: var(--panel2);
-  cursor: grab;
+  cursor: default;
   white-space: nowrap;
   overflow: hidden;
   font-size: 11px;
@@ -2039,11 +2129,45 @@ input[type="color"] {
   color: var(--text);
 }
 
-.ev-subhead .grip {
+/* Only this generous handle is draggable; the rest of the chip keeps its
+   context-menu and text behavior. */
+.ev-drag-handle {
+  width: 28px;
+  height: 23px;
+  min-width: 28px;
+  flex: 0 0 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
   color: var(--dim);
-  opacity: 0.7;
-  font-size: 10px;
-  flex: 0 0 auto;
+  opacity: 0.75;
+  font-size: 14px;
+  line-height: 1;
+  cursor: grab;
+  touch-action: none;
+}
+.ev-drag-handle:hover {
+  color: var(--accent);
+  background: var(--hover);
+  opacity: 1;
+}
+.ev-drag-handle:active,
+.ev-drag-handle.dragging,
+.ev-subhead.dragging .ev-drag-handle {
+  cursor: grabbing;
+}
+.ev-subhead.dragging {
+  opacity: 0.45;
+}
+/* The accent line marks the insertion edge; the aligned lane row lights up too. */
+.ev-subhead.drag-over,
+.ev-sublevel.drag-over {
+  background: var(--sel);
+  box-shadow: inset 0 3px 0 var(--accent);
+}
+.ev-subhead.drag-over {
+  color: var(--text);
 }
 
 .ev-subhead .ev-kind {
@@ -2148,4 +2272,17 @@ button.mini {
 
 #toast.show {
   opacity: 1;
+}
+
+/* TF-tree display dimensions in General → Display */
+.tf-display-settings .v {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.tf-display-settings input {
+  width: 58px;
+  padding: 1px 3px;
 }

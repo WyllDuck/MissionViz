@@ -109,14 +109,13 @@
         </div>
         <label class="chk"><input type="checkbox" id="chk-terrain"> Terrain (depth)</label>
         <label class="chk"><input type="checkbox" id="chk-grat"> Graticule</label>
+        <label class="chk"><input type="checkbox" id="chk-tf-tree" title="RViz-style TF frames with RGB axes, frame labels, and green parent-child links"> TF tree (axes + links)</label>
+        <div class="prop-row tf-display-settings" title="TF display dimensions in metres / pixels">
+          <span class="k">TF display</span>
+          <span class="v">axes <input type="number" id="tf-axis-length" class="prop-input lim" min="0.1" step="any"> m · links <input type="number" id="tf-link-width" class="prop-input lim" min="1" step="1"> px</span>
+        </div>
         <label class="chk"><input type="checkbox" id="chk-bld" title="3D buildings from OpenStreetMap (Overpass), extruded by their height tag"> 3D buildings (OSM)</label>
         <button id="btn-reset-cam" class="btn-primary">Reset cameras</button>
-      </div>
-      <div class="side-sec">
-        <div class="tree-title">Traffic density</div>
-        <div class="seg-pills" id="pills-density">
-          <button data-v="1">Normal</button><button data-v="5">Busy</button><button data-v="20">Very busy</button>
-        </div>
       </div>
       <div class="side-sec" id="sec-hud">
         <div class="tree-title">HUD overlay (top-left of the 3D view)</div>
@@ -143,10 +142,13 @@
     </div>
     <div id="sidebar-rail" title="Show the settings panel"><button id="btn-side-open">▸</button></div>
     <div id="timeline"></div>
-    <div id="bottombar" aria-label="Playback status and recording controls">
+    <div id="bottombar" aria-label="Playback status and recording controls"><span id="tl-selcount" class="sel-count" title="selected topics / total topics" aria-live="polite">0/0 selected</span>
       <span id="status" aria-live="polite"></span>
       <div id="bottom-actions">
         <span id="sel-time" class="bottom-selection" style="display:none"><input id="inp-t0" class="prop-input" style="width:56px" title="selection start (s)"> – <input id="inp-t1" class="prop-input" style="width:56px" title="selection end (s)"> s</span>
+        <div class="seg-pills" id="pills-density" role="group" aria-label="Timeline traffic density" title="Timeline dot density (larger stride = fewer dots)">
+          <button type="button" data-v="1">Normal</button><button type="button" data-v="5">Busy</button><button type="button" data-v="20">Very busy</button>
+        </div>
         <button id="btn-theme" class="bottom-icon" type="button" title="Toggle day / night theme" aria-label="Toggle day / night theme">
           <svg class="sun" viewBox="0 0 24 24" width="15" height="15"><circle cx="12" cy="12" r="4.4" fill="currentColor"/><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5 5l1.8 1.8M17.2 17.2L19 19M19 5l-1.8 1.8M6.8 17.2L5 19"/></g></svg>
           <svg class="moon" viewBox="0 0 24 24" width="15" height="15"><path d="M20.4 14.2A8.5 8.5 0 0 1 9.8 3.6a8.5 8.5 0 0 1 10.6 10.6z" fill="currentColor"/></svg>
@@ -168,6 +170,7 @@
     </div>
   </div>
   <input type="file" id="file-input" accept=".bag,application/octet-stream" hidden />
+  <input type="file" id="view-config-input" accept=".yaml,.yml,.json,text/yaml,application/json" hidden />
   <script type="module" src="/static/js/main.js"></script>
 </body>
 </html>

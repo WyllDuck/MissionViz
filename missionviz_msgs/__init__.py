@@ -3,9 +3,9 @@
 A MissionViz recording is a ROS1 .bag file:
   /mviz/meta                  missionviz_msgs/RecordingMeta   (latched catalog)
   /mviz/events                one missionviz_msgs/Event per event
-  /mviz/<part>/<topic>        typed series (sensor_msgs/NavSatFix,
-                              geometry_msgs/QuaternionStamped,
-                              std_msgs/Float64, std_msgs/String, ...)
+  /mviz/<part>/<topic>        typed series (missionviz_msgs/EphemerisSample,
+                              missionviz_msgs/RelativeState, legacy sensor_msgs/NavSatFix,
+                              geometry_msgs/QuaternionStamped, std_msgs/Float64, std_msgs/String, ...)
 
 Pure-Python via `rosbags` — no ROS installation needed. See `bagio.py` (writer)
 and `types.py` (rosbags TypeStore with these .msg files registered).

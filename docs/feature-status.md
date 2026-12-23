@@ -97,6 +97,19 @@ Last updated: 2026-12-11. Statuses: ✅ done & browser-verified · 🟡 partial 
 | HUD overlay as a table (name\|value\|unit), multi-line for complex vars, draggable anywhere, fully minimizable, dark + translucent, less translucent on hover | ✅ | `#hud` dark rgba(13,15,20,.48→.85 hover), `#hud-table`, `wireHud` drag/minimize (persisted `mviz-hudpos`/`mviz-hudmin`), click row expands components |
 | Compact timebar button: left side, pointing down | ✅ | `.tl-min` in the time row's label, ▾/▴ |
 
+## Schema-2 trajectory/TF and compact timeline (verified batch)
+| Request | Status | Where |
+|---|---|---|
+| Absolute `EphemerisSample` and relative/TF `RelativeState` messages, additive schema 2.0-bag with legacy compatibility | ✅ | `missionviz_msgs/msg/`, `bagio.py`, `rosbag.py`, `app/bagstore.py`, `app/encode.py`; 9 ephemeris + 6 relative-state demo topics |
+| Settings-activated RViz-style TF tree with RGB axes/labels and flashy green parent-child links | ✅ | `plotting_tools/mapview/tf_tree.js` + `view3d.js`; Firefox verified 81 axis and 12 link entities, all hidden by the master toggle |
+| Selected-topic counter bottom-left; density pills bottom-right | ✅ | `index.html`, `timebar.js`, `general.js`, bottom-bar CSS |
+| Crowded dots aggregate and zoom restores values | ✅ | visible-window stride + 8 px crowd threshold; Firefox full-window bars and five-second zoom dots |
+| Gentler zoom and dedicated event-kind drag handle | ✅ | bounded exponential wheel zoom, frozen-start Ctrl+drag, `.ev-drag-handle` |
+| Compact selected periods to ~40 px with left-click menu and right-click toggle | ✅ | pure `timeline_map.js` shared by all geometry/mouse inversion; per-tab `compactPeriods` and config-v2 YAML |
+| Portable view-config import/export | ✅ | `yaml.js` `toYaml()`/`fromYaml()`, `tabs.js loadViewConfig()`, `#view-config-input`; malformed input rejected |
+| Dateline-safe all-track camera fit | ✅ | `frameAllTracks()` uses ECEF `BoundingSphere` and clears anchor transforms; direct WebGL readback verified a complete globe |
+| Deep wiki guides | ✅ | `docs/wiki/trajectory.md`, `tf-tree.md`, `compact-time.md`, linked from the user guide and wiki index |
+
 ## Known limitations / open
 - 2D plots convert to 3D automatically at the 3rd numeric topic (per spec); more than 2 curves on a 2D plot is done by mixing non-numeric topics (e.g. position) — say the word if you want N-curve 2D plots instead.
 - OSM/terrain tiles need internet; the offline container falls back to the bare ellipsoid (by design).

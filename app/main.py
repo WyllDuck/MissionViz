@@ -35,7 +35,7 @@ if str(_ROOT) not in sys.path:
 
 from app.bagstore import BagRecording  # noqa: E402
 from app.cache import LRU  # noqa: E402
-from app.encode import encode_window  # noqa: E402
+from app.encode import encode_window, wire_version_for  # noqa: E402
 from app.watcher import BagWatcher, format_sse  # noqa: E402
 
 STATIC_DIR = BASE_DIR / "static"
@@ -105,7 +105,12 @@ def get_topic(request: Request, path: str, t0: float = 0.0, t1: float | None = N
         except KeyError:
             raise HTTPException(404, f"unknown topic: {topic}")
         CACHE.put(key, win)
-    etag = RECORDING.etag(f"{t0}-{t1}-{max_points}")
+    # Complex responses include topic/type/wire version so an immutable response
+    # cannot be reused by an incompatible decoder. Legacy ETags stay unchanged.
+    wire_version = wire_version_for(win["ros_type"])
+    etag_key = (f"v{wire_version}-{win['ros_type']}-{topic}-{t0}-{t1}-{max_points}"
+                if wire_version >= 2 else f"{t0}-{t1}-{max_points}")
+    etag = RECORDING.etag(etag_key)
     # recordings are immutable: honor If-None-Match with a 304
     if request.headers.get("if-none-match", "").strip('"') == etag.strip('"'):
         return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "public, max-age=31536000, immutable"})

@@ -9,8 +9,9 @@ with each topic additionally carrying its `series`:
                             "t_end", "const", "interp", "max_points",
                             "series": {"t": [...], ...}}]}]}
 
-`type` is the display kind (position_lla | quaternion | scalar | text) and maps
-to a ROS message type via ROS_TYPE_FOR_KIND. Topic paths are /mviz/<part>/<name>.
+`type` is the display kind (position_lla | quaternion | scalar | text |
+ephemeris | relative_state) and maps to a ROS message type via
+ROS_TYPE_FOR_KIND. Topic paths are /mviz/<part>/<name>.
 """
 
 import json
@@ -24,6 +25,8 @@ ROS_TYPE_FOR_KIND = {
     "quaternion": "geometry_msgs/QuaternionStamped",
     "scalar": "std_msgs/Float64",
     "text": "std_msgs/String",
+    "ephemeris": "missionviz_msgs/EphemerisSample",
+    "relative_state": "missionviz_msgs/RelativeState",
 }
 KIND_FOR_ROS_TYPE = {v: k for k, v in ROS_TYPE_FOR_KIND.items()}
 
@@ -81,8 +84,18 @@ def write_bag(path, rec: dict, typestore=None, compression: str = "lz4") -> Path
                                "payload_json": json.dumps(ev.get("payload", {}))})
         for part in rec["parts"]:
             for topic in part.get("topics", []):
-                bag.append_series(topic_path(part["id"], topic["name"]),
-                                  ROS_TYPE_FOR_KIND[topic["type"]],
-                                  frame=topic.get("frame", ""),
-                                  t=topic["series"]["t"], **{k: v for k, v in topic["series"].items() if k != "t"})
+                series = {k: v for k, v in topic["series"].items() if k != "t"}
+                if topic["type"] in ("ephemeris", "relative_state"):
+                    # New types carry Header.frame_id as a series column.  In
+                    # particular, do not pass Ephemeris' numeric `frame` column
+                    # twice through the legacy header-frame keyword.
+                    series.setdefault("frame_id", topic.get("frame", ""))
+                    bag.append_series(topic_path(part["id"], topic["name"]),
+                                      ROS_TYPE_FOR_KIND[topic["type"]],
+                                      t=topic["series"]["t"], **series)
+                else:
+                    bag.append_series(topic_path(part["id"], topic["name"]),
+                                      ROS_TYPE_FOR_KIND[topic["type"]],
+                                      frame=topic.get("frame", ""),
+                                      t=topic["series"]["t"], **series)
     return Path(path)

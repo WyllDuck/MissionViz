@@ -1,5 +1,9 @@
 # MissionViz Recording Schema v1.0 — ROS1 `.bag`
 
+> **Legacy reference:** schema 2.0-bag adds `EphemerisSample` and
+> `RelativeState`; see [schema v2.0-bag](schema-v2-bag.md). Version 1.0 bags and
+> their envelopes remain fully supported.
+
 Supersedes the planning-era schema-v0 (HDF5) and the v0.1-mvp JSON. A recording
 is a single **ROS1 bag file** (`#ROSBAG V2.0`, lz4 chunks), read and written with
 the pure-Python [`rosbags`](https://pypi.org/project/rosbags/) library — no ROS
@@ -54,8 +58,10 @@ Event:         header, t, name, kind, payload_json
 The demo generator lives in the [MissionViz-examples](https://github.com/WyllDuck/MissionViz-examples)
 submodule. From the app root, run `git submodule update --init examples` followed by
 `python examples/make_bag.py` → `data/recordings/invented-ascent-multipart.bag`
-(invented ascent + staging + SECO + ~1.1 orbits, 10 parts, 48 topics, 13 events).
-The prebuilt bag remains in the app; the generator uses the app's core `missionviz_msgs` package.
+(invented ascent + staging + SECO + ~1.1 orbits). The original schema-1 demo had
+10 parts, 48 topics, and 13 events; the current schema-2 demo adds trajectory/TF
+topics as described in [schema v2.0-bag](schema-v2-bag.md). The prebuilt bag
+remains in the app; the generator uses the app's core `missionviz_msgs` package.
 
 ## Producing bags (append-style API)
 

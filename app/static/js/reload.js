@@ -25,6 +25,13 @@ export async function reloadData() {
   if (!(state.tView.t1 > state.tView.t0)) state.tView = { t0: 0, t1: dur };
   if (state.timeSel) state.timeSel = { t0: Math.min(state.timeSel.t0, dur), t1: Math.min(state.timeSel.t1, dur) };
   state.currentT = Math.min(state.currentT, dur);
+  // Compact periods belong to each view tab; clamp their bounds without
+  // discarding id/name/width/collapsed fields on a recording reload.
+  for (const tab of state.tabs) {
+    tab.compactPeriods = (tab.compactPeriods || [])
+      .map((p) => ({ ...p, t0: Math.min(p.t0, dur), t1: Math.min(p.t1, dur) }))
+      .filter((p) => p.t1 > p.t0);
+  }
   assignColors(rec);
 
   // drop selections / pins / HUD picks whose topics no longer exist

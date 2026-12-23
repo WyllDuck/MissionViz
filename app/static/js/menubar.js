@@ -18,6 +18,7 @@ function buildMenubar() {
       label: "File",
       items: [
         { label: "Open recording…", action: () => document.getElementById("file-input").click() },
+        { label: "Open view config…", action: () => document.getElementById("view-config-input").click() },
         { label: "Reload", action: () => location.reload() },
         { sep: true },
         {
@@ -50,7 +51,7 @@ function buildMenubar() {
         { label: "Zoom to all", action: () => globePanes().forEach((p) => frameAllTracks(p.viewer)) },
         { sep: true },
         { label: "Follow selection", checked: () => state.follow, action: () => { state.follow = !state.follow; followNow(); } },
-        { label: "Part frames (TF)", checked: () => state.showTF, action: () => setShowTF(!state.showTF) },
+        { label: "TF tree (axes + green links)", checked: () => state.showTF, action: () => setShowTF(!state.showTF) },
         { label: "Graticule (lat/lon grid)", checked: () => state.showGraticule, action: () => setGraticule(!state.showGraticule) },
         { label: "Terrain (ArcGIS, needs internet)", checked: () => state.terrainOn, action: () => setTerrain(!state.terrainOn) },
         { label: "Base map: OpenStreetMap", checked: () => state.baseMap === "osm", action: () => setBaseMap("osm") },

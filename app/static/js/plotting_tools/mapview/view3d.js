@@ -1,20 +1,260 @@
-import { state, MODEL_SCALE, TERRAIN_URL, partColor, enuAxes, cssVar, findTopic, showHint, globePanes, sampleScalar } from '../../state.js';
+import { state, MODEL_SCALE, TERRAIN_URL, partColor, enuAxes, cssVar, findTopic, showHint, globePanes, sampleScalar, positionTopic, findPart, sampleIndexAt, partTFQuat } from '../../state.js';
+import { buildTFTree } from './tf_tree.js';
 import { applyEntityVisibility, setHoverPart, wireHover, selectionPoints, avgOf, anchorPos, followNow } from '../../selection.js';
 import { refreshMapPills } from '../../settings.js';
 import { PlottingTool, colorForPane } from '../plotting_tool.js';
 import { OVERPASS_URLS, overpassQuery, parseOverpassBuildings } from './osm.js';
 import { renderCanvasGlobe } from './canvas_globe.js';
 import { renderLeafletMap, destroyLeafletMap } from './leaflet_map.js';
+
+// Position sampling is shared by tracks, markers, cameras, and the TF graph.
+// EphemerisSample stores Cartesian vectors; NavSatFix remains the legacy path.
+function positionCartesian(topic, i) {
+  const s = topic.series;
+  if (topic.type !== "ephemeris")
+    return Cesium.Cartesian3.fromDegrees(s.lon[i], s.lat[i], s.alt[i]);
+  const p = s.position[i];
+  let cartesian = new Cesium.Cartesian3(p[0], p[1], p[2]);
+  const frame = Number(s.frame?.[i] ?? 1);
+  if (frame !== 1) {
+    const jd = Cesium.JulianDate.addSeconds(state.epoch, s.t[i], new Cesium.JulianDate());
+    const convert = frame === 0
+      ? Cesium.Transforms.computeIcrfToFixedMatrix
+      : frame === 2 ? Cesium.Transforms.computeTemeToFixedMatrix : null;
+    const matrix = convert ? convert.call(Cesium.Transforms, jd) : null;
+    if (matrix) cartesian = Cesium.Matrix3.multiplyByVector(matrix, cartesian, new Cesium.Cartesian3());
+    else if (s.lat && s.lon && s.alt)
+      cartesian = Cesium.Cartesian3.fromDegrees(s.lon[i], s.lat[i], s.alt[i]);
+  }
+  return cartesian;
+}
+
+function positionIndexAt(topic, t) {
+  const arr = topic?.series?.t || [];
+  if (!arr.length) return -1;
+  const tc = Math.max(topic.t_start ?? arr[0], Math.min(topic.t_end ?? arr[arr.length - 1], t));
+  return sampleIndexAt(topic, tc);
+}
+
+// Injected into the pure TF graph. Positions are ECEF metres and orientations
+// are ECEF [w,x,y,z]. Legacy body-in-ENU quaternions are composed with ENU;
+// new root frames without attitude data default honestly to identity in ECEF.
+function absolutePoseAt(partId, t) {
+  const part = findPart(partId);
+  const pos = positionTopic(part);
+  if (!pos?.series?.t?.length) return null;
+  const i = positionIndexAt(pos, t);
+  if (i < 0) return null;
+  const cartesian = positionCartesian(pos, i);
+  const legacyQ = partTFQuat(partId, t);
+  let q;
+  if (legacyQ) {
+    const enuQ = Cesium.Transforms.headingPitchRollQuaternion(cartesian, new Cesium.HeadingPitchRoll(0, 0, 0));
+    q = Cesium.Quaternion.multiply(enuQ, legacyQ, new Cesium.Quaternion());
+  } else if (pos.type === "position_lla") {
+    q = Cesium.Transforms.headingPitchRollQuaternion(cartesian, new Cesium.HeadingPitchRoll(0, 0, 0));
+  } else {
+    q = new Cesium.Quaternion(1, 0, 0, 0);
+  }
+  q = Cesium.Quaternion.normalize(q, new Cesium.Quaternion());
+  return { position: [cartesian.x, cartesian.y, cartesian.z], orientation: [q.w, q.x, q.y, q.z] };
+}
+
+// ---------------- RViz-style TF tree overlay ----------------
+const TF_AXIS_CSS = { X: "#ff3838", Y: "#35f46a", Z: "#4385ff" };
+const TF_LINK_CSS = "#00ff66";
+// Cesium is constructed lazily: module evaluation may precede the CDN fallback.
+function tfAxisColor(name) { return Cesium.Color.fromCssColorString(TF_AXIS_CSS[name]); }
+function tfLinkColor(alpha = 1) { return Cesium.Color.fromCssColorString(TF_LINK_CSS).withAlpha(alpha); }
+
+function tfCartesian(v) { return new Cesium.Cartesian3(v[0], v[1], v[2]); }
+function tfQuaternion(q) { return new Cesium.Quaternion(q[0], q[1], q[2], q[3]); }
+
+// One graph evaluation per frame per clock time, shared by all axis/link
+// callbacks. The single-entry cache cannot grow with playback history.
+function tfPoseAt(pane, id, time) {
+  const t = Cesium.JulianDate.secondsDifference(time, state.epoch);
+  if (!pane._tfPoseCache || pane._tfPoseCache.t !== t)
+    pane._tfPoseCache = { t, poses: new Map() };
+  const cache = pane._tfPoseCache.poses;
+  if (cache.has(id)) return cache.get(id);
+  const raw = pane.tfModel.sample(id, t);
+  const pose = raw ? { p: tfCartesian(raw.position), q: tfQuaternion(raw.orientation) } : null;
+  cache.set(id, pose);
+  return pose;
+}
+
+function tfAxisGeometry(pane, id, base, time) {
+  const pose = tfPoseAt(pane, id, time);
+  if (!pose) return null;
+  const R = Cesium.Matrix3.fromQuaternion(pose.q, new Cesium.Matrix3());
+  const dir = Cesium.Matrix3.multiplyByVector(R, base, new Cesium.Cartesian3());
+  Cesium.Cartesian3.normalize(dir, dir);
+  const length = Math.max(0.1, state.tfAxisLength || 100);
+  const end = Cesium.Cartesian3.add(
+    pose.p, Cesium.Cartesian3.multiplyByScalar(dir, length, new Cesium.Cartesian3()),
+    new Cesium.Cartesian3()
+  );
+  return { pose, dir, end, length };
+}
+
+// Cesium cones point along local +Z. Rotate that axis onto the TF direction.
+function tfConeOrientation(dir) {
+  const z = Cesium.Cartesian3.UNIT_Z;
+  const dot = Math.max(-1, Math.min(1, Cesium.Cartesian3.dot(z, dir)));
+  if (dot > 0.999999) return new Cesium.Quaternion(1, 0, 0, 0);
+  if (dot < -0.999999) return Cesium.Quaternion.fromAxisAngle(Cesium.Cartesian3.UNIT_X, Math.PI);
+  const axis = Cesium.Cartesian3.cross(z, dir, new Cesium.Cartesian3());
+  Cesium.Cartesian3.normalize(axis, axis);
+  return Cesium.Quaternion.fromAxisAngle(axis, Math.acos(dot));
+}
+
+function tfTag(entity, role, frameId, edge = null) {
+  entity._isTFTree = true;
+  entity._isTFAxis = role === "axis";
+  entity._isTFLink = role === "link";
+  entity._tfRole = role;
+  entity._frameId = frameId;
+  if (edge) entity._tfEdge = edge;
+  return entity;
+}
+
+function buildTFTreeOverlay(viewer, pane) {
+  pane.tfTree = { frames: [], links: [] };
+  pane._tfPoseCache = null;
+  pane.updateTFTree = () => updateTFTreeVisibility(pane);
+  if (!pane.tfModel.hasRelative) return;
+
+  for (const node of pane.tfModel.nodes.values()) {
+    if (node.id === "earth") continue; // environment anchor, not a vehicle TF frame
+    const record = { id: node.id, entities: [] };
+    const label = tfTag(viewer.entities.add({
+      position: new Cesium.CallbackProperty((time) => tfPoseAt(pane, node.id, time)?.p, false),
+      label: {
+        text: node.id,
+        font: "bold 12px sans-serif",
+        fillColor: Cesium.Color.WHITE,
+        showBackground: true,
+        backgroundColor: new Cesium.Color(0, 0, 0, 0.62),
+        pixelOffset: new Cesium.Cartesian2(0, -20),
+      },
+    }), "label", node.id);
+    record.entities.push(label);
+
+    for (const [name, base] of [
+      ["X", new Cesium.Cartesian3(1, 0, 0)],
+      ["Y", new Cesium.Cartesian3(0, 1, 0)],
+      ["Z", new Cesium.Cartesian3(0, 0, 1)],
+    ]) {
+      const color = tfAxisColor(name);
+      const geometry = (time) => tfAxisGeometry(pane, node.id, base, time);
+      const line = tfTag(viewer.entities.add({
+        polyline: {
+          positions: new Cesium.CallbackProperty((time) => {
+            const g = geometry(time);
+            return g ? [g.pose.p, g.end] : [];
+          }, false),
+          width: 3,
+          material: color,
+          depthFailMaterial: color.withAlpha(0.25),
+          arcType: Cesium.ArcType.NONE,
+        },
+      }), "axis", node.id);
+      const headLength = (time) => Math.max(1.5, (geometry(time)?.length || state.tfAxisLength) * 0.18);
+      const cone = tfTag(viewer.entities.add({
+        position: new Cesium.CallbackProperty((time) => {
+          const g = geometry(time);
+          if (!g) return undefined;
+          const h = headLength(time);
+          return Cesium.Cartesian3.add(
+            g.end, Cesium.Cartesian3.multiplyByScalar(g.dir, -h / 2, new Cesium.Cartesian3()),
+            new Cesium.Cartesian3()
+          );
+        }, false),
+        orientation: new Cesium.CallbackProperty((time) => {
+          const g = geometry(time);
+          return g ? tfConeOrientation(g.dir) : undefined;
+        }, false),
+        cone: {
+          length: new Cesium.CallbackProperty((time) => headLength(time), false),
+          topRadius: 0,
+          bottomRadius: new Cesium.CallbackProperty((time) => headLength(time) * 0.22, false),
+          material: color,
+        },
+      }), "axis", node.id);
+      const axisLabel = tfTag(viewer.entities.add({
+        position: new Cesium.CallbackProperty((time) => geometry(time)?.end, false),
+        label: {
+          text: name,
+          font: "bold 11px sans-serif",
+          fillColor: color,
+          showBackground: true,
+          backgroundColor: new Cesium.Color(0, 0, 0, 0.45),
+          pixelOffset: new Cesium.Cartesian2(9, 0),
+        },
+      }), "axis", node.id);
+      record.entities.push(line, cone, axisLabel);
+    }
+    pane.tfTree.frames.push(record);
+  }
+
+  for (const edge of pane.tfModel.edges) {
+    if (!edge.reference_id || !edge.target_id || edge.reference_id === "earth" || edge.target_id === "earth") continue;
+    const positions = new Cesium.CallbackProperty((time) => {
+      const t = Cesium.JulianDate.secondsDifference(time, state.epoch);
+      const points = pane.tfModel.linkPositions(edge, t);
+      return points ? points.map(tfCartesian) : [];
+    }, false);
+    const glow = tfTag(viewer.entities.add({
+      polyline: {
+        positions,
+        width: state.tfLinkWidth * 3 + 4,
+        material: tfLinkColor(0.16),
+        depthFailMaterial: tfLinkColor(0.05),
+        arcType: Cesium.ArcType.NONE,
+      },
+    }), "link", edge.target_id, edge);
+    const core = tfTag(viewer.entities.add({
+      polyline: {
+        positions,
+        width: state.tfLinkWidth,
+        material: tfLinkColor(),
+        depthFailMaterial: tfLinkColor(0.28),
+        arcType: Cesium.ArcType.NONE,
+      },
+    }), "link", edge.target_id, edge);
+    pane.tfTree.links.push({ edge, core, glow, entities: [glow, core] });
+  }
+  updateTFTreeVisibility(pane);
+}
+
+function updateTFTreeVisibility(pane) {
+  if (!pane.tfTree) return;
+  const master = state.showTF && (pane.opts?.frames ?? true);
+  for (const frame of pane.tfTree.frames) {
+    const show = master && (state.partVis[frame.id] ?? true);
+    for (const entity of frame.entities) entity.show = show;
+  }
+  for (const link of pane.tfTree.links) {
+    const show = master &&
+      (state.partVis[link.edge.reference_id] ?? true) &&
+      (state.partVis[link.edge.target_id] ?? true);
+    for (const entity of link.entities) entity.show = show;
+    link.core.polyline.width = state.tfLinkWidth;
+    link.glow.polyline.width = state.tfLinkWidth * 3 + 4;
+  }
+}
+
 function trackCartesians() {
   const all = [];
   for (const part of state.rec.parts) {
     if (part.id === "earth") continue;
-    const pos = part.topics.find((tp) => tp.type === "position_lla");
-    if (!pos) continue;
+    const pos = positionTopic(part);
+    if (!pos?.series?.t?.length) continue;
     const s = pos.series;
     for (let k = 0; k < s.t.length; k++) {
       if (s.t[k] < pos.t_start - 1e-6 || s.t[k] > pos.t_end + 1e-6) continue;
-      all.push(Cesium.Cartesian3.fromDegrees(s.lon[k], s.lat[k], s.alt[k]));
+      all.push(positionCartesian(pos, k));
     }
   }
   return all;
@@ -23,19 +263,16 @@ function trackCartesians() {
 function frameAllTracks(viewer) {
   const all = trackCartesians();
   if (!all.length) return;
-  const cartos = all.map((p) => Cesium.Cartographic.fromCartesian(p));
-  const west = Math.min(...cartos.map((c) => c.longitude));
-  const east = Math.max(...cartos.map((c) => c.longitude));
-  const south = Math.min(...cartos.map((c) => c.latitude));
-  const north = Math.max(...cartos.map((c) => c.latitude));
-  viewer.camera.setView({
-    destination: Cesium.Rectangle.fromDegrees(
-      Cesium.Math.toDegrees(west) - 5,
-      Cesium.Math.toDegrees(south) - 2,
-      Cesium.Math.toDegrees(east) + 5,
-      Cesium.Math.toDegrees(north) + 2
-    ),
-  });
+  // Do not fit a lon/lat rectangle here. Recordings may cross the dateline
+  // (the demo has orbital tracks), where west > east produces a degenerate
+  // rectangle and puts the camera almost on the surface. A world-space
+  // bounding sphere is dateline-independent and also accounts for altitude.
+  const sphere = Cesium.BoundingSphere.fromPoints(all);
+  const offset = new Cesium.HeadingPitchRange(0, -Cesium.Math.PI_OVER_TWO, 0);
+  // Fit in world ECEF, not inside a stale tracked/anchor frame.
+  viewer.trackedEntity = undefined;
+  viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+  viewer.camera.flyToBoundingSphere(sphere, { duration: 0, offset });
 }
 
 // True isometric home view: 45° heading and atan(1/sqrt(2)) pitch. A bounding
@@ -282,16 +519,23 @@ function initGlobeView(container, pane) {
   });
   pane.viewer = viewer;
   pane.webglError = null;
+  pane.tfTree = null;
+  pane.updateTFTree = null;
+  pane._tfPoseCache = null;
   const globe = viewer.scene.globe;
   globe.enableLighting = false;
   viewer.cesiumWidget.creditContainer.style.display = "none";
   applyThemeToViewer(viewer);
 
   pane.byPart = {};
+  // Built before entities so model orientation and the optional TF overlay use
+  // exactly the same graph; absolutePoseAt reads series directly, not pane order.
+  pane.tfModel = buildTFTree(state.rec, absolutePoseAt);
+  const hasRelativeTF = pane.tfModel.hasRelative;
   for (const part of state.rec.parts) {
     if (part.id === "earth") continue; // Earth is the globe itself
-    const pos = part.topics.find((tp) => tp.type === "position_lla");
-    if (!pos) continue;
+    const pos = positionTopic(part);
+    if (!pos?.series?.t?.length) continue;
     const s = pos.series;
     const color = Cesium.Color.fromCssColorString(partColor(part.id));
     const prop = new Cesium.SampledPositionProperty();
@@ -300,7 +544,7 @@ function initGlobeView(container, pane) {
     for (let k = 0; k < s.t.length; k++) {
       const tk = s.t[k];
       if (tk < pos.t_start - 1e-6 || tk > pos.t_end + 1e-6) continue;
-      const p = Cesium.Cartesian3.fromDegrees(s.lon[k], s.lat[k], s.alt[k]);
+      const p = positionCartesian(pos, k);
       positions.push(p);
       trackData.push([tk, p]);
       prop.addSample(Cesium.JulianDate.addSeconds(state.epoch, tk, new Cesium.JulianDate()), p);
@@ -346,7 +590,7 @@ function initGlobeView(container, pane) {
     const mdl = part.model || { kind: "rocket", body_length: 10, body_radius: 1.5, nose_length: 0 };
     const kind = mdl.kind || "rocket";
     const S = kind === "boat" || kind === "building" ? 1 : MODEL_SCALE; // ground/sea vehicles at real size
-    const tfTopic = part.topics.find((tp) => tp.name === "TF");
+    const tfTopic = part.topics.find((tp) => tp.name === "TF" && tp.type === "quaternion");
     const tfQuatAt = (time) => {
       if (!tfTopic) return null;
       const s = tfTopic.series;
@@ -364,6 +608,12 @@ function initGlobeView(container, pane) {
     const composedQuat = (time) => {
       const p = prop.getValue(time);
       if (!p) return undefined;
+      const tt = Cesium.JulianDate.secondsDifference(time, state.epoch);
+      const tfPose = pane.tfModel?.hasRelative ? pane.tfModel.sample(part.id, tt) : null;
+      if (tfPose?.orientation) {
+        const q = tfPose.orientation;
+        return new Cesium.Quaternion(q[0], q[1], q[2], q[3]);
+      }
       const enuQ = Cesium.Transforms.headingPitchRollQuaternion(p, new Cesium.HeadingPitchRoll(0, 0, 0));
       const q = tfQuatAt(time);
       return q ? Cesium.Quaternion.multiply(enuQ, q, new Cesium.Quaternion()) : enuQ;
@@ -375,7 +625,9 @@ function initGlobeView(container, pane) {
     // body frame (ENU at the part, rotated by the TF topic quaternion)
     const axisLen = (mdl.body_length + mdl.nose_length) * S * 1.5;
     const tf = [];
-    for (const [name, col3, base] of [
+    // Schema-2 relative TF trees replace these legacy per-part axes; old bags
+    // keep the original ENU∘QuaternionStamped visualization.
+    if (!hasRelativeTF) for (const [name, col3, base] of [
       ["X", Cesium.Color.RED, new Cesium.Cartesian3(1, 0, 0)],
       ["Y", Cesium.Color.LIME, new Cesium.Cartesian3(0, 1, 0)],
       ["Z", Cesium.Color.BLUE, new Cesium.Cartesian3(0, 0, 1)],
@@ -404,6 +656,8 @@ function initGlobeView(container, pane) {
     pane.byPart[part.id] = [track, marker, ...modelEnts, ...tf, ...pts].filter(Boolean);
     applyEntityVisibility(pane, part.id);
   }
+
+  buildTFTreeOverlay(viewer, pane);
 
   // follow target entity: the anchor object — the explicit "attach to" pick if
   // set, else the average position of the current selection
@@ -816,7 +1070,7 @@ function applyTrackColorBy(pane) {
 // follow a SPECIFIC object, optionally rigid in its body frame (turns with it),
 // optionally pointing at a second object, plus standalone fixed rotations
 function cameraHtml(p) {
-  const parts = state.rec.parts.filter((x) => x.id !== "earth" && x.topics.some((t) => t.type === "position_lla"));
+  const parts = state.rec.parts.filter((x) => x.id !== "earth" && positionTopic(x));
   const mode = p.camMode || "follow";
   const rot = p.camRot || { on: false, h: 0, p: 0, r: 0 };
   const opts = (cur, emptyLabel) =>

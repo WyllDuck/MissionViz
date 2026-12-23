@@ -39,7 +39,8 @@ def test_catalog_structure():
         for t in p["topics"]:
             assert "series" not in t
             assert t["path"].startswith(f"/mviz/{p['id']}/")
-            assert t["ros_type"] in ("sensor_msgs/NavSatFix", "geometry_msgs/QuaternionStamped", "std_msgs/Float64", "std_msgs/String")
+            assert t["ros_type"] in ("sensor_msgs/NavSatFix", "geometry_msgs/QuaternionStamped", "std_msgs/Float64", "std_msgs/String",
+                                     "missionviz_msgs/EphemerisSample", "missionviz_msgs/RelativeState")
     # the electronics bay has no visual component: no position topic, no model
     bay = next(p for p in d["parts"] if p["id"] == "electronics_bay")
     assert bay["model"] is None
@@ -70,8 +71,8 @@ def test_catalog_structure():
     for p in d["parts"]:
         tf = next(t for t in p["topics"] if t["name"] == "TF")
         assert tf["type"] == "quaternion" and tf["ros_type"] == "geometry_msgs/QuaternionStamped"
-    # satellite separates at SECO
-    assert sat["born"] == 520.0 and sat["died"] is None
+    # satellite is onboard before SECO and separates at T+520
+    assert sat["born"] == 0.0 and sat["died"] is None
     assert any(t["type"] == "position_lla" for t in sat["topics"])
     assert sat["model"]["kind"] == "satellite"
     # boat + control center are stationary ground/sea vehicles
@@ -102,7 +103,7 @@ def test_meta_endpoint():
     assert m["name"] == "invented-ascent-multipart"
     assert m["n_parts"] == 10
     assert m["n_events"] >= 8
-    assert m["n_topics"] == 48
+    assert m["n_topics"] == 63
     assert m["bag"] == "invented-ascent-multipart.bag"
 
 

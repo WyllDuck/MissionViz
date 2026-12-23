@@ -1,0 +1,447 @@
+# Trajectory Messages — Schema 2.0-bag
+
+This guide explains the two trajectory message types introduced by recording
+schema **2.0-bag**: the absolute `missionviz_msgs/EphemerisSample` and the
+relative `missionviz_msgs/RelativeState`. It is a user- and producer-focused
+companion to the normative format reference — for the exact on-disk definitions
+and envelope contract, see **[schema-v2-bag.md](../schema-v2-bag.md)** (and
+[schema-v1-bag.md](../schema-v1-bag.md) for the legacy topics that remain
+supported).
+
+## Contents
+
+1. [Purpose](#1-purpose)
+2. [Absolute ephemeris — `EphemerisSample`](#2-absolute-ephemeris--ephemerissample)
+3. [Relative state — `RelativeState`](#3-relative-state--relativestate)
+4. [Frames and time systems](#4-frames-and-time-systems)
+5. [Header stamps versus bag time](#5-header-stamps-versus-bag-time)
+6. [Object, reference, and target IDs](#6-object-reference-and-target-ids)
+7. [Quaternion order: browser `[w,x,y,z]` vs ROS `[x,y,z,w]`](#7-quaternion-order-browser-wxyz-vs-ros-xyzw)
+8. [Producer inputs: N×3, N×4, N×36, and optional zeros](#8-producer-inputs-n3-n4-n36-and-optional-zeros)
+9. [Covariance layout](#9-covariance-layout)
+10. [Wire format: binary columns + JSON `string_columns`](#10-wire-format-binary-columns--json-string_columns)
+11. [Decimation alignment](#11-decimation-alignment)
+12. [ETag and wire version](#12-etag-and-wire-version)
+13. [Browser series shapes](#13-browser-series-shapes)
+14. [Absolute vs relative: who is the source of truth?](#14-absolute-vs-relative-who-is-the-source-of-truth)
+15. [Legacy compatibility](#15-legacy-compatibility)
+16. [Producer example](#16-producer-example)
+17. [Consumer example](#17-consumer-example)
+18. [Troubleshooting](#18-troubleshooting)
+
+## 1. Purpose
+
+Schema 2.0-bag keeps the ROS1 bag container, all existing metadata messages,
+and every legacy topic type intact, and adds two message types that separate
+two concerns that were previously mixed together:
+
+| Message | Question it answers | Role |
+|---|---|---|
+| `EphemerisSample` | *Where is this object, absolutely, at time t?* | Global / globe source of truth for an object's trajectory. |
+| `RelativeState` | *Where is this child frame, relative to its parent, at time t?* | Local robotics/TF layer; anchors a child to a parent's absolute ephemeris. |
+
+The catalog reports `schema_version: "2.0-bag"` when an `EphemerisSample` or
+`RelativeState` topic is present in the recording; otherwise it reports
+`"1.0-bag"`. The version is derived from the topic types, so the existing
+`RecordingMeta` and `TopicInfo` ROS definitions — and therefore old bag MD5s —
+do not change.
+
+Typical topic layout:
+
+```text
+/mviz/meta                      latched RecordingMeta (unchanged ROS definition)
+/mviz/events                    one Event per event (unchanged)
+/mviz/<part>/ephemeris          missionviz_msgs/EphemerisSample
+/mviz/<part>/relative_state     missionviz_msgs/RelativeState
+/mviz/<part>/<legacy topic>     NavSatFix / QuaternionStamped / Float64 / String
+```
+
+## 2. Absolute ephemeris — `EphemerisSample`
+
+One absolute, time-tagged state sample. It is the global/Cesium source of truth
+for an object's trajectory.
+
+```ros
+std_msgs/Header header        # true data epoch; frame_id e.g. "icrf" or "ecef"
+geometry_msgs/Point position  # metres in the frame named by header.frame_id
+geometry_msgs/Vector3 velocity        # m/s, same frame
+geometry_msgs/Vector3 acceleration    # m/s^2, same frame; zero = not provided
+uint8 FRAME_ICRF = 0          # inertial; Cesium INERTIAL
+uint8 FRAME_ECEF = 1          # Earth-fixed; Cesium FIXED
+uint8 FRAME_TEME = 2          # TLE/SGP4 frame; conversion required
+uint8 frame
+uint8 TIME_UTC = 0
+uint8 TIME_TAI = 1
+uint8 TIME_GPS = 2
+uint8 time_system
+string center_body            # "EARTH", "MOON", "SUN", ...
+string propagator             # e.g. "BASILISK 2.13", "GMAT R2022a", "SGP4"
+string object_id              # object/frame identifier, normally the Part.id
+```
+
+### Field reference
+
+| Field | Type | Units | Meaning |
+|---|---|---|---|
+| `header.stamp` | time | — | True data epoch of the sample. Keep it consistent with the bag timestamp (see [§5](#5-header-stamps-versus-bag-time)). |
+| `header.frame_id` | string | — | Names the frame of `position`/`velocity`/`acceleration`, e.g. `"icrf"`, `"ecef"`, `"teme"`. |
+| `position` | `Point` | m | Absolute position in the frame named by `header.frame_id`. |
+| `velocity` | `Vector3` | m/s | Absolute velocity, same frame. |
+| `acceleration` | `Vector3` | m/s² | Absolute acceleration, same frame. **All-zero means "not provided".** |
+| `frame` | uint8 | — | Numeric frame code: `0` = ICRF, `1` = ECEF, `2` = TEME (see [§4](#4-frames-and-time-systems)). |
+| `time_system` | uint8 | — | Time-scale code: `0` = UTC, `1` = TAI, `2` = GPS. |
+| `center_body` | string | — | Central body, e.g. `"EARTH"`, `"MOON"`, `"SUN"`. |
+| `propagator` | string | — | Free-form provenance, e.g. `"GMAT R2022a"`, `"SGP4"`. |
+| `object_id` | string | — | Object/frame identifier; normally the owning `Part.id` (see [§6](#6-object-reference-and-target-ids)). |
+
+### How the globe consumes it
+
+- **`FRAME_ECEF` (1)** vectors map directly to Cesium Cartesian coordinates —
+  no rotation needed.
+- **`FRAME_ICRF` (0)** and **`FRAME_TEME` (2)** vectors are rotated to
+  Earth-fixed coordinates at each sample's timestamp using Cesium's
+  Earth-orientation transforms (`computeIcrfToFixedMatrix` /
+  `computeTemeToFixedMatrix`). The browser also derives compatibility
+  `lat`/`lon`/`alt` components per sample so legacy plots and fallback renderers
+  keep working.
+- MissionViz uses the **bag timestamp** for windowing and the **recording
+  epoch** for browser time; `header.stamp` must agree with the bag timestamp
+  (see [§5](#5-header-stamps-versus-bag-time)).
+
+## 3. Relative state — `RelativeState`
+
+One local Cartesian state sample anchored to a reference object's absolute
+ephemeris. It is the robotics/TF layer; it does **not** replace the absolute
+reference state.
+
+```ros
+std_msgs/Header header          # frame_id names the local parent frame
+string reference_id             # parent object; must have absolute ephemeris in the bag
+string target_id                # child object/frame being located
+uint8 FRAME_RIC = 0             # radial/in-track/cross-track (LVLH)
+uint8 FRAME_BODY = 1            # reference body-fixed/docking frame
+uint8 frame_type
+float64[3] position             # metres in the local frame
+float64[3] velocity             # m/s in the same local frame
+geometry_msgs/Quaternion orientation  # target attitude relative to local frame
+float64[3] angular_velocity     # rad/s; zero = not provided
+float64[36] covariance          # optional 6x6 relative-state covariance
+```
+
+### Field reference
+
+| Field | Type | Units | Meaning |
+|---|---|---|---|
+| `header.frame_id` | string | — | Names the local parent frame the state is expressed in. |
+| `reference_id` | string | — | Parent (reference) object. It must have absolute ephemeris in the bag, because the child's world pose is reconstructed from it. |
+| `target_id` | string | — | Child object/frame being located. |
+| `frame_type` | uint8 | — | `0` = RIC (radial/in-track/cross-track, LVLH), `1` = BODY (reference body-fixed/docking frame). |
+| `position` | `float64[3]` | m | Child origin expressed in the local frame. |
+| `velocity` | `float64[3]` | m/s | Child velocity in the same local frame. |
+| `orientation` | `Quaternion` | — | Target attitude relative to the local frame. ROS order `(x,y,z,w)` on disk; `[w,x,y,z]` on the wire and in the browser (see [§7](#7-quaternion-order-browser-wxyz-vs-ros-xyzw)). |
+| `angular_velocity` | `float64[3]` | rad/s | **All-zero means "not provided".** |
+| `covariance` | `float64[36]` | — | Optional 6×6 relative-state covariance, row-major (see [§9](#9-covariance-layout)). **All-zero means "not provided".** |
+
+### Reconstructing a child world transform (`FRAME_BODY`)
+
+```text
+q_child = q_parent ∘ q_relative
+p_child = p_parent + R(q_parent) * p_relative
+```
+
+When the child also has an absolute ephemeris, that absolute position remains
+the source of truth for its globe track; the relative transform supplies local
+geometry and orientation, and supplies the origin of TF-only frames that have
+no absolute topic (see [§14](#14-absolute-vs-relative-who-is-the-source-of-truth)
+and the [TF tree guide](tf-tree.md)). `FRAME_RIC` uses the reference orbit's
+radial/in-track/cross-track axes; producers are responsible for publishing
+coordinates in that convention.
+
+## 4. Frames and time systems
+
+### Absolute frame codes (`EphemerisSample.frame`)
+
+| Code | Constant | Frame | Handling |
+|---|---|---|---|
+| `0` | `FRAME_ICRF` | Inertial (ICRF) | Rotated to Earth-fixed at each sample time via Cesium's ICRF→Fixed transform. |
+| `1` | `FRAME_ECEF` | Earth-centered, Earth-fixed | Used directly as Cesium Cartesian coordinates. |
+| `2` | `FRAME_TEME` | TLE/SGP4 true equator mean equinox | Rotated at each sample time via Cesium's TEME→Fixed transform; conversion required. |
+
+### Time-system codes (`EphemerisSample.time_system`)
+
+| Code | Constant | Scale |
+|---|---|---|
+| `0` | `TIME_UTC` | Coordinated Universal Time |
+| `1` | `TIME_TAI` | International Atomic Time |
+| `2` | `TIME_GPS` | GPS time |
+
+### Relative frame types (`RelativeState.frame_type`)
+
+| Code | Constant | Frame |
+|---|---|---|
+| `0` | `FRAME_RIC` | Radial / in-track / cross-track (LVLH) axes of the reference orbit. |
+| `1` | `FRAME_BODY` | Reference body-fixed / docking frame. |
+
+## 5. Header stamps versus bag time
+
+Every sample carries two time tags, and producers must keep them consistent:
+
+- **Bag timestamp** — the ROS bag message time. MissionViz uses it for
+  **windowing** (which samples fall inside a requested `[t0, t1]` range).
+- **`header.stamp`** — the message's own stamp, representing the **true data
+  epoch**. The browser reconstructs absolute time from the **recording epoch**
+  plus the sample's relative `t`.
+
+If the two disagree, windowed reads and displayed times can diverge. The
+`Rosbag` builder fills `header.stamp` automatically for stamped message types
+unless a header is supplied, which keeps the two in sync by default.
+
+## 6. Object, reference, and target IDs
+
+| ID field | Message | Role |
+|---|---|---|
+| `object_id` | `EphemerisSample` | Identifies the object the absolute state belongs to; normally the owning `Part.id`. |
+| `reference_id` | `RelativeState` | The **parent** object. Must have absolute ephemeris in the bag — the child's world pose is anchored to it. |
+| `target_id` | `RelativeState` | The **child** object/frame being located relative to `reference_id`. |
+
+These IDs — not the static `Part.parent` metadata — define the TF graph edges
+used by the [Earth-view TF tree](tf-tree.md). A `RelativeState` topic whose
+`reference_id` is missing cannot be used for pose reconstruction (the edge is
+still listed, but unusable). When `target_id` is missing, the browser falls
+back to the topic's owner part.
+
+## 7. Quaternion order: browser `[w,x,y,z]` vs ROS `[x,y,z,w]`
+
+Quaternion field order differs between the ROS message on disk and everything
+the browser touches:
+
+| Layer | Order | Example |
+|---|---|---|
+| ROS message on disk (`geometry_msgs/Quaternion`) | `(x, y, z, w)` — scalar **last** | `x=0, y=0, z=0, w=1` is identity |
+| HTTP wire columns | `qw, qx, qy, qz` — scalar **first** | `qw=1, qx=0, qy=0, qz=0` is identity |
+| Browser series (`series.q`, `series.orientation`) | `[w, x, y, z]` rows — scalar **first** | `[1, 0, 0, 0]` is identity |
+
+The wire and browser order matches Cesium and the legacy MissionViz quaternion
+path. The server deliberately writes **w-first** columns, and `api.js` converts
+them into `[w,x,y,z]` frontend rows. Code that consumes quaternion topics must
+not assume `series.v`, and producers using the builder pass quaternion rows as
+`[w,x,y,z]` (see [§8](#8-producer-inputs-n3-n4-n36-and-optional-zeros)).
+
+## 8. Producer inputs: N×3, N×4, N×36, and optional zeros
+
+When producing bags with the append-style `Rosbag` builder, vector inputs are
+plain nested lists/NumPy arrays with **one row per sample**:
+
+| Input | Shape | Notes |
+|---|---|---|
+| `position`, `velocity`, `acceleration` (ephemeris) | N×3 | One `[x,y,z]` row per sample, metres / m/s / m/s². |
+| `position`, `velocity`, `angular_velocity` (relative) | N×3 | One `[x,y,z]` row per sample in the local frame. |
+| `orientation` (relative) | N×4 | One `[w,x,y,z]` row per sample (browser/wire order). |
+| `covariance` (relative) | N×36 | One flattened 6×6 row-major row per sample (see [§9](#9-covariance-layout)). |
+| Scalar metadata (`frame`, `time_system`, `frame_type`, `center_body`, `propagator`, `object_id`, `reference_id`, `target_id`, `frame_id`) | scalar or length-N | Scalars are **broadcast** across the whole series. |
+
+Optional quantities use **zero as the "not provided" sentinel**:
+
+- `EphemerisSample.acceleration` all-zero → not provided.
+- `RelativeState.angular_velocity` all-zero → not provided.
+- `RelativeState.covariance` all-zero → not provided.
+
+Consumers treat these as absent rather than as a genuine zero measurement.
+
+## 9. Covariance layout
+
+`RelativeState.covariance` is an optional **6×6** relative-state covariance,
+stored as 36 `float64` values in **row-major** order with the state ordered as
+**[position x/y/z, velocity x/y/z]**:
+
+```text
+cov = [ row0: px·px  px·py  px·pz  px·vx  px·vy  px·vz
+        row1: py·px  py·py  ...                          ...
+        ...
+        row5: vz·px  vz·py  vz·pz  vz·vx  vz·vy  vz·vz ]
+```
+
+So `cov[0..2]` are the position-variance row for x, `cov[6]` starts the y row,
+`cov[18]` starts the `vx` row, and `cov[35]` is the `vz·vz` variance. An
+all-zero matrix means "not provided". On the wire the 36 values travel as
+numeric columns `cov0 … cov35`; the browser reshapes them into per-sample
+36-element rows.
+
+## 10. Wire format: binary columns + JSON `string_columns`
+
+Legacy envelopes are unchanged. The two complex types use the existing binary
+envelope plus per-sample strings carried in the JSON header:
+
+```text
+uint32 LE header_length | JSON header | raw little-endian float64 columns
+```
+
+```json
+{
+  "topic": "/mviz/vehicle/relative_state",
+  "ros_type": "missionviz_msgs/RelativeState",
+  "encoding": "bin",
+  "count": 4000,
+  "wire_version": 2,
+  "columns": [{"name": "t", "dtype": "f8", "offset": 0, "bytes": 32000}],
+  "string_columns": {
+    "frame_id": ["vehicle_body"],
+    "reference_id": ["vehicle"],
+    "target_id": ["booster"]
+  }
+}
+```
+
+`string_columns` contains **one value per delivered sample** (the example above
+is abbreviated). Numeric columns are:
+
+- **EphemerisSample:** `t, x, y, z, vx, vy, vz, ax, ay, az, frame, time_system`;
+  strings `frame_id, center_body, propagator, object_id`.
+- **RelativeState:** `t, px, py, pz, vx, vy, vz, qw, qx, qy, qz, wx, wy, wz,
+  cov0…cov35, frame_type`; strings `frame_id, reference_id, target_id`.
+
+Per-sample strings live in the JSON header rather than the raw payload because
+they are small, repetitive metadata; legacy binary headers do not gain the
+`string_columns` key.
+
+## 11. Decimation alignment
+
+Windowing and stride decimation use the **same sample indices for numeric and
+string columns**. When a window exceeds `max_points`, the server selects evenly
+spaced indices (`np.linspace(0, n - 1, max_points).astype(int)`) and applies
+them to every column — numeric *and* string — so row *i* of `position` always
+corresponds to row *i* of `reference_id`. This alignment is what makes the
+browser series shapes in [§13](#13-browser-series-shapes) trustworthy.
+
+## 12. ETag and wire version
+
+- Complex-type responses carry **`wire_version: 2`** in the JSON header; legacy
+  envelopes remain version 1 and byte/ETag compatible. The browser refuses
+  envelopes with a wire version newer than it understands (> 2) instead of
+  mis-decoding them.
+- **ETags include the topic, ROS type, and wire version**, so an immutable
+  cached response can never be reused by an incompatible decoder. Responses
+  also carry `Cache-Control: immutable`; a new bag produces a new ETag.
+
+## 13. Browser series shapes
+
+The browser reshapes the wire columns into these shared series objects:
+
+```js
+// EphemerisSample
+{t, position: [[x,y,z]], velocity: [[x,y,z]], acceleration: [[x,y,z]],
+ frame, time_system, frame_id, center_body, propagator, object_id,
+ lat, lon, alt} // derived compatibility components
+
+// RelativeState
+{t, position: [[x,y,z]], velocity: [[x,y,z]],
+ orientation: [[w,x,y,z]], angular_velocity: [[x,y,z]],
+ covariance: [[...36]], frame_type, frame_id, reference_id, target_id}
+```
+
+Notes:
+
+- `position`/`velocity`/`acceleration`/`angular_velocity` are arrays of
+  `[x,y,z]` rows; `orientation` is an array of `[w,x,y,z]` rows;
+  `covariance` is an array of 36-element rows.
+- `frame`, `time_system`, `frame_type` are per-sample numeric arrays (scalar
+  metadata is broadcast to every sample).
+- `frame_id`, `center_body`, `propagator`, `object_id`, `reference_id`,
+  `target_id` are per-sample string arrays.
+- `lat`/`lon`/`alt` on ephemeris series are **derived** compatibility
+  components (ECEF→geodetic, or via Cesium frame rotation for ICRF/TEME) so
+  legacy plots and fallback renderers keep working unchanged.
+
+## 14. Absolute vs relative: who is the source of truth?
+
+- **Absolute position remains the globe source of truth.** When a child has
+  both an `EphemerisSample` topic and a `RelativeState` edge, the absolute
+  ephemeris wins for its globe track.
+- **Relative state anchors to the absolute parent.** A `RelativeState` edge
+  only makes sense because `reference_id` has an absolute ephemeris; the
+  child's world pose is reconstructed as
+  `p_child = p_parent + R(q_parent) * p_relative` (BODY frame).
+- **Relative state supports local robotics/TF geometry.** It supplies local
+  offsets and orientation, and it is what makes **TF-only frames** — frames
+  with no absolute topic of their own, such as the demo's `electronics_bay` —
+  appear on the globe through their parent. See the
+  [TF tree guide](tf-tree.md) for how the graph is built and drawn.
+
+## 15. Legacy compatibility
+
+- Schema-1 recordings and topics (`NavSatFix` position, `QuaternionStamped`
+  TF, `Float64`, `String`) remain fully supported; see
+  [schema-v1-bag.md](../schema-v1-bag.md).
+- New globe rendering **prefers `ephemeris` when available and falls back to
+  `position_lla`** (NavSatFix). Legacy `position` and `TF` topics can remain in
+  a schema-2 bag as compatibility views for older plots, fallback renderers,
+  and schema-1 consumers.
+- The catalog's `schema_version` is derived from topic types, so existing
+  metadata definitions and old bag MD5s do not change.
+
+## 16. Producer example
+
+```python
+from missionviz_msgs import Rosbag
+
+with Rosbag("mission.bag", epoch="2026-01-01T00:00:00Z") as bag:
+    bag.append_series(
+        "/mviz/vehicle/ephemeris", "missionviz_msgs/EphemerisSample",
+        t=ts, frame=1, frame_id="ecef", time_system=0,
+        position=position_xyz,        # Nx3, metres ECEF
+        velocity=velocity_xyz,        # Nx3, m/s
+        acceleration=accel_xyz,       # Nx3, m/s^2 (zeros = not provided)
+        center_body="EARTH", propagator="GMAT R2022a", object_id="vehicle",
+    )
+    bag.append_series(
+        "/mviz/servicer/relative_state", "missionviz_msgs/RelativeState",
+        t=ts, frame="client_body", frame_type=1,
+        reference_id="client", target_id="servicer",
+        position=relative_xyz,        # Nx3, metres in the local frame
+        velocity=relative_velocity,   # Nx3, m/s
+        orientation=relative_wxyz,    # Nx4, [w,x,y,z] rows
+        angular_velocity=relative_rates,   # Nx3, rad/s (zeros = not provided)
+        covariance=relative_covariance,    # Nx36 row-major (zeros = not provided)
+    )
+```
+
+Scalar metadata is broadcast across the series. Numeric vector inputs have one
+row per sample; quaternion rows are `[w,x,y,z]`. The bag is published
+atomically on context exit, so watchers never read a half-written recording.
+
+## 17. Consumer example
+
+```js
+// Browser-side: series are already reshaped by api.js.
+const ephem = topic.series;          // an "ephemeris" topic
+for (let i = 0; i < ephem.t.length; i++) {
+  const p = ephem.position[i];       // [x,y,z] metres in frame ephem.frame[i]
+  const v = ephem.velocity[i];       // [x,y,z] m/s
+  const lla = [ephem.lat[i], ephem.lon[i], ephem.alt[i]]; // derived compatibility
+}
+
+const rel = topic.series;            // a "relative_state" topic
+const parent = rel.reference_id[i];  // e.g. "vehicle"
+const child  = rel.target_id[i];     // e.g. "booster"
+const q      = rel.orientation[i];   // [w,x,y,z]
+// Reconstruct the child world pose (BODY frame):
+//   qChild = qParent * qRel ;  pChild = pParent + rotate(qParent, pRel)
+```
+
+For the full graph semantics (interpolation, lifetime clamping, link hiding),
+see the [TF tree guide](tf-tree.md).
+
+## 18. Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| Globe track missing for a part with an ephemeris topic | Confirm the topic type is `ephemeris` and the series loaded; check `frame` codes (0/1/2) and that `header.frame_id` matches the data. |
+| Positions look rotated/offset | ICRF (0) and TEME (2) samples are rotated at each sample time; verify the frame code matches the data you published. ECEF (1) is used directly. |
+| A TF-only child never appears | Its `reference_id` parent must have absolute ephemeris in the bag, and the relative edge must be within its active window; see [tf-tree.md](tf-tree.md#13-troubleshooting). |
+| Quaternion looks wrong (90° off, or tumbling) | Check the order: ROS disk `(x,y,z,w)` vs wire/browser `[w,x,y,z]`. Producers pass `[w,x,y,z]` rows to the builder. |
+| Strings misaligned with numbers after zoom/decimation | Numeric and string columns are decimated with identical indices; if you see misalignment, report it — it indicates a bug, not expected behavior. |
+| Browser rejects a topic response | The envelope `wire_version` is newer than the browser supports (> 2); update the webapp or re-export with an older wire version. |
+| Old recording shows `schema_version: "1.0-bag"` | Expected: no `EphemerisSample`/`RelativeState` topics are present. Legacy topics still work everywhere. |
+
+For the normative field, column, and envelope definitions, continue with
+**[schema-v2-bag.md](../schema-v2-bag.md)**.

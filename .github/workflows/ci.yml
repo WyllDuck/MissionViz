@@ -55,6 +55,14 @@ jobs:
         run: node tests/frontend_units.test.mjs
       - name: 3D projection / cube / vector-scene unit tests (node)
         run: node tests/plot3d.test.mjs
+      - name: trajectory decoding helpers (node)
+        run: node tests/trajectory.test.mjs
+      - name: TF graph / quaternion unit tests (node)
+        run: node tests/tf_tree.test.mjs
+      - name: compact timeline map unit tests (node)
+        run: node tests/timeline_map.test.mjs
+      - name: view-config YAML roundtrip tests (node)
+        run: node tests/yaml_roundtrip.test.mjs
 
   build-image:
     name: Build container image

@@ -2,7 +2,9 @@
 
 MissionViz is an open-source **post-processing workbench for Earth-vehicle recordings**. It turns one recording file into an interactive flight-console webapp: a CesiumJS Earth view, linked 2D and 3D plots, a parts/topics timeline, events, and a synchronized playback clock.
 
-This guide describes the current MissionViz webapp and the ROS1 `.bag` recording format. For implementation details, see the [Developer Guide](developer-guide.md) and the [recording schema](schema-v1-bag.md).
+This guide describes the current MissionViz webapp and the ROS1 `.bag` recording format. For implementation details, see the [Developer Guide](developer-guide.md) and the current [schema 2.0-bag recording format](schema-v2-bag.md) (with the [legacy 1.0 reference](schema-v1-bag.md)).
+
+**Detailed new-addition guides:** [Trajectory messages](wiki/trajectory.md) · [TF tree visualization](wiki/tf-tree.md) · [Compact time and timeline UX](wiki/compact-time.md) · [Wiki index](wiki/README.md).
 
 > **Scope:** MissionViz is for reviewing recordings after they have been produced. It does not run simulations, accept live telemetry streams, or send commands to vehicles.
 
@@ -30,13 +32,13 @@ one ROS1 .bag recording → FastAPI server → browser ES modules → linked vie
 A recording contains:
 
 - **Parts** — vehicles, stages, payloads, ground objects, or other objects. Parts can form a parent/child tree and have birth/death times.
-- **Topics** — typed time series belonging to parts, such as position, attitude (TF), scalar telemetry, text, and constants.
+- **Topics** — typed time series belonging to parts, such as absolute ephemerides, relative TF transforms, legacy position/attitude, scalar telemetry, text, and constants. See the [trajectory message guide](wiki/trajectory.md) for fields, frames, units, wire encoding, and producer examples.
 - **Segments** — named mission phases, which may overlap.
 - **Events** — discrete markers with a time, name, kind, and optional JSON payload.
 
 The browser fetches the catalog first and then fetches each topic's series. All views share one master clock: seeking or playing updates the globe, plots, timeline playhead, pinned values, HUD, and camera followers together.
 
-The included demo is an invented multipart ascent followed by orbital coast. It is useful for learning the interface before opening your own recording. The current demo catalog has 10 parts, 48 topics, and a 6,000-second duration; use **File → Download recording (.bag)** or the API catalog to inspect the exact contents of your recording.
+The included demo is an invented multipart ascent followed by orbital coast. It is useful for learning the interface before opening your own recording. The schema-2 demo catalog has 10 parts, 63 topics, and a 6,000-second duration; use **File → Download recording (.bag)** or the API catalog to inspect the exact contents of your recording.
 
 ### Main window regions
 
@@ -129,6 +131,7 @@ The general settings panel (**Settings → General settings**) and the View menu
 | **Bare** | Removes the imagery layer and shows the plain ellipsoid. This is the useful offline/stripped-down mode. |
 | **Terrain (depth)** | Attempts to use ArcGIS World Elevation 3D terrain. If unavailable, MissionViz falls back to the ellipsoid terrain provider. |
 | **Graticule** | Draws latitude/longitude grid lines. |
+| **TF tree (axes + links)** | Shows RViz-style coordinate frames with red/green/blue axes, frame names, and glowing green parent-child links from `RelativeState` topics. Axis length and link width are adjustable and persisted. |
 | **3D buildings (OSM)** | Queries OpenStreetMap building ways through Overpass and extrudes their polygons by height. This is token-free and distinct from Cesium's ion-based OSM buildings tileset. |
 | **Info layers** | Optional translucent Earth shells driven by topics such as sun illumination/elevation, humidity, wind speed, pressure, and temperature. |
 
@@ -144,7 +147,13 @@ For each part with a position topic, the globe can show:
 - **TF body axes** — X red, Y green, Z blue — when frames are enabled;
 - hover cross-highlighting between the timeline and globe.
 
-Rocket-like models use an exaggerated `MODEL_SCALE` of 100 so they remain visible during close following. Boats and buildings use their recorded real-world dimensions. Orientation is the local ENU frame composed with the part's TF quaternion. Parts with no position topic, or with `model: null` and no other visual representation, remain timeline-only objects.
+Rocket-like models use an exaggerated `MODEL_SCALE` of 100 so they remain visible during close following. Boats and buildings use their recorded real-world dimensions. Schema-2 globes prefer absolute `EphemerisSample` trajectories (ECEF, ICRF, or TEME) and reconstruct orientation through `RelativeState` parent-child transforms. Legacy recordings use local ENU composed with the part's `QuaternionStamped` TF topic. Parts with no position or TF representation remain timeline-only objects.
+
+#### TF tree and relative transforms
+
+Enable **General → Display → TF tree (axes + links)**, **View → TF tree**, or a globe's **Frames** chip. Every available frame gets an origin label and X/Y/Z axes (red/green/blue). Active `RelativeState` edges are drawn as bright green parent-child segments with a soft glow. The general settings also expose axis length in metres and link width in pixels; the master switch and dimensions persist in local storage.
+
+The links use the messages' `reference_id` and `target_id`, not just the static part metadata. TF-only frames such as `electronics_bay` inherit their origin through their parent transform. At staging, fairing separation, and SECO, the demo's `frame_edges_killed` events hide the corresponding link while the recorded relative measurement remains available for pose reconstruction. The Frames chip is a per-pane filter; the General/View switch is the persisted master control. See the dedicated [TF tree guide](wiki/tf-tree.md) for the transform math, controls, demo offsets, and troubleshooting.
 
 Use the part row checkbox to show/hide a part on the globe, and its context menu or inspector to toggle its trace. Selecting a period on the timeline filters globe tracks and track points to that period. Hovering a part row highlights its globe track.
 
@@ -269,7 +278,7 @@ A 3D axis must be a scalar topic with finite numeric samples and must not be bin
 
 ## 6. Timeline and timebar
 
-The timeline is implemented in `app/static/js/timebar.js`. It is both a time controller and the parts/topics browser.
+The timeline is implemented in `app/static/js/timebar.js`. It is both a time controller and the parts/topics browser. For the bottom-bar counter/density controls, automatic crowd aggregation, gentler zoom, event drag handles, and persisted 40 px compact periods, see the dedicated [compact time and timeline UX guide](wiki/compact-time.md).
 
 ### 6.1 Sticky rows, segments, and events
 
@@ -306,7 +315,7 @@ Right-click an event marker or its legend/sublevel chip to choose a shape and co
 - a gray zebra treatment and `const` tag for constant topics;
 - drag-and-drop plotting and a right-click menu with details, pin/unpin, plot in a new pane, and copy path.
 
-The **Traffic density** pills (Normal/Busy/Very busy) control the timeline dot stride. They do not change the underlying recording.
+The **Traffic density** pills (Normal/Busy/Very busy) are on the **bottom bar's right side** and control the timeline dot stride. They do not change the underlying recording. Crowded adjacent samples automatically become a thicker non-interactive bar; zooming restores individual dots and their hover values because stride is computed from the visible window.
 
 ### 6.3 Excel-style topic multi-selection
 
@@ -317,7 +326,7 @@ The **Traffic density** pills (Normal/Busy/Very busy) control the timeline dot s
 | Ctrl/Cmd + click | Toggle the topic while preserving the rest of the selection |
 | Shift + click | Select the range from the anchor to the clicked topic |
 
-The TIME row shows **`X/Y selected`**, where `Y` is the total number of topics in the recording. Dragging one of several selected topics carries the whole selection using the `application/x-mviz-topics` drag payload.
+The **left-most bottom-bar item** shows **`X/Y selected`**, where `Y` is the total number of topics in the recording. Dragging one of several selected topics carries the whole selection using the `application/x-mviz-topics` drag payload.
 
 Drop behavior for a multi-selection is:
 
@@ -332,7 +341,7 @@ Non-plottable selected topics are skipped with an explanatory hint.
 
 ### 6.4 Search filter
 
-The left side of the TIME row contains the **filter topics…** search box and the selection counter. The filter matches part ID, part label, topic name, and full topic path. Multiple whitespace-separated words must all match. The query is persisted as `mviz-search`.
+The left side of the TIME row contains only the **filter topics…** search box. The filter matches part ID, part label, topic name, and full topic path. Multiple whitespace-separated words must all match. The query is persisted as `mviz-search`; the selection counter remains visible separately in the bottom bar.
 
 ### 6.5 Time-window and playback controls
 
@@ -343,7 +352,9 @@ The left side of the TIME row contains the **filter topics…** search box and t
 | Ctrl/Cmd + wheel | Zoom the visible time window around the cursor |
 | Ctrl/Cmd + drag | Zoom into the dragged time region |
 | Plain drag across a lane | Rubber-band select a period (`state.timeSel`) |
-| Plain click | Seek to that time and clear the period selection |
+| Plain click outside a selection | Seek to that time and clear the period selection |
+| Left-click inside a selected period | Open Compact / Expand / Remove actions without clearing the selection |
+| Right-click a selected period or compact marker | Toggle compact ↔ expanded |
 | Double-click inside a selection | Focus/zoom to the selected period |
 | Double-click elsewhere | Reset to the full recording window |
 | **Start / End** (outer transport buttons) | Jump to the selected period's bounds, or to the recording start/end when no period is selected |
@@ -360,15 +371,19 @@ The transport and both selectors are in the **top bar**. The **28 px bottom stat
 
 Use the **▾/▸** chip in the TIME row, the Time bar inspector, or **View → Compact timeline**. Compact mode hides part/topic rows, keeps time/segments/events visible, collapses event sublevels to the top four when necessary, and frees the timeline grid row so the viewports can grow.
 
+### 6.7 Compact periods
+
+Select a period by dragging or clicking a segment. **Left-click the selected period** for **Compact to 40 px**, **Expand period**, and **Remove compact** actions as applicable. **Right-click** toggles compact/expanded while retaining the record, so a second right-click recompresses it. Compact spans use the same piecewise time↔pixel map for every row, the playhead, and mouse seeking; their bounds and collapsed state persist per view tab and in config-v2 YAML. See the [compact time guide](wiki/compact-time.md) for width-cap, persistence, zoom, and troubleshooting details.
+
 ## 7. Inspector and side panel
 
 The right panel is a **single-target inspector**. `settings.js` dispatches the current target to the module that owns its UI; it does not duplicate all feature UI itself.
 
 | Inspector target | How to select it | What you can edit |
 |---|---|---|
-| **General** | **Settings → General settings** | Theme, base map, terrain, graticule, buildings, density, HUD topic picker, recording summary, pinned topics |
-| **View tab** | Click a view tab | Tab name and color; tab layout is persisted |
-| **Time** | Click the TIME row | Compact mode, visible time window, density |
+| **General** | **Settings → General settings** | Theme, base map, terrain, graticule, TF display, buildings, HUD topic picker, recording summary, pinned topics |
+| **View tab** | Click a view tab | Tab name and color; tab layout and compact periods are persisted |
+| **Time** | Click the TIME row | Compact mode and visible time window |
 | **Part** | Click a part name | Color, globe visibility, trace, metadata |
 | **Topic** | Click a topic row | Color, units, pin state, type/lifetime/value information |
 | **Pane** | Click a pane header | The selected tool's own props: curves/axes, limits, events, selection mode, color-by, camera, and export |
@@ -443,7 +458,7 @@ Altitude and speed are plotted together. The left axis carries altitude in metre
 
 ![MissionViz timeline with segments events and topic rows](images/ui-timeline.png)
 
-The TIME row contains the topic filter and `0/48 selected` counter. Below it are overlapping segment lanes, event sublevels with shapes/colors, the red playhead and `T+…s` pill, and part/topic rows with lifetime lines and data-point dots.
+The TIME row contains the topic filter; the `X/Y selected` counter is at the bottom bar's left and density pills at its right. Below the filter are overlapping segment lanes, event sublevels with shapes/colors, the red playhead and `T+…s` pill, and part/topic rows with lifetime lines and data-point dots or automatic crowd bars.
 
 ### Figure 4 — 3D plot axes, labels, ticks, and current-time ring
 

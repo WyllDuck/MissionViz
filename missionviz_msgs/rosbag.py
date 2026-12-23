@@ -104,6 +104,75 @@ def build_msg(ts, msg_type, fields: dict):
     return cls(**kwargs)
 
 
+def _metadata_column(columns, name, n, default=0, *, string=False):
+    """Return a scalar-or-per-sample metadata column as n values.
+
+    The browser sends metadata either as one scalar for the whole series or as
+    one value per sample.  A one-element sequence is treated as a scalar too,
+    which is useful for numpy/JSON producers that retain a singleton axis.
+    """
+    value = columns.get(name, default)
+    if value is None:
+        value = default
+    if n == 0:
+        return [] if string else np.asarray([], dtype=float)
+    if isinstance(value, np.ndarray) and value.ndim == 0:
+        value = value.item()
+    if isinstance(value, (str, bytes)) or np.isscalar(value):
+        values = [value] * n
+    else:
+        try:
+            values = list(value)
+        except TypeError:
+            values = [value] * n
+        if len(values) == 1 and n > 1:
+            values = values * n
+        if len(values) != n:
+            raise ValueError(f"append_series: column {name!r} has {len(values)} values, expected {n}")
+    if string:
+        return ["" if v is None else str(v) for v in values]
+    return np.asarray([0 if v is None else v for v in values], dtype=float)
+
+
+def _numeric_matrix(columns, name, n, width):
+    """Return an Nx`width` float matrix, defaulting an omitted column to zeros."""
+    value = columns.get(name)
+    if value is None or n == 0:
+        return np.zeros((n, width), dtype=float)
+    try:
+        arr = np.asarray(value, dtype=float)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"append_series: column {name!r} must be numeric") from exc
+    if arr.ndim == 1:
+        if arr.size == width:
+            # A single vector is a convenient scalar-like broadcast.  Also
+            # accept flattened Nx`width` data from array-oriented producers.
+            arr = np.repeat(arr.reshape(1, width), n, axis=0)
+        elif arr.size == n * width:
+            arr = arr.reshape(n, width)
+        else:
+            raise ValueError(f"append_series: column {name!r} must have shape ({n}, {width})")
+    elif arr.ndim == 2:
+        if arr.shape == (1, width) and n > 1:
+            arr = np.repeat(arr, n, axis=0)
+        elif arr.shape != (n, width):
+            raise ValueError(f"append_series: column {name!r} must have shape ({n}, {width})")
+    else:
+        raise ValueError(f"append_series: column {name!r} must have shape ({n}, {width})")
+    return np.ascontiguousarray(arr, dtype=float)
+
+
+def _frame_id_shorthand(value):
+    """Whether an Ephemeris `frame` argument is legacy header-frame shorthand."""
+    if not isinstance(value, str) or not value:
+        return False
+    try:
+        int(value)
+    except ValueError:
+        return True
+    return False
+
+
 class Rosbag:
     """Append-style ROS1 bag writer. Use as a context manager."""
 
@@ -185,10 +254,84 @@ class Rosbag:
     def append_series(self, topic, ros_type, *, t, frame="", latching=False, **columns) -> None:
         """Append a whole series. Columns per type:
         NavSatFix: lat, lon, alt · QuaternionStamped: q (rows [w,x,y,z]) ·
-        Float64: v · String: v (strings)."""
+        Float64: v · String: v (strings).
+
+        EphemerisSample accepts position/velocity/acceleration as Nx3 matrices,
+        numeric frame/time_system metadata, and string center_body/propagator/
+        object_id/frame_id metadata. RelativeState accepts position/velocity/
+        angular_velocity as Nx3, orientation as Nx4 [w,x,y,z], covariance as
+        Nx36, numeric frame_type, and string reference_id/target_id/frame_id.
+        Missing new-type numeric columns default to zero and strings to "".
+        Scalar metadata is broadcast across the series.
+
+        For EphemerisSample, the historical ``frame`` keyword denotes the
+        numeric message enum; ``frame_id`` denotes Header.frame_id.  A
+        non-numeric string passed as ``frame`` is accepted as legacy header
+        frame shorthand. Other types retain the original ``frame`` meaning.
+        """
         rt = ros1(cdr(ros_type))
         t = np.asarray(t, float)
         n = len(t)
+
+        if rt == "missionviz_msgs/EphemerisSample":
+            columns = dict(columns)
+            header_frame_default = ""
+            if _frame_id_shorthand(frame):
+                header_frame_default = frame
+                columns["frame"] = 0
+            else:
+                columns["frame"] = 0 if frame is None or (isinstance(frame, str) and not frame) else frame
+            position = _numeric_matrix(columns, "position", n, 3)
+            velocity = _numeric_matrix(columns, "velocity", n, 3)
+            acceleration = _numeric_matrix(columns, "acceleration", n, 3)
+            frames = _metadata_column(columns, "frame", n, 0)
+            time_systems = _metadata_column(columns, "time_system", n, 0)
+            frame_ids = _metadata_column(columns, "frame_id", n, header_frame_default, string=True)
+            center_bodies = _metadata_column(columns, "center_body", n, "", string=True)
+            propagators = _metadata_column(columns, "propagator", n, "", string=True)
+            object_ids = _metadata_column(columns, "object_id", n, "", string=True)
+            for i in range(n):
+                fields = {
+                    "position": {"x": float(position[i, 0]), "y": float(position[i, 1]), "z": float(position[i, 2])},
+                    "velocity": {"x": float(velocity[i, 0]), "y": float(velocity[i, 1]), "z": float(velocity[i, 2])},
+                    "acceleration": {"x": float(acceleration[i, 0]), "y": float(acceleration[i, 1]), "z": float(acceleration[i, 2])},
+                    "frame": int(frames[i]),
+                    "time_system": int(time_systems[i]),
+                    "center_body": center_bodies[i],
+                    "propagator": propagators[i],
+                    "object_id": object_ids[i],
+                }
+                self.append(topic, float(t[i]), msg_type=rt, fields=fields,
+                            latching=latching and i == 0, frame=frame_ids[i])
+            return
+
+        if rt == "missionviz_msgs/RelativeState":
+            position = _numeric_matrix(columns, "position", n, 3)
+            velocity = _numeric_matrix(columns, "velocity", n, 3)
+            orientation = _numeric_matrix(columns, "orientation", n, 4)
+            angular_velocity = _numeric_matrix(columns, "angular_velocity", n, 3)
+            covariance = _numeric_matrix(columns, "covariance", n, 36)
+            frame_types = _metadata_column(columns, "frame_type", n, 0)
+            frame_ids = _metadata_column(columns, "frame_id", n, frame, string=True)
+            reference_ids = _metadata_column(columns, "reference_id", n, "", string=True)
+            target_ids = _metadata_column(columns, "target_id", n, "", string=True)
+            Quat = self.ts.types[cdr("geometry_msgs/Quaternion")]
+            for i in range(n):
+                w, x, y, z = (float(v) for v in orientation[i])
+                fields = {
+                    "reference_id": reference_ids[i],
+                    "target_id": target_ids[i],
+                    "frame_type": int(frame_types[i]),
+                    "position": position[i].tolist(),
+                    "velocity": velocity[i].tolist(),
+                    "orientation": Quat(x=x, y=y, z=z, w=w),
+                    "angular_velocity": angular_velocity[i].tolist(),
+                    "covariance": covariance[i].tolist(),
+                }
+                self.append(topic, float(t[i]), msg_type=rt, fields=fields,
+                            latching=latching and i == 0, frame=frame_ids[i])
+            return
+
         for i in range(n):
             ti = float(t[i])
             if rt == "sensor_msgs/NavSatFix":

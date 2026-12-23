@@ -1,5 +1,5 @@
-import { state, nextPaneId, globePanes, findTopic, isNumericTopic, showHint, topicKey, topicUnitsStr } from './state.js';
-import { fitPane, followNow, selectionPoints, avgOf, frameGlobe, applyEntityVisibility } from './selection.js';
+import { state, nextPaneId, globePanes, findTopic, isNumericTopic, showHint, topicKey, topicUnitsStr, positionTopic, isPositionTopic } from './state.js';
+import { fitPane, followNow, selectionPoints, avgOf, frameGlobe, applyEntityVisibility, setShowTF, syncTFControls } from './selection.js';
 import { frameIsometric, drawNED } from './plotting_tools/mapview/view3d.js';
 import { destroyCanvasGlobe } from './plotting_tools/mapview/canvas_globe.js';
 import { destroyLeafletMap } from './plotting_tools/mapview/leaflet_map.js';
@@ -16,12 +16,13 @@ import { showCtx } from './ctxmenu.js';
 import { saveTabs } from './tabs.js';
 function makeProfilePane() {
   const part =
-    state.rec.parts.find((p) => p.id === "vehicle" && p.topics.some((t) => t.type === "position_lla")) ||
-    state.rec.parts.find((p) => p.topics.some((t) => t.type === "position_lla"));
+    state.rec.parts.find((p) => p.id === "vehicle" && positionTopic(p)) ||
+    state.rec.parts.find((p) => positionTopic(p));
   if (!part) return null;
+  const pos = positionTopic(part);
   return {
     id: nextPaneId(), type: "plot",
-    series: [{ partId: part.id, topicName: "position", comp: "alt" }],
+    series: [{ partId: part.id, topicName: pos.name, comp: "alt" }],
     floating: true,
     // bottom-left, above the FIT/FRM/FRZ cluster and the NED widget
     fpos: { left: 12, bottom: 208, width: 360, height: 190 },
@@ -125,7 +126,9 @@ function renderViewports() {
       title.textContent = "3D view";
       el.querySelector(".float").style.display = "none";
       p.camMode = p.camMode || "follow";
-      p.opts = p.opts || { labels: true, traces: true, points: true, frames: state.showTF };
+      // Frames is a per-pane secondary filter; the persisted global TF-tree
+      // switch is independent, so pane creation order cannot hide the overlay.
+      p.opts = p.opts || { labels: true, traces: true, points: true, frames: true };
       p.tool.render(body); // MapViewTool -> initGlobeInto
       if (!p.viewer) title.textContent = p.leafletMap ? "Map (fallback)" : p.canvasGlobe ? "2D globe (fallback)" : "3D view unavailable";
       if (p.viewer) {
@@ -219,11 +222,18 @@ function renderViewports() {
       });
       vt.querySelectorAll(".chip").forEach((chip) => {
         const c = chip.dataset.c;
-        chip.classList.toggle("active", p.opts[c] ?? true);
+        chip.classList.toggle("active", c === "frames" ? state.showTF && (p.opts.frames ?? true) : (p.opts[c] ?? true));
         chip.addEventListener("click", () => {
-          p.opts[c] = !(p.opts[c] ?? true);
-          chip.classList.toggle("active", p.opts[c]);
-          for (const id in p.byPart || {}) applyEntityVisibility(p, id);
+          if (c === "frames" && !state.showTF) {
+            p.opts.frames = true;
+            setShowTF(true); // also synchronizes General + View + every pane chip
+          } else {
+            p.opts[c] = !(p.opts[c] ?? true);
+            if (c !== "frames") chip.classList.toggle("active", p.opts[c]);
+            for (const id in p.byPart || {}) applyEntityVisibility(p, id);
+            if (c === "frames") { p.updateTFTree?.(); syncTFControls(); }
+          }
+          saveTabs();
         });
       });
       // NED orientation widget in the bottom-left corner
@@ -473,8 +483,8 @@ function plotTitle(p) {
 //   3 topics -> 3D plot (drop/selection order = axes)
 function plottableSpec(d) {
   const t = findTopic(d.part, d.topic);
-  if (!t || t.type === "quaternion" || t.type === "text") return null;
-  if (t.type === "position_lla") return { partId: d.part, topicName: d.topic, comp: "alt" };
+  if (!t || t.type === "quaternion" || t.type === "relative_state" || t.type === "text") return null;
+  if (isPositionTopic(t)) return { partId: d.part, topicName: d.topic, comp: "alt" };
   return { partId: d.part, topicName: d.topic };
 }
 function convertPaneTo(p, spec) {
@@ -529,8 +539,8 @@ function dropSelectionOnPane(p, list) {
 // series entries for a freshly dropped topic; quaternion/text topics can't be plotted
 function seriesForTopic(partId, topicName) {
   const topic = findTopic(partId, topicName);
-  if (!topic || topic.type === "quaternion" || topic.type === "text") return [];
-  if (topic.type === "position_lla")
+  if (!topic || topic.type === "quaternion" || topic.type === "relative_state" || topic.type === "text") return [];
+  if (isPositionTopic(topic))
     return [
       { partId, topicName, comp: "alt" },
       { partId, topicName, comp: "lat", hidden: true },
@@ -541,7 +551,7 @@ function seriesForTopic(partId, topicName) {
 function addSeriesToPlot(p, data) {
   const topic = findTopic(data.part, data.topic);
   if (!topic) return;
-  if (topic.type === "quaternion" || topic.type === "text") {
+  if (topic.type === "quaternion" || topic.type === "relative_state" || topic.type === "text") {
     showHint(`cannot plot ${data.part}/${data.topic} (${topic.type} topic)`);
     return;
   }
@@ -554,7 +564,7 @@ function addSeriesToPlot(p, data) {
     baseTopic.type === topic.type &&
     topicUnitsStr(baseTopic, topicKey(base.partId, base.topicName)) === topicUnitsStr(topic, topicKey(data.part, data.topic));
   const axis = sameUnits ? "y" : "y1";
-  if (topic.type === "position_lla") {
+  if (isPositionTopic(topic)) {
     p.series.push(
       { partId: data.part, topicName: data.topic, comp: "alt", axis },
       { partId: data.part, topicName: data.topic, comp: "lat", hidden: true, axis },

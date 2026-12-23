@@ -65,11 +65,13 @@ eq(yamlScalar("a: b"), '"a: b"', "yaml quotes colon");
 eq(yamlScalar(""), '""', "yaml quotes empty");
 const doc = {
   app: "missionviz",
-  config_version: 1,
+  config_version: 2,
   tabs: [
     { name: "Tab 1", color: "#ff9500", panes: [
       { type: "globe", camMode: "attach", camAttach: "vehicle", camRot: { on: true, h: 45, p: 0, r: 0 } },
       { type: "plot", series: [{ partId: "vehicle", topicName: "alt" }], colorBy: null },
+    ], compactPeriods: [
+      { id: "staging", name: "staging", t0: 150, t1: 154, width: 40, collapsed: true },
     ]},
   ],
 };
@@ -81,6 +83,7 @@ ok(y.includes("camMode: attach"), "yaml camMode");
 ok(y.includes("camAttach: vehicle"), "yaml camAttach");
 ok(y.includes("h: 45"), "yaml nested camRot");
 ok(y.includes("colorBy: null"), "yaml null field");
+ok(y.includes("compactPeriods:") && y.includes("width: 40") && y.includes("collapsed: true"), "yaml compact periods");
 ok(y.includes("- partId: vehicle") && y.includes("topicName: alt"), "yaml nested array of objects");
 eq(toYaml({}), "{}", "yaml empty object");
 eq(toYaml([]), "[]", "yaml empty array");

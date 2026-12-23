@@ -1,8 +1,4 @@
-import { state, partColor, sampleIndexAt } from "../../state.js";
-
-function positionTopic(part) {
-  return part.topics.find((topic) => topic.type === "position_lla" && topic.series?.t?.length);
-}
+import { state, partColor, sampleIndexAt, positionTopic } from "../../state.js";
 
 export function destroyLeafletMap(pane) {
   if (pane._leafletTimer) clearInterval(pane._leafletTimer);
@@ -64,7 +60,7 @@ export function renderLeafletMap(container, pane) {
       if (part.id === "earth" || state.partVis[part.id] === false) continue;
       if ((state.trace[part.id] ?? true) === false) continue;
       const pos = positionTopic(part);
-      if (!pos) continue;
+      if (!pos?.series?.t?.length) continue;
       const series = pos.series;
       const selected = state.selection.has(part.id);
       const color = partColor(part.id);
@@ -102,7 +98,7 @@ export function renderLeafletMap(container, pane) {
   const bounds = L.latLngBounds([]);
   for (const part of state.rec.parts) {
     const pos = positionTopic(part);
-    if (!pos) continue;
+    if (!pos?.series?.t?.length) continue;
     const stride = Math.max(1, Math.ceil(pos.series.t.length / 100));
     for (let i = 0; i < pos.series.t.length; i += stride) {
       bounds.extend([pos.series.lat[i], pos.series.lon[i]]);

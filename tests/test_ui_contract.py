@@ -101,12 +101,12 @@ def test_checkbox_theme_contract():
 
 def test_js_module_exports():
     expected = {
-        "state.js": ["state", "topicKey", "allTopicKeys", "splitTopicKey", "sampleIndexAt", "topicValueAt", "curTab"],
+        "state.js": ["state", "topicKey", "allTopicKeys", "splitTopicKey", "sampleIndexAt", "topicValueAt", "curTab", "positionTopic", "isPositionTopic"],
         "timebar.js": ["buildTimeline", "renderTimelineRows", "selectTopic", "toggleTopicCircle",
                        "updateTopicSelClasses", "applyTopicFilter", "prevMarker", "nextMarker", "toggleCompact",
                        "renderTimeProps", "renderPartProps", "renderTopicProps"],
         "tabs.js": ["renderTabbar", "addTab", "switchTab", "closeTab", "saveTabs", "loadTabs",
-                    "saveViewConfig", "toYaml", "renderTabProps"],
+                    "saveViewConfig", "loadViewConfig", "wireViewConfigInput", "toYaml", "renderTabProps"],
         "exportpane.js": ["exportPane", "paneRows"],
         "clock.js": ["seek", "centerTimeView", "onTick", "renderHudTopics"],
         "watch.js": ["wireWatch"],
@@ -284,9 +284,9 @@ def test_ci_runs_all_test_suites():
     ci = read(ROOT / ".github" / "workflows" / "ci.yml")
     assert "pytest -q" in ci and "3.11" in ci and "3.14" in ci  # matrix
     assert "find app/static/js -name '*.js'" in ci and "node --check" in ci  # recursive syntax check
-    for t in ["tests/colormap.test.mjs", "tests/buildings.test.mjs", "tests/frontend_units.test.mjs", "tests/plot3d.test.mjs"]:
+    for t in ["tests/colormap.test.mjs", "tests/buildings.test.mjs", "tests/frontend_units.test.mjs", "tests/plot3d.test.mjs", "tests/trajectory.test.mjs", "tests/tf_tree.test.mjs", "tests/timeline_map.test.mjs", "tests/yaml_roundtrip.test.mjs"]:
         assert t in ci, f"ci.yml does not run {t}"
-    for t in ["colormap.test.mjs", "buildings.test.mjs", "frontend_units.test.mjs", "plot3d.test.mjs"]:
+    for t in ["colormap.test.mjs", "buildings.test.mjs", "frontend_units.test.mjs", "plot3d.test.mjs", "trajectory.test.mjs", "tf_tree.test.mjs", "timeline_map.test.mjs", "yaml_roundtrip.test.mjs"]:
         assert (ROOT / "tests" / t).exists(), f"tests/{t} missing"
 
 
@@ -300,11 +300,17 @@ def test_pure_frontend_modules_wired():
         assert fn in cm, f"cammath.js missing {fn}"
     yml = read(JS / "yaml.js")
     assert "export function toYaml" in yml and "export function yamlScalar" in yml
-    # wired in: timebar (axis steps + skip markers), selection (camera offset), tabs (YAML export)
+    assert "export function fromYaml" in yml
+    tm = read(JS / "timeline_map.js")
+    for fn in ["export function normalizeCompactPeriods", "export function createTimeMap", "export function timeToX", "export function xToTime"]:
+        assert fn in tm, f"timeline_map.js missing {fn}"
+    # wired in: timebar (axis steps + skip markers + compact map), selection (camera offset), tabs (YAML export/import)
     def imported(src, mod):
         return f"{mod}'" in src or f'{mod}"' in src  # either quote style
     assert imported(read(JS / "timebar.js"), "./timeutil.js")
+    assert imported(read(JS / "timebar.js"), "./timeline_map.js")
     assert "niceStep" in read(JS / "timebar.js") and "prevMarkerOf" in read(JS / "timebar.js")
+    assert "createTimeMap" in read(JS / "timebar.js") and "xToTime" in read(JS / "timebar.js")
     assert imported(read(JS / "selection.js"), "./cammath.js")
     assert "hprToLocal" in read(JS / "selection.js") and "localToHpr" in read(JS / "selection.js")
     assert imported(read(JS / "tabs.js"), "./yaml.js")
@@ -351,6 +357,72 @@ def test_osm_buildings_feature():
     # CI runs the node unit tests for the Overpass parsing
     ci = read(ROOT / ".github" / "workflows" / "ci.yml")
     assert "buildings.test.mjs" in ci
+
+
+def test_trajectory_tf_feature():
+    """Schema-2 trajectory decoding + settings-controlled RViz-style TF tree."""
+    api = read(JS / "api.js")
+    for hook in ["normalizeComplexSeries", "header.string_columns", "missionviz_msgs/EphemerisSample",
+                 "missionviz_msgs/RelativeState", "computeIcrfToFixedMatrix", "computeTemeToFixedMatrix",
+                 "unsupported wire version", "unsupported wire dtype"]:
+        assert hook in api, f"api.js missing trajectory decoder hook {hook}"
+    trajectory = read(JS / "trajectory.js")
+    for hook in ["export function ecefToLla", "export function positionTopic", "export function isPositionTopic"]:
+        assert hook in trajectory, f"trajectory.js missing {hook}"
+    html = read(STATIC / "index.html")
+    for hook in ['id="chk-tf-tree"', 'id="tf-axis-length"', 'id="tf-link-width"']:
+        assert hook in html, f"index.html missing TF control {hook}"
+    general = read(JS / "general.js")
+    assert "setShowTF(chkTF.checked)" in general
+    assert 'localStorage.setItem("mviz-tf-axis"' in general
+    assert 'localStorage.setItem("mviz-tf-link-width"' in general
+    selection = read(JS / "selection.js")
+    assert 'localStorage.setItem("mviz-tf-tree"' in selection
+    assert "function syncTFControls" in selection and "p.updateTFTree?.()" in selection
+    view = read(JS / "plotting_tools" / "mapview" / "view3d.js")
+    for hook in ["buildTFTree(state.rec, absolutePoseAt)", "function buildTFTreeOverlay",
+                 "function updateTFTreeVisibility", "_isTFLink", "_isTFAxis", "tfLinkColor",
+                 "Cesium.ArcType.NONE", "function tfAxisColor"]:
+        assert hook in view, f"view3d.js missing TF-tree hook {hook}"
+    # Project gotcha: no Cesium objects may be constructed at module top level.
+    assert "const TF_AXIS_CSS" in view and "const TF_LINK_CSS" in view
+    tree = read(JS / "plotting_tools" / "mapview" / "tf_tree.js")
+    for hook in ["export function buildTFTree", "export function quatSlerp", "function edgeActive",
+                 "function linkPositions", "killTime"]:
+        assert hook in tree, f"tf_tree.js missing {hook}"
+    main = read(ROOT / "app" / "main.py")
+    assert "wire_version_for" in main and "etag_key" in main
+    encode = read(ROOT / "app" / "encode.py")
+    assert "WIRE_VERSION = 2" in encode and 'header["wire_version"]' in encode
+
+
+def test_compact_timeline_and_view_config_contract():
+    """Regression hooks for the schema-2 timeline UX and portable view configs."""
+    html = read(STATIC / "index.html")
+    assert 'id="view-config-input"' in html
+    bottombar = html.split('<div id="bottombar"', 1)[1].split('<input id="inp-time"', 1)[0]
+    assert bottombar.index('id="tl-selcount"') < bottombar.index('id="status"')
+    assert 'id="pills-density"' in bottombar
+
+    tb = read(JS / "timebar.js")
+    for hook in ["./timeline_map.js", "createTimeMap", "timeToX", "xToTime",
+                 "compact-period", "time-sel-handle", "Compact to 40 px", "Remove compact",
+                 "toggleCompactPeriod", "visible.length / maxDots", "crowdGap = 8",
+                 "ev-drag-handle", "Math.exp(delta * 0.001)", "compactZones"]:
+        assert hook in tb, f"timebar.js missing compact/timeline hook {hook}"
+    assert "const stride = Math.max(1, Number(state.density) || 1, Math.ceil(visible.length / maxDots))" in tb
+    # The old whole-recording stride would not restore dots after zooming.
+    assert "Math.ceil(s.t.length / 400)" not in tb
+
+    tabs = read(JS / "tabs.js")
+    assert "fromYaml" in tabs and "loadViewConfig" in tabs and "compactPeriods" in tabs
+    yml = read(JS / "yaml.js")
+    assert "export function fromYaml" in yml and "export function toYaml" in yml
+    view = read(JS / "plotting_tools" / "mapview" / "view3d.js")
+    fit = view.split("function frameAllTracks", 1)[1].split("function frameIsometric", 1)[0]
+    assert "BoundingSphere.fromPoints" in fit  # dateline-safe; no degenerate lon/lat rectangle
+    assert "Rectangle.fromDegrees" not in fit
+    assert "lookAtTransform(Cesium.Matrix4.IDENTITY)" in fit
 
 
 def test_inspector_dispatch():
@@ -434,7 +506,7 @@ def test_server_routes():
 
 def test_missionviz_msgs_package():
     pkg = ROOT / "missionviz_msgs"
-    for name in ["RecordingMeta", "Part", "Model", "Segment", "Event", "TopicInfo"]:
+    for name in ["RecordingMeta", "Part", "Model", "Segment", "Event", "TopicInfo", "EphemerisSample", "RelativeState"]:
         assert (pkg / "msg" / f"{name}.msg").exists(), f"msg/{name}.msg missing"
     assert (pkg / "package.xml").exists()
     assert "class Rosbag" in read(pkg / "rosbag.py")

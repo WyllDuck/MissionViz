@@ -1,4 +1,4 @@
-import { state, globePanes, findPart, partColor, brighten, MODEL_SCALE, partTFQuat } from './state.js';
+import { state, globePanes, findPart, partColor, brighten, MODEL_SCALE, partTFQuat, positionTopic } from './state.js';
 import { frameAllTracks } from './plotting_tools/mapview/view3d.js';
 import { renderProperties } from './settings.js';
 import { hprToLocal, localToHpr, clampRange } from './cammath.js';
@@ -107,18 +107,31 @@ function applyEntityVisibility(p, partId) {
     } else en.show = vis;
   }
 }
+function syncTFControls() {
+  const chk = document.getElementById("chk-tf-tree");
+  if (chk) chk.checked = state.showTF;
+  for (const p of state.panes) {
+    const chip = p.viewTabs?.querySelector('.chip[data-c="frames"]');
+    if (chip) chip.classList.toggle("active", state.showTF && (p.opts?.frames ?? true));
+  }
+}
+function refreshPaneTF(p) {
+  for (const id in p.byPart || {}) applyEntityVisibility(p, id);
+  p.updateTFTree?.();
+}
 function setPartVisible(partId, on) {
   state.partVis[partId] = on;
-  for (const p of state.panes) if (p.byPart) applyEntityVisibility(p, partId);
+  for (const p of state.panes) if (p.byPart) refreshPaneTF(p);
 }
 function setTrace(partId, on) {
   state.trace[partId] = on;
-  for (const p of state.panes) if (p.byPart) applyEntityVisibility(p, partId);
+  for (const p of state.panes) if (p.byPart) refreshPaneTF(p);
 }
 function setShowTF(on) {
-  state.showTF = on;
-  for (const p of state.panes)
-    for (const id in p.byPart || {}) applyEntityVisibility(p, id);
+  state.showTF = !!on;
+  localStorage.setItem("mviz-tf-tree", state.showTF ? "1" : "0");
+  for (const p of state.panes) refreshPaneTF(p);
+  syncTFControls();
 }
 // when a period is selected, globe tracks show only the data inside it
 function updateGlobeSelection() {
@@ -146,7 +159,7 @@ function partPositionAt(partId, t) {
   const prop = state.partProps[partId];
   if (!prop) return null;
   const part = findPart(partId);
-  const pos = part && part.topics.find((tp) => tp.type === "position_lla");
+  const pos = positionTopic(part);
   const tc = pos ? Math.max(pos.t_start, Math.min(pos.t_end, t)) : t;
   return prop.getValue(Cesium.JulianDate.addSeconds(state.epoch, tc, new Cesium.JulianDate())) || null;
 }
@@ -278,11 +291,20 @@ function applyCamera(pane) {
   // anchor frame: ENU for 'frame', the body frame (ENU ∘ TF) for 'attach'
   let F = Cesium.Transforms.eastNorthUpToFixedFrame(pos);
   if (pane.camMode === "attach") {
-    const q = partTFQuat(anchor, t);
-    if (q) {
-      const R = Cesium.Matrix3.fromQuaternion(q, new Cesium.Matrix3());
-      const Rf = Cesium.Matrix4.getRotation(F, new Cesium.Matrix3());
-      F = Cesium.Matrix4.fromRotationTranslation(Cesium.Matrix3.multiply(Rf, R, new Cesium.Matrix3()), pos);
+    // Schema-2 TF poses are already absolute ECEF orientations; do not compose
+    // them with ENU a second time. Legacy bags retain the ENU∘TF path.
+    const tfPose = pane.tfModel?.hasRelative ? pane.tfModel.sample(anchor, t) : null;
+    if (tfPose?.orientation) {
+      const q = tfPose.orientation;
+      const R = Cesium.Matrix3.fromQuaternion(new Cesium.Quaternion(q[0], q[1], q[2], q[3]), new Cesium.Matrix3());
+      F = Cesium.Matrix4.fromRotationTranslation(R, pos);
+    } else {
+      const q = partTFQuat(anchor, t);
+      if (q) {
+        const R = Cesium.Matrix3.fromQuaternion(q, new Cesium.Matrix3());
+        const Rf = Cesium.Matrix4.getRotation(F, new Cesium.Matrix3());
+        F = Cesium.Matrix4.fromRotationTranslation(Cesium.Matrix3.multiply(Rf, R, new Cesium.Matrix3()), pos);
+      }
     }
   }
   // capture the offset ONCE when the mode engages (or the anchor changes — the
@@ -375,4 +397,4 @@ function zoomToSelection(ids) {
 }
 
 
-export { setHoverPart, wireHover, onPartClick, selectOnly, refreshSelectionClasses, applyEntityVisibility, setPartVisible, setTrace, setShowTF, updateGlobeSelection, selectionPoints, partPositionAt, anchorPartId, anchorPos, avgOf, followNow, followTick, followFrameTick, applyCamera, fitPane, frameGlobe, zoomToSelection };
+export { setHoverPart, wireHover, onPartClick, selectOnly, refreshSelectionClasses, applyEntityVisibility, setPartVisible, setTrace, setShowTF, syncTFControls, updateGlobeSelection, selectionPoints, partPositionAt, anchorPartId, anchorPos, avgOf, followNow, followTick, followFrameTick, applyCamera, fitPane, frameGlobe, zoomToSelection };

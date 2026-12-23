@@ -28,13 +28,33 @@ from missionviz_msgs.bagio import (  # noqa: E402
 )
 from missionviz_msgs.types import get_typestore  # noqa: E402
 
-# column layout per ROS1 message type (rosbags normalizes names to pkg/msg/Type,
-# so we denormalize to the ROS1 spelling used here)
-COLUMNS = {
+# Column layout per ROS1 message type (rosbags normalizes names to pkg/msg/Type,
+# so we denormalize to the ROS1 spelling used here).  New complex types keep
+# string metadata separate from the numeric columns used by the binary codec.
+EPHEMERIS_ROS_TYPE = "missionviz_msgs/EphemerisSample"
+RELATIVE_STATE_ROS_TYPE = "missionviz_msgs/RelativeState"
+TRAJECTORY_ROS_TYPES = frozenset((EPHEMERIS_ROS_TYPE, RELATIVE_STATE_ROS_TYPE))
+
+NUMERIC_COLUMNS = {
     "sensor_msgs/NavSatFix": ("t", "lat", "lon", "alt"),
     "geometry_msgs/QuaternionStamped": ("t", "w", "x", "y", "z"),  # w-first on the wire
     "std_msgs/Float64": ("t", "v"),
-    "std_msgs/String": ("t", "v"),
+    "std_msgs/String": ("t", "v"),  # legacy String windows are plain JSON
+    EPHEMERIS_ROS_TYPE: (
+        "t", "x", "y", "z", "vx", "vy", "vz", "ax", "ay", "az", "frame", "time_system",
+    ),
+    RELATIVE_STATE_ROS_TYPE: (
+        "t", "px", "py", "pz", "vx", "vy", "vz", "qw", "qx", "qy", "qz", "wx", "wy", "wz",
+        *(f"cov{i}" for i in range(36)), "frame_type",
+    ),
+}
+STRING_COLUMNS = {
+    EPHEMERIS_ROS_TYPE: ("frame_id", "center_body", "propagator", "object_id"),
+    RELATIVE_STATE_ROS_TYPE: ("frame_id", "reference_id", "target_id"),
+}
+COLUMNS = {
+    ros_type: names + STRING_COLUMNS.get(ros_type, ())
+    for ros_type, names in NUMERIC_COLUMNS.items()
 }
 
 MODEL_FIELDS = ("kind", "body_length", "body_radius", "nose_length", "width", "depth",
@@ -113,8 +133,13 @@ class BagRecording:
                 "died": float(p.died) if p.died >= 0 else None,
                 "model": model, "topics": topics,
             })
+        has_trajectory = any(ti.ros_type in TRAJECTORY_ROS_TYPES for ti in meta.topics)
+        has_trajectory = has_trajectory or any(
+            denormalize_msgtype(conn.msgtype) in TRAJECTORY_ROS_TYPES
+            for conn in self.connections.values()
+        )
         return {
-            "schema_version": "1.0-bag",
+            "schema_version": "2.0-bag" if has_trajectory else "1.0-bag",
             "name": meta.name, "epoch": meta.epoch, "duration_s": self.duration_s,
             "events": self.events,
             "segments": [{"name": s.name, "t_start": float(s.t_start), "t_end": float(s.t_end)}
@@ -150,15 +175,22 @@ class BagRecording:
         for path in sorted(set(old_t) & set(new_t)):
             a, b = old_t[path], new_t[path]
             co, cn = old_c.get(path, 0), new_c.get(path, 0)
-            if (a["t_start"], a["t_end"], co) != (b["t_start"], b["t_end"], cn):
-                changed.append({"topic": path, "t0": [a["t_start"], b["t_start"]],
-                                "t1": [a["t_end"], b["t_end"]], "count": [co, cn]})
+            if ((a["t_start"], a["t_end"], co) != (b["t_start"], b["t_end"], cn)
+                    or a["ros_type"] != b["ros_type"] or a["type"] != b["type"]):
+                change = {"topic": path, "t0": [a["t_start"], b["t_start"]],
+                          "t1": [a["t_end"], b["t_end"]], "count": [co, cn]}
+                if a["ros_type"] != b["ros_type"] or a["type"] != b["type"]:
+                    change["ros_type"] = [a["ros_type"], b["ros_type"]]
+                    change["kind"] = [a["type"], b["type"]]
+                changed.append(change)
         return {
-            "changed": bool(set(old_t) != set(new_t) or changed or self.duration_s != other.duration_s),
+            "changed": bool(set(old_t) != set(new_t) or changed or self.duration_s != other.duration_s
+                            or self.catalog["schema_version"] != other.catalog["schema_version"]),
             "added_topics": sorted(set(new_t) - set(old_t)),
             "removed_topics": sorted(set(old_t) - set(new_t)),
             "changed_topics": changed,
             "duration_s": [self.duration_s, other.duration_s],
+            "schema_version": [self.catalog["schema_version"], other.catalog["schema_version"]],
             "n_events": [len(self.events), len(other.events)],
             "bag": other.path.name,
             "bag_md5": other._bag_md5,
@@ -170,7 +202,9 @@ class BagRecording:
         """Read one topic in [t0, t1] (s since epoch), decimated to max_points.
 
         Returns {"ros_type", "count", "columns": {name: np.ndarray | list}}.
-        Raises KeyError for unknown topics.
+        Numeric columns are ndarrays; new-type string columns are lists.  The
+        same stride indices are applied to both. Raises KeyError for unknown
+        topics.
         """
         with self.lock:
             conn = self.connections.get(topic)
@@ -201,6 +235,37 @@ class BagRecording:
                 elif ros_type == "std_msgs/Float64":
                     cols["t"].append(t)
                     cols["v"].append(m.data)
+                elif ros_type == EPHEMERIS_ROS_TYPE:
+                    cols["t"].append(t)
+                    for name, value in zip(("x", "y", "z"), (m.position.x, m.position.y, m.position.z)):
+                        cols[name].append(value)
+                    for name, value in zip(("vx", "vy", "vz"), (m.velocity.x, m.velocity.y, m.velocity.z)):
+                        cols[name].append(value)
+                    for name, value in zip(("ax", "ay", "az"), (m.acceleration.x, m.acceleration.y, m.acceleration.z)):
+                        cols[name].append(value)
+                    cols["frame"].append(m.frame)
+                    cols["time_system"].append(m.time_system)
+                    cols["frame_id"].append(m.header.frame_id)
+                    cols["center_body"].append(m.center_body)
+                    cols["propagator"].append(m.propagator)
+                    cols["object_id"].append(m.object_id)
+                elif ros_type == RELATIVE_STATE_ROS_TYPE:
+                    cols["t"].append(t)
+                    for name, value in zip(("px", "py", "pz"), m.position):
+                        cols[name].append(value)
+                    for name, value in zip(("vx", "vy", "vz"), m.velocity):
+                        cols[name].append(value)
+                    q = m.orientation  # ROS order (x,y,z,w) -> wire order (w,x,y,z)
+                    for name, value in zip(("qw", "qx", "qy", "qz"), (q.w, q.x, q.y, q.z)):
+                        cols[name].append(value)
+                    for name, value in zip(("wx", "wy", "wz"), m.angular_velocity):
+                        cols[name].append(value)
+                    for i, value in enumerate(m.covariance):
+                        cols[f"cov{i}"].append(value)
+                    cols["frame_type"].append(m.frame_type)
+                    cols["frame_id"].append(m.header.frame_id)
+                    cols["reference_id"].append(m.reference_id)
+                    cols["target_id"].append(m.target_id)
                 else:  # std_msgs/String
                     cols["t"].append(t)
                     cols["v"].append(m.data)
@@ -209,8 +274,9 @@ class BagRecording:
         if max_points and n > max_points:
             idx = np.linspace(0, n - 1, max_points).astype(int)
         out = {}
+        string_names = STRING_COLUMNS.get(ros_type, ())
         for k, v in cols.items():
-            if ros_type == "std_msgs/String":
+            if ros_type == "std_msgs/String" or k in string_names:
                 out[k] = [v[i] for i in idx]
             else:
                 out[k] = np.asarray(v, dtype=float)[idx]

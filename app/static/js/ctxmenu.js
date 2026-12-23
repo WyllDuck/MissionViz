@@ -1,4 +1,4 @@
-import { state, topicKey, topicUnitsStr, topicValueAt } from './state.js';
+import { state, topicKey, topicUnitsStr, topicValueAt, isPositionTopic } from './state.js';
 let ctxEl = null;
 function closeCtx() {
   if (ctxEl) {
@@ -60,9 +60,13 @@ window.addEventListener("keydown", (e) => {
 function topicInfoLines(part, topic) {
   const key = topicKey(part.id, topic.name);
   const s = topic.series;
-  const vals = s.v || s.alt;
+  const vals = s.v || s.alt || s.position?.[0] || [];
   const dtype =
-    topic.type === "position_lla"
+    topic.type === "ephemeris"
+      ? "float ×3 ECEF + float ×3 velocity"
+      : topic.type === "relative_state"
+      ? "float ×3 local + float ×4 (w,x,y,z)"
+      : isPositionTopic(topic)
       ? "float ×3 (lat, lon, alt)"
       : topic.type === "quaternion"
       ? "float ×4 (w,x,y,z)"

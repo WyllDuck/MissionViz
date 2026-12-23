@@ -10,7 +10,9 @@
 //   POST /api/recording?filename=x.bag       upload a .bag (raw body)
 //   POST /api/reload                         re-read the bag from disk + diff
 //   GET  /api/watch                          SSE stream of bag-change events
+/* global Cesium */
 import { state } from "./state.js";
+import { ecefToLla, vectorRows, quaternionRows, metadataArray } from "./trajectory.js";
 
 const DTYPE = { f8: Float64Array, f4: Float32Array, i4: Int32Array, u1: Uint8Array };
 let watchSource = null;
@@ -32,7 +34,77 @@ export async function fetchMeta() {
 
 // ---------------- topic series (binary envelope -> typed arrays -> series shape) ----------------
 
-export async function loadSeries(topic, dur) {
+let warnedFrameFallback = false;
+function deriveEphemerisLla(series, epoch) {
+  const epochJd = typeof epoch === "string" ? Cesium.JulianDate.fromIso8601(epoch) : (epoch || state.epoch);
+  const n = series.t.length;
+  series.lat = new Array(n);
+  series.lon = new Array(n);
+  series.alt = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const p = series.position[i];
+    const frame = Number(series.frame[i] ?? 1);
+    if (frame === 1) {
+      const lla = ecefToLla(p[0], p[1], p[2]);
+      series.lat[i] = lla.lat; series.lon[i] = lla.lon; series.alt[i] = lla.alt;
+      continue;
+    }
+    // ICRF (0) and TEME (2) need the time-dependent Earth-orientation rotation.
+    // Cesium supplies it; never silently treat an inertial vector as ECEF.
+    let cartesian = new Cesium.Cartesian3(p[0], p[1], p[2]);
+    const jd = Cesium.JulianDate.addSeconds(epochJd, series.t[i], new Cesium.JulianDate());
+    const convert = frame === 0
+      ? Cesium.Transforms.computeIcrfToFixedMatrix
+      : frame === 2 ? Cesium.Transforms.computeTemeToFixedMatrix : null;
+    const matrix = convert ? convert.call(Cesium.Transforms, jd) : null;
+    if (matrix) {
+      cartesian = Cesium.Matrix3.multiplyByVector(matrix, cartesian, new Cesium.Cartesian3());
+      const carto = Cesium.Cartographic.fromCartesian(cartesian);
+      series.lat[i] = Cesium.Math.toDegrees(carto.latitude);
+      series.lon[i] = Cesium.Math.toDegrees(carto.longitude);
+      series.alt[i] = carto.height;
+    } else {
+      // Old Cesium builds without the TEME helper still get a usable compatibility
+      // view, but the limitation is explicit rather than a silent precision claim.
+      const lla = ecefToLla(p[0], p[1], p[2]);
+      series.lat[i] = lla.lat; series.lon[i] = lla.lon; series.alt[i] = lla.alt;
+      if (!warnedFrameFallback) {
+        warnedFrameFallback = true;
+        console.warn("Cesium frame conversion unavailable; inertial ephemeris compatibility LLA is approximate");
+      }
+    }
+  }
+}
+
+function normalizeComplexSeries(rosType, cols, epoch) {
+  const n = cols.t?.length || 0;
+  if (rosType === "missionviz_msgs/EphemerisSample") {
+    cols.position = vectorRows(cols.x, cols.y, cols.z);
+    cols.velocity = vectorRows(cols.vx, cols.vy, cols.vz);
+    cols.acceleration = vectorRows(cols.ax, cols.ay, cols.az);
+    cols.frame = metadataArray(cols.frame, n, 1);
+    cols.time_system = metadataArray(cols.time_system, n, 0);
+    for (const key of ["frame_id", "center_body", "propagator", "object_id"])
+      cols[key] = metadataArray(cols[key], n, "");
+    for (const key of ["x", "y", "z", "vx", "vy", "vz", "ax", "ay", "az"]) delete cols[key];
+    deriveEphemerisLla(cols, epoch);
+  } else if (rosType === "missionviz_msgs/RelativeState") {
+    cols.position = vectorRows(cols.px, cols.py, cols.pz);
+    cols.velocity = vectorRows(cols.vx, cols.vy, cols.vz);
+    cols.orientation = quaternionRows(cols.qw, cols.qx, cols.qy, cols.qz);
+    cols.angular_velocity = vectorRows(cols.wx, cols.wy, cols.wz);
+    cols.covariance = Array.from({ length: n }, (_, i) =>
+      Array.from({ length: 36 }, (_, j) => cols[`cov${j}`]?.[i] ?? 0));
+    cols.frame_type = metadataArray(cols.frame_type, n, 0);
+    for (const key of ["frame_id", "reference_id", "target_id"])
+      cols[key] = metadataArray(cols[key], n, "");
+    for (const key of ["px", "py", "pz", "vx", "vy", "vz", "qw", "qx", "qy", "qz", "wx", "wy", "wz", ...Array.from({ length: 36 }, (_, j) => `cov${j}`)])
+      delete cols[key];
+  }
+  return cols;
+}
+
+export async function loadSeries(topic, dur, epoch) {
   if (topic.series) return;
   dur = dur ?? state.rec.duration_s;
   const mp = topic.max_points || 2000;
@@ -42,19 +114,28 @@ export async function loadSeries(topic, dur) {
   if (!res.ok) throw new Error(`topic ${topic.path}: HTTP ${res.status}`);
   const ct = res.headers.get("content-type") || "";
   if (ct.includes("application/json")) {
-    topic.series = (await res.json()).series;
+    const series = (await res.json()).series;
+    // Complex types normally use the binary + string_columns envelope. Accept a
+    // flat JSON envelope too, but leave an already-nested series untouched.
+    topic.series = series && (series.x || series.px)
+      ? normalizeComplexSeries(topic.ros_type, series, epoch)
+      : series;
     return;
   }
   const buf = await res.arrayBuffer();
   const dv = new DataView(buf);
   const hlen = dv.getUint32(0, true);
   const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hlen)));
+  if (Number(header.wire_version || 1) > 2)
+    throw new Error(`topic ${topic.path}: unsupported wire version ${header.wire_version}`);
   const base = 4 + hlen;
   const cols = {};
   for (const c of header.columns) {
-    const Ctor = DTYPE[c.dtype] || Float64Array;
+    const Ctor = DTYPE[c.dtype];
+    if (!Ctor) throw new Error(`topic ${topic.path}: unsupported wire dtype ${c.dtype}`);
     cols[c.name] = Array.from(new Ctor(buf.slice(base + c.offset, base + c.offset + c.bytes)));
   }
+  for (const [name, values] of Object.entries(header.string_columns || {})) cols[name] = values;
   if (header.ros_type === "geometry_msgs/QuaternionStamped") {
     // wire columns are w,x,y,z — the app expects series.q rows [w,x,y,z]
     cols.q = cols.t.map((_, i) => [cols.w[i], cols.x[i], cols.y[i], cols.z[i]]);
@@ -63,7 +144,7 @@ export async function loadSeries(topic, dur) {
     delete cols.y;
     delete cols.z;
   }
-  topic.series = cols;
+  topic.series = normalizeComplexSeries(header.ros_type, cols, epoch);
 }
 
 // Fetch every topic's full series once (server-decimated to each topic's
@@ -75,7 +156,7 @@ export async function loadAllSeries(rec) {
   const CHUNK = 8;
   for (let i = 0; i < topics.length; i += CHUNK) {
     await Promise.all(
-      topics.slice(i, i + CHUNK).map((t) => loadSeries(t, rec.duration_s).catch((e) => console.error(e)))
+      topics.slice(i, i + CHUNK).map((t) => loadSeries(t, rec.duration_s, rec.epoch).catch((e) => console.error(e)))
     );
   }
   return topics.filter((t) => !t.series).length;

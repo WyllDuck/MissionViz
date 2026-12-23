@@ -42,7 +42,8 @@ container. Post-processing only — no simulation, no live streams, no control.
 │   ├── settings.js                   # settings DISPATCHER only: renderProperties() switches state.inspector.kind → owning module
 │   ├── general.js                    # general config UI (shown for inspector kind "general", selected via Settings → General settings)
 │   ├── timebar.js                    # timeline (its own file) + owns time/part/topic inspector UIs; imports api.js
-│   ├── tabs.js                       # view tabs (tab bar, mviz-tabs persistence, YAML view-config export, tab props UI)
+│   ├── timeline_map.js               # pure piecewise time↔pixel map for compact periods (node-tested)
+│   ├── tabs.js                       # view tabs (tab bar, mviz-tabs persistence, YAML view-config import/export, tab props UI)
 │   ├── exportpane.js                 # PNG/JPG/CSV + 2D SVG + exact current-scene 3D vector SVG
 │   └── plotting_tools/               # one folder per view type; each tool class owns render + its settings UI (props)
 │       ├── plotting_tool.js          #   PlottingTool base + shared options + ParaView transfer-function editor
@@ -70,13 +71,17 @@ container. Post-processing only — no simulation, no live streams, no control.
 ├── tests/colormap.test.mjs           # node: ParaView transfer functions/ranges/interpolation/legends
 ├── tests/buildings.test.mjs          # node: Overpass query/parse (pure module plotting_tools/mapview/osm.js)
 ├── tests/frontend_units.test.mjs     # node: pure modules timeutil.js + cammath.js + yaml.js
+├── tests/timeline_map.test.mjs       # node: compact-period normalization/map/inverse/boundary tests
+├── tests/yaml_roundtrip.test.mjs     # node: nested view-config YAML roundtrip + malformed-input tests
+├── tests/trajectory.test.mjs         # node: schema-2 position/trajectory helpers
+├── tests/tf_tree.test.mjs            # node: TF graph/quaternion/lifetime/link tests
 ├── tests/plot3d.test.mjs             # node: projection/cube/scene/SVG tests (plot3dmath.js + scene3d.js + scene.js)
 │   └── app/static/js/{timeutil,cammath,yaml}.js   # pure modules; plotting helpers also stay DOM/Cesium-free
 └── docs/requirements.md              # full requirements checklist → which test/CI job verifies each
 └── docs/                             # spec.md, schema-v1-bag.md (ROS1 .bag format), repo-skeleton.md, feature-status.md
 ```
 
-## Data model — ROS1 `.bag` recordings (schema v1.0-bag), via `missionviz_msgs`
+## Data model — ROS1 `.bag` recordings (schemas v1.0/v2.0-bag), via `missionviz_msgs`
 
 One `.bag` file = one recording (`data/recordings/<name>.bag`, ROS1 v2.0, lz4 chunks,
 read/written with the pure-Python `rosbags` library — no ROS install):
@@ -86,19 +91,26 @@ read/written with the pure-Python `rosbags` library — no ROS install):
                            duration_s, parts[], segments[], topics[] TopicInfo)
 /mviz/events               one missionviz_msgs/Event per event {header.stamp, t, name, kind, payload_json}
 /mviz/<part>/<topic>        typed series:
-                           position      → sensor_msgs/NavSatFix        (lat/lon/alt deg,deg,m)
-                           TF            → geometry_msgs/QuaternionStamped (ROS x,y,z,w order; UI uses w,x,y,z)
-                           scalars       → std_msgs/Float64  (units/frame/const/interp/max_points in TopicInfo)
-                           text / consts → std_msgs/String
+                           ephemeris       → missionviz_msgs/EphemerisSample (absolute Cartesian state, schema 2)
+                           relative_state  → missionviz_msgs/RelativeState (local parent-child/TF state, schema 2)
+                           position        → sensor_msgs/NavSatFix        (legacy lat/lon/alt deg,deg,m)
+                           TF              → geometry_msgs/QuaternionStamped (legacy ROS x,y,z,w; UI w,x,y,z)
+                           scalars         → std_msgs/Float64  (units/frame/const/interp/max_points in TopicInfo)
+                           text / consts   → std_msgs/String
 ```
 
-- `missionviz_msgs/` is the app-side core ROS package: `msg/{RecordingMeta,Part,Model,Segment,Event,TopicInfo}.msg`,
+- `missionviz_msgs/` is the app-side core ROS package: `msg/{RecordingMeta,Part,Model,Segment,Event,TopicInfo,EphemerisSample,RelativeState}.msg`,
   `types.py` (registers them into a rosbags TypeStore), `rosbag.py` (append-style builder), and
   `bagio.py` (`write_bag(path, rec_dict)`). The demo mission and its wrapper moved to the public
   [MissionViz-examples](https://github.com/WyllDuck/MissionViz-examples) submodule at `examples/`
   (`write_demo_bag.py` + `make_bag.py`); the generator imports this app-side core package.
-- Parts form a tree via `parent` (subparts indented in the timeline; same edges as the TF frame tree).
-- Parts with `model: null` and no `position` topic (e.g. `electronics_bay`) have **no 3D representation**.
+- Parts have static `parent` metadata (subparts indented in the timeline). Schema-2 TF edges come from
+  `RelativeState.reference_id`/`target_id`, not from `parent` alone; kill events hide links without
+  invalidating the recorded relative measurement.
+- Parts with `model: null` and no absolute/legacy position (e.g. `electronics_bay`) have no model/track,
+  but the settings-enabled TF tree can reconstruct and display their frame through a relative parent edge.
+- Catalog `schema_version` is derived: `2.0-bag` when EphemerisSample/RelativeState topics exist, else
+  `1.0-bag`. Existing RecordingMeta/TopicInfo definitions are unchanged so old bag MD5s remain readable.
 - `died` < duration = dead part: freezes at its last sample. Topic `t_start`/`t_end` bound the series.
 - Initialize the demo generator with `git submodule update --init examples`, then regenerate with
   `python examples/make_bag.py` and **restart the server** (the bag is opened once at startup;
@@ -114,10 +126,10 @@ but **without `series`** — series arrive per topic as binary column envelopes 
 |---|---|
 | `GET /api/recording` | typed topic catalog (JSON, no series) — the `rostopic list`/`info` equivalent |
 | `GET /api/meta` | name, epoch, duration_s, bag, n_parts, n_topics, n_events |
-| `GET /api/topics/<path>?t0&t1&max_points` | windowed series (`rostopic echo` equivalent): binary envelope = uint32 LE header length + JSON header + raw little-endian f8 column buffers; String topics as small JSON. Server-side windowed read + stride decimation to `max_points` (default 2000), LRU-cached; ETag + immutable Cache-Control |
+| `GET /api/topics/<path>?t0&t1&max_points` | windowed series (`rostopic echo` equivalent): binary envelope = uint32 LE header length + JSON header + raw little-endian f8 column buffers; schema-2 complex types add per-sample JSON `string_columns` + `wire_version: 2`; String topics as small JSON. Server-side windowed read + stride decimation to `max_points` (default 2000), LRU-cached; ETag includes topic/type/wire version for complex responses + immutable Cache-Control |
 | `GET /api/recording/bag` | download the current .bag |
 | `POST /api/recording?filename=x.bag` | raw-body .bag upload (File > Open), swaps the active recording; 400 on invalid |
-| `POST /api/reload` | re-read the active .bag from disk (toolbar ⟳); returns a diff: added/removed topics + per-topic t0/t1/message-count changes |
+| `POST /api/reload` | re-read the active .bag from disk (toolbar ⟳); returns a diff: added/removed topics + per-topic t0/t1/message-count/ROS-type changes + schema version |
 | `GET /api/watch` | SSE stream; pushes `event: bag` with the same diff when the .bag file changes on disk (app/watcher.py polls md5/mtime/size every 2 s; notebook-recompute workflow) |
 | `GET /` + `/static/*` | webapp; Cesium/Chart.js vendored under `app/static/cesium|chartjs` (gitignored, built into the image) |
 
@@ -155,13 +167,19 @@ series (binary → typed arrays → the same `series` object shape as before: `{
   **Topic multi-selection** (Excel-style): circle indicator left-most in every topic row —
   circle click = toggle in/out; row click = select only that one; ctrl/cmd+click = toggle;
   shift+click = range from the anchor (`state.topicSel` Set of `part|topic` keys,
-  `state.topicSelAnchor`). The TIME row's left column shows the `X/Y` selected/total counter
-  (`#tl-selcount`, `updateTopicSelClasses()` in `timebar.js`). Dragging one of several selected
+  `state.topicSelAnchor`). The `X/Y` selected/total counter (`#tl-selcount`,
+  `updateTopicSelClasses()` in `timebar.js`) is the **left-most bottom-bar item**;
+  density pills are on the bottom bar's right. Dragging one of several selected
   topics carries the whole selection (`application/x-mviz-topics` payload) → drop on a pane
   auto-plots it: 1 topic vs time, 2 topics X-vs-Y (`pane.mode="xy"`, `pane.xy` in `plot2d.js`),
   3 numeric topics → 3D plot (`dropSelectionOnPane` in `panes.js`).
-  The TIME row's left column is a **topic filter search bar** (`#tl-search`, `mviz-search`) + the
-  `X/Y selected` counter; no "TIME" text anymore. The playhead **auto-centers** the time window
+  The TIME row's left column is only a **topic filter search bar** (`#tl-search`, `mviz-search`);
+  no "TIME" text or counter remains there. Topic-dot stride uses visible-window samples and lane
+  width; crowded runs become non-interactive bars and separate into hoverable dots on zoom.
+  Compact periods use `timeline_map.js` (pure, node-tested) as one piecewise time↔pixel map for
+  every geometry and mouse inversion. Left-click a selected period for Compact/Expand/Remove;
+  right-click toggles `collapsed` while retaining the record. Records persist per tab in
+  `compactPeriods` and config-v2 YAML. The playhead **auto-centers** the time window
   while playing/seeking (`centerTimeView` in `clock.js`, clamped at 0/end) and carries a **time
   pill** (`#ph-time`, `T+…s`, clamped into the lane); ⏮/⏭ skip buttons (prev/next event or segment
   boundary, `timebar.js prevMarker/nextMarker`) live in the **top transport** between Start and Play/Next/End;
@@ -172,8 +190,9 @@ series (binary → typed arrays → the same `series` object shape as before: `{
   is preserved there). `state.playing` records intended state; `renderViewports()` captures the old
   clock before teardown and `rewireClock()` restores it, so pause survives settings/bag rebuilds.
   Buttons are wired in `toolbar.js`; previous/next are
-  enabled in `updatePlayhead`. Time-axis labels use a pixel-aware step (`niceStep(w, laneW/w)`) so they
-  never overlap; the toolbar wraps (`#toolbar { flex-wrap: wrap }`, topbar row `minmax(34px,auto)`) so
+  enabled in `updatePlayhead`. Time-axis labels use a pixel-aware step (`niceStep(w, laneW/w)`),
+  suppress labels inside compact zones, and enforce pixel spacing so they never overlap; the
+  toolbar wraps (`#toolbar { flex-wrap: wrap }`, topbar row `minmax(34px,auto)`) so
   transport/rate/mode are never clipped. The **28 px bottom status bar** keeps Playing/Paused, `T+`,
   current rate, and mode left-aligned in `#status` (truncated on narrow windows), with theme/reload on the right.
   The bright bag pill (`activitybar.js`) shows current/changed/error/reloading with ellipsis and a dot-only
@@ -235,7 +254,8 @@ series (binary → typed arrays → the same `series` object shape as before: `{
 
 ### localStorage keys
 `mviz-theme`, `mviz-mode`, `mviz-pins`, `mviz-props`, `mviz-collapsed`, `mviz-layers`, `mviz-compact`
-(+ `mviz-density`, `mviz-sidebar`).
+(+ `mviz-density`, `mviz-sidebar`, `mviz-tf-tree`, `mviz-tf-axis`, `mviz-tf-link-width`, `mviz-tabs`).
+View tabs/YAML config v2 also carry per-tab `compactPeriods` ({id,name,t0,t1,width,collapsed}).
 
 ### Gotchas (hard-won — do not regress)
 - Cesium 1.148 does **not** bundle widget CSS in `Cesium.js` — `index.html` loads
@@ -249,6 +269,11 @@ series (binary → typed arrays → the same `series` object shape as before: `{
   `fromDegrees(0, 0, 2.5e7)` (`frameGlobe`).
 - NED widget must use the camera `viewMatrix` rotation (projecting the camera position returns null).
 - Quaternion topics have `series.q`, not `series.v` — handle in `topicValueAt`/renderers/dtype.
+  Schema-2 ephemerides use `series.position/velocity/acceleration`; RelativeState uses
+  `series.orientation` ([w,x,y,z]) plus local `position` and string IDs. `positionTopic()` prefers
+  ephemeris with legacy NavSatFix fallback; do not assume every position topic is `position_lla`.
+- TF graph poses are ECEF `[x,y,z]` + `[w,x,y,z]`. Absolute position wins when available; relative
+  translation is used for TF-only frames. Link-kill events affect `edgeActive`, not measurement sampling.
 - Timeline wheel handler must return early over `.tl-label` so the list scrolls natively.
 - `localhost` is IPv6-flaky with pasta/podman port forwarding — use `http://127.0.0.1:8000`.
 - Docker daemon socket is root-only here → build/run with **rootless podman**
@@ -268,8 +293,11 @@ series (binary → typed arrays → the same `series` object shape as before: `{
 - ES modules load deferred; never touch `Cesium` at module top level (CDN fallback may not be ready) —
   build quaternions lazily inside functions.
 - Doc captures (`docshots.js`): pause all clocks AFTER `renderViewports()` (`rewireClock()` starts
-  playback), or the capture time advances while rendering settles. Demo tracks cross the dateline,
-  so the overview uses `frameGlobe()`, not `frameAllTracks()`'s naive lon/lat rectangle.
+  playback), or the capture time advances while rendering settles. Demo tracks cross the dateline;
+  `frameAllTracks()` therefore fits a world-space `BoundingSphere` in ECEF (never a lon/lat
+  rectangle) and clears tracked/anchor transforms first. Headless Firefox may omit WebGL from
+  full-page compositor screenshots — verify the canvas by direct readback and allow async tile
+  geometry/render settling before judging a blank capture.
 
 ## Run / test / package
 
@@ -293,8 +321,9 @@ podman build -t missionviz-mvp . && podman run -d --name missionviz -p 8000:8000
   Commit + `git push origin master` after each feature batch.
 - `.github/workflows/ci.yml`: pytest matrix (py3.11–3.14) incl. `tests/test_ui_contract.py`
   (requirements contract, see `docs/requirements.md`), `node --check` on every
-  `app/static/js/*.js` module, four Node suites (`colormap`, `buildings`, `frontend_units`,
-  `plot3d`), container image build (push to ghcr.io on tags). Runs on every push to master/main.
+  `app/static/js/*.js` module, eight Node suites (`colormap`, `buildings`, `frontend_units`,
+  `plot3d`, `trajectory`, `tf_tree`, `timeline_map`, `yaml_roundtrip`), container image build
+  (push to ghcr.io on tags). Runs on every push to master/main.
 - `.github/workflows/doc-images.yml`: runs `scripts/make_doc_images.py` on every push to
   master/main and auto-commits changed `docs/images/` with `[skip ci]` (needs `contents: write`;
   serialized per branch). See `docs/developer-guide.md` §6.5.
@@ -339,5 +368,11 @@ podman build -t missionviz-mvp . && podman run -d --name missionviz -p 8000:8000
     plot-to-Earth header button removed; house Iso Home/free camera; square-on-reload and bright,
     overflow-safe bag status. Verified by 44 pytest tests, four Node suites, and Chromium checks
     including a byte-identical downloaded SVG/retained-scene comparison.
+12. ✅ Schema-2 trajectory/TF + compact timeline: additive `EphemerisSample`/`RelativeState`
+    storage, settings-controlled RGB/green TF overlay, visible-window crowd bars, gentler zoom,
+    dedicated event handles, piecewise 40 px compact periods with per-tab/YAML persistence, and
+    dateline-safe bounding-sphere camera fitting. Firefox WebDriver BiDi verified real-mouse
+    gestures, reload/YAML round trips, TF visibility, and direct-WebGL globe rendering; pure
+    trajectory/TF/timeline-map/YAML suites run in CI. Deep guides: `docs/wiki/`.
 
 FELIN and everything outside `project_earthviz/` are explicitly out of scope.

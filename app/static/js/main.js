@@ -3,7 +3,7 @@
 // panes, view3d, plot2d, plot3d, timebar, clock, settings, menubar, theme, toolbar.
 import { state, assignColors, nextPaneId, PALETTE, showHint } from "./state.js";
 import { makeProfilePane, renderViewports } from "./panes.js";
-import { loadTabs, renderTabbar } from "./tabs.js";
+import { loadTabs, renderTabbar, wireViewConfigInput } from "./tabs.js";
 import { buildSidePanel, renderPinned, renderProperties, wireSidebar, setInspector, toggleSidebar } from "./settings.js";
 import { buildMenubar } from "./menubar.js";
 import { setTerrain } from "./plotting_tools/mapview/view3d.js";
@@ -46,6 +46,7 @@ async function start() {
   initTheme();
   wireToolbar();
   wireFileInput();
+  wireViewConfigInput();
   wireWatch(); // ⟳ reload button + auto-refresh on .bag change (SSE /api/watch)
   wireSidebar();
 
