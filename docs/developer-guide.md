@@ -21,12 +21,13 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 ├── Dockerfile / docker-compose.yml   # python:3.14-slim; npm stage vendors Cesium/Chart.js/Leaflet
 ├── requirements.txt                  # pinned server and test dependencies
 ├── AGENTS.md                         # compressed project context and hard-won gotchas
-├── .github/workflows/ci.yml          # pytest matrix, JS checks/unit tests, image build
+├── .github/workflows/ci.yml          # pytest matrix, JS checks/unit tests, Chromium workflows, image build
 ├── missionviz_msgs/                  # core ROS1 schema, reader, and producer APIs
 │   ├── msg/*.msg                     # RecordingMeta, Part, Model, Segment, TopicInfo, Event
 │   ├── types.py                      # rosbags TypeStore registration and type-name conversion
 │   ├── rosbag.py                     # append-style Rosbag builder; atomic publish
-│   └── bagio.py                      # dict-style write_bag wrapper and kind/type mappings
+│   ├── bagio.py                      # dict-style write_bag wrapper and kind/type mappings
+│   └── matrix.py                     # Float64MultiArray layout/label codec
 ├── examples/                         # MissionViz-examples submodule (demo generator)
 │   ├── make_bag.py                   # regenerate data/recordings/*.bag
 │   └── write_demo_bag.py             # invented multipart launch scenario
@@ -47,8 +48,11 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 │           ├── panes.js              # pane grid, tool dispatch, split/float/drop behavior
 │           ├── clock.js              # master/fallback clock, tick, seek, HUD
 │           ├── selection.js          # part selection, visibility, camera modes
-│           ├── timebar.js            # timeline, topic selection, search, time props
-│           ├── timeline_map.js       # pure compact-period time↔pixel map
+│           ├── timebar.js            # timeline, topic/message selection, search, time/topic props
+│           ├── timeline_map.js       # pure compact map, playback, geometry, and message-selection helpers
+│           ├── messageinspect.js     # one selected ROS message as copyable plain text
+│           ├── topicinspect.js       # open/reuse a named raw-topic inspector tab
+│           ├── matrixview.js         # labeled matrix-table renderer
 │           ├── trajectory.js         # pure schema-2 position/trajectory helpers
 │           ├── settings.js           # inspector dispatcher only
 │           ├── general.js            # general sidebar, pins, display and HUD controls
@@ -68,6 +72,8 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 │               │   ├── plot3d.js     # Plot3DTool, interaction, inspector, retained-scene redraw
 │               │   ├── plot3dmath.js # pure limits/ticks/rotation/perspective/cube-hull math
 │               │   └── scene3d.js    # renderer-independent cube/axes/data/legend scene builder
+│               ├── rawtopic/
+│               │   └── rawtopic.js   # RawTopicTool: full undecimated ROS text, refresh/download
 │               └── mapview/
 │                   ├── view3d.js     # Cesium MapViewTool, layers, buildings, camera props
 │                   ├── osm.js        # pure Overpass query/parse/height helpers
@@ -77,10 +83,18 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 ├── tests/
 │   ├── test_api.py                   # FastAPI TestClient and bag/wire/reload tests
 │   ├── test_ui_contract.py           # source/DOM/CSS/export/route/packaging contracts
+│   ├── test_matrix_raw_topics.py     # matrix round trips and raw-message routes
+│   ├── test_matrix_raw_frontend.py   # matrix/raw frontend and CI contracts
+│   ├── test_theme_export.py          # system theme and light/transparent export contracts
+│   ├── test_timebar_regressions.py   # timeline wiring plus Node-suite runner
+│   ├── test_browser_workflows.py     # five real-Chromium end-to-end workflows
 │   ├── colormap.test.mjs             # node transfer-function/range/legend tests
 │   ├── buildings.test.mjs            # node Overpass helper tests
 │   ├── frontend_units.test.mjs       # node timeutil/cammath/yaml tests
+│   ├── matrix_raw_frontend.test.mjs  # node matrix formatting/table tests
 │   ├── plot3d.test.mjs               # node projection/cube/scene/SVG equivalence tests
+│   ├── theme_export.test.mjs         # node transparent-SVG geometry tests
+│   ├── timebar_regressions.test.mjs  # node compact playback/geometry/message regressions
 │   ├── trajectory.test.mjs           # node schema-2 trajectory helpers
 │   ├── tf_tree.test.mjs              # node TF graph/quaternion tests
 │   ├── timeline_map.test.mjs         # node compact-map/inverse/boundary tests
@@ -130,11 +144,14 @@ A recording is one **ROS1 v2.0 `.bag`** (`#ROSBAG V2.0`, normally lz4-compressed
 | `position_lla` | `sensor_msgs/NavSatFix` | `t, lat, lon, alt` | `{t, lat, lon, alt}`; degrees, degrees, metres |
 | `quaternion` | `geometry_msgs/QuaternionStamped` | `t, w, x, y, z` | `{t, q: [[w,x,y,z], ...]}` |
 | `scalar` | `std_msgs/Float64` | `t, v` | `{t, v}` |
+| `matrix` | `std_msgs/Float64MultiArray` | small JSON `series: {t, v, row_labels, column_labels}` | `{t, v, row_labels, column_labels}`; each `v[i]` is a 2-D row-major matrix |
 | `text` / constant text | `std_msgs/String` | small JSON `series: {t, v}` | `{t, v}` with string values |
 | `ephemeris` | `missionviz_msgs/EphemerisSample` | binary `t,x,y,z,vx,vy,vz,ax,ay,az,frame,time_system` + header `string_columns` | `{t, position, velocity, acceleration, frame, time_system, ...metadata, lat, lon, alt}` |
 | `relative_state` | `missionviz_msgs/RelativeState` | binary local state/quaternion/rate/covariance columns + header `string_columns` | `{t, position, velocity, orientation, angular_velocity, covariance, frame_type, reference_id, target_id}` |
 
 ROS quaternion messages store `(x,y,z,w)`. `BagRecording.read_window()` deliberately writes **w-first** columns, and `api.js` converts them to frontend rows in `[w,x,y,z]` order (`series.q` for legacy topics and `series.orientation` for `RelativeState`). Code that consumes quaternion topics must not assume `series.v`.
+
+Matrix topics use the standard ROS `std_msgs/Float64MultiArray`, with exactly two layout dimensions and row-major data. `missionviz_msgs/matrix.py` validates the layout and stores optional per-row/per-column names as namespaced JSON in the two ROS dimension-label strings (`mviz-row-labels:` and `mviz-column-labels:`), so other ROS consumers can ignore the labels and read the numeric payload normally. Matrix windows use a JSON envelope rather than flat binary columns; decimation selects whole matrices and applies identical indices to values and labels. See [schema v2.0-bag](schema-v2-bag.md#matrix-constants-std_msgsfloat64multiarray) for the exact convention and producer example.
 
 Schema-2 string metadata travels in the binary header's `string_columns` object and is decimated with the same sample indices as the numeric columns. Absolute ECEF vectors map directly to Cesium; ICRF/TEME vectors are rotated at each sample time. See [schema v2.0-bag](schema-v2-bag.md) for exact fields, covariance layout, and producer examples.
 
@@ -197,6 +214,7 @@ Schema-2 string metadata travels in the binary header's `string_columns` object 
 - The `Rosbag` builder fills `header.stamp` automatically for stamped message types unless a header is supplied.
 - Ordinary scalar sampling uses the nearest sample. `interp: "step"` and `const` topics hold the last value at or before the requested time.
 - `const` topics are displayed with the timeline's zebra treatment; they are not a separate wire type.
+- `matrix` topics may also be constant/step samples. The inspector renders a labeled table at the master-clock time; matrices are rejected as ordinary scalar plot inputs.
 - `max_points` is the per-topic server decimation cap. The frontend uses `topic.max_points || 2000`, so zero/unset selects the default.
 
 ### 2.5 Producing bags
@@ -227,9 +245,17 @@ with Rosbag("data/recordings/mission.bag", epoch="2026-01-01T00:00:00Z") as bag:
         "/mviz/vehicle/speed", "std_msgs/Float64",
         t=[0.0, 1.0, 2.0], v=[0.0, 10.0, 25.0],
     )
+    bag.append_series(
+        "/mviz/vehicle/aero/Cd", "std_msgs/Float64MultiArray",
+        t=[0.0],
+        v=[[[0.32, 0.01, 0.0], [0.01, 0.28, 0.02], [0.0, 0.02, 0.24]]],
+        row_labels=[["x", "y", "z"]], column_labels=[["x", "y", "z"]],
+    )
     # NavSatFix: lat=[...], lon=[...], alt=[...]
     # QuaternionStamped: q=[[w,x,y,z], ...]
 ```
+
+For `Float64MultiArray`, `append_series()` accepts one vector/matrix (broadcast across timestamps), a 3-D array, or a ragged list with one 2-D matrix per sample. `row_labels` and `column_labels` accept either one common flat list or one list per sample; label counts must match the matrix shape.
 
 `append()` also accepts a ready-made rosbags message object through `msg=`. Nested plain dictionaries are recursively converted by `build_msg()`. A topic cannot be registered with two different message types.
 
@@ -243,7 +269,9 @@ The routes live in `app/main.py`; parsing/windowing is in `app/bagstore.py`; wir
 |---|---|---|
 | `GET /api/recording` | none | Typed catalog JSON: schema/name/epoch/duration, events, segments, and `parts[].topics[]` metadata, **without series**. |
 | `GET /api/meta` | none | `{name, epoch, duration_s, bag, n_parts, n_topics, n_events}`. |
-| `GET /api/topics/{path:path}` | `t0=0`, optional `t1`, `max_points=2000` | One windowed topic. Numeric types return `application/octet-stream` binary columns; String returns JSON. Unknown/unsupported topics return 404. |
+| `GET /api/topics/{path:path}` | `t0=0`, optional `t1`, `max_points=2000` | One windowed topic. Numeric types return `application/octet-stream` binary columns; String and matrix return JSON. Unknown/unsupported topics return 404. |
+| `GET /api/topic-text/{path:path}` | none | `{topic, ros_type, count, text}` with every undecimated message and all nested fields in deterministic rostopic-echo-like text. Used by raw inspector tabs. |
+| `GET /api/topic-message/{path:path}?t=<s>` | finite bag time `t` | One complete message whose timestamp matches within 1.1 µs, including its actual `t` and full `text`; 404 when no sample matches. Used by single-message timeline selection. |
 | `GET /api/recording/bag` | none | `FileResponse` for the active `.bag`, with its filename. |
 | `POST /api/recording?filename=x.bag` | raw request body | Validates `#ROSBAG` magic and `.bag` filename, parses a temporary upload, swaps the active recording, clears the cache, resets watcher baseline, and returns the new meta. Invalid input returns 400. |
 | `POST /api/reload` | none | Re-opens the active path, swaps the recording, clears the cache, and returns a diff. This is a POST-only route. |
@@ -255,6 +283,8 @@ Example requests:
 ```bash
 curl -s http://127.0.0.1:8000/api/meta
 curl -s 'http://127.0.0.1:8000/api/topics/mviz/vehicle/position?t0=0&t1=600&max_points=2000' -o position.bin
+curl -s 'http://127.0.0.1:8000/api/topic-text/mviz/vehicle/aero/Cd'
+curl -s 'http://127.0.0.1:8000/api/topic-message/mviz/vehicle/speed?t=3.0'
 curl -s -X POST --data-binary @data/recordings/invented-ascent-multipart.bag \
   'http://127.0.0.1:8000/api/recording?filename=invented-ascent-multipart.bag'
 ```
@@ -265,9 +295,9 @@ curl -s -X POST --data-binary @data/recordings/invented-ascent-multipart.bag \
 
 1. Looks up the bag connection and supported ROS type.
 2. Converts the relative time window to bag nanosecond timestamps using the recording epoch.
-3. Deserializes messages under the reader lock and packs columns according to `COLUMNS`.
-4. If the row count exceeds a truthy `max_points`, selects evenly spaced indices with `np.linspace(0, n - 1, max_points).astype(int)`.
-5. Returns numeric NumPy columns, or lists for String topics.
+3. Deserializes messages under the reader lock and packs columns according to `COLUMNS`. Matrix values and labels remain nested lists; `matrix_from_message()` validates the two-dimensional layout and `data_offset`.
+4. If the row count exceeds a truthy `max_points`, selects evenly spaced indices with `np.linspace(0, n - 1, max_points).astype(int)` and applies those indices to every numeric, string, matrix, and label column.
+5. Returns numeric NumPy columns, or lists for String topics and ragged matrix/label columns.
 
 The route clamps `t0` to at least zero and `t1` to the recording duration. Its cache key is `(topic, round(t0, 6), round(t1, 6), max_points)`. The LRU holds 64 parsed windows and is cleared on upload/reload.
 
@@ -298,7 +328,9 @@ The header has this form:
 
 `offset` and `bytes` are relative to the first byte after the JSON header. `encode_window()` currently coerces every numeric column to contiguous little-endian float64 (`<f8`); `decode_window()` also knows `f4`, `i4`, and `u1` for tests/future producers. The browser reads the header with `DataView`, slices each column, and wraps it in the appropriate typed array before converting to ordinary arrays for the shared series object.
 
-`std_msgs/String` is the exception: it is sent as plain JSON with `encoding: "json"` and `series: {t, v}`, without the uint32 prefix. This keeps small text/constant topics simple.
+`std_msgs/String` is one exception: it is sent as plain JSON with `encoding: "json"` and `series: {t, v}`, without the uint32 prefix. This keeps small text/constant topics simple. `std_msgs/Float64MultiArray` also uses JSON because each sample is a ragged nested matrix: `series` contains `{t, v, row_labels, column_labels}`, with one complete 2-D matrix per `v[i]`. Non-finite matrix numbers are represented by explicit `nan`/`inf`/`-inf` strings rather than invalid JSON constants.
+
+The raw inspection routes are deliberately separate from these windowed/decimated series. `read_topic_text()` formats every complete message; `read_topic_message()` uses a narrow bag-index window around the requested timestamp and then verifies the match within 1.1 µs before deserializing one message. Both format nested fields deterministically through the registered ROS type definitions.
 
 Responses carry an ETag derived from the bag MD5 and window key, plus `Cache-Control: public, max-age=31536000, immutable`. A matching `If-None-Match` receives **304 Not Modified**. A new bag has a new MD5/ETag; upload and reload also clear the server-side LRU.
 
@@ -344,26 +376,28 @@ data: {"type":"bag", ...}
 | `main.js` | Boot sequence, default tab/profile pane, global wiring, optional globe initialization, `window.state` and `window.MV` debug handles |
 | `api.js` | **Only** module that directly calls `/api` or creates the `/api/watch` `EventSource`; binary decoding and upload/download helpers |
 | `state.js` | Mutable `state`, topic keys (`partId|topicName`), colors, shapes, dtype icons, numeric validation, nearest/step sampling, value formatting, TF quaternion helper |
-| `panes.js` | `TOOLS = {plot: Plot2DTool, plot3d: Plot3DTool, globe: MapViewTool}`, grid/layout, teardown/rebuild, float/dock, topic drops, four-pane limit |
+| `panes.js` | `TOOLS = {plot: Plot2DTool, plot3d: Plot3DTool, globe: MapViewTool, raw: RawTopicTool}`, grid/layout, teardown/rebuild, float/dock, topic drops, four-pane limit |
 | `clock.js` | Master Cesium clock or fallback `Cesium.Clock`, playback bounds/rate/mode, `onTick`, `seek`, auto-centering, HUD and pinned-value updates |
 | `selection.js` | Part selection/visibility/trace/hover, average selection position, lifetime clamping, camera free/follow/frame/attach/frozen logic |
-| `timebar.js` | Sticky timeline rows, segments/events, topic circles and Excel-style selection, search, drag payloads, time gestures, playhead and time/part/topic props |
-| `settings.js` | Dispatcher for `general`, `tab`, `time`, `part`, `topic`, and `pane` inspector targets; override persistence/application |
+| `timebar.js` | Sticky timeline rows, segments/events, topic circles and Excel-style selection, single-message dot selection, search, drag payloads, time gestures, playhead, matrix tables, and time/part/topic props |
+| `messageinspect.js`, `topicinspect.js`, `matrixview.js` | Copyable full text for exactly one selected ROS message; named raw-tab opener/reuser; labeled matrix-table HTML |
+| `settings.js` | Dispatcher for `general`, `tab`, `time`, `part`, `topic`, `message`, and `pane` inspector targets; override persistence/application |
 | `general.js` | General sidebar sections, recording summary, pinned rows, display/TF controls, HUD topic picker |
 | `tabs.js` | Tab CRUD/switching, `mviz-tabs` persistence, pane/compact-period serialization/hydration, YAML view-config import/export |
 | `menubar.js`, `toolbar.js` | File/Edit/View/Settings/Help menus; top transport/rate/mode, Space Play/Pause shortcut, General-settings action, file upload |
 | `watch.js`, `reload.js` | Manual/auto refresh, diff toast/status, catalog+series reload and in-place state reconciliation |
-| `exportpane.js` | Canvas image export, CSV rows, 2D SVG, and forced-redraw current-scene 3D vector SVG |
-| `ctxmenu.js`, `theme.js`, `activitybar.js` | Context menus, CSS theme application (including 3D redraw), bright bag status pill |
+| `exportpane.js` | Light-theme canvas image export on white, CSV rows, transparent 2D SVG, and forced-redraw transparent current-scene 3D vector SVG; restores the user's theme synchronously |
+| `ctxmenu.js`, `theme.js`, `activitybar.js` | Context menus, System/Light/Dark preference with live OS updates, export-time theme helpers, bright bag status pill |
+| `plotting_tools/rawtopic/rawtopic.js` | `RawTopicTool`: full undecimated ROS text with stale-request protection, Refresh, Download .txt, and its own inspector props |
 | `timeutil.js`, `cammath.js`, `yaml.js` | Pure helpers for axis steps/markers, camera offset math, and YAML serialization/parsing |
-| `timeline_map.js` | Pure compact-period normalization and piecewise time↔pixel mapping/inversion |
+| `timeline_map.js` | Pure compact-period normalization/mapping, cache signatures, finite seek/click decisions, compact-safe centering, wall-clock throttle, playhead/span geometry, and single-message selection matching |
 | `trajectory.js`, `plotting_tools/mapview/tf_tree.js` | Pure schema-2 position helpers and TF graph/quaternion/lifetime/link math |
 | `plotting_tools/colormap.js`, `scene.js` | Pure ParaView mapping/range/interpolation/legend descriptors; shared canvas painter and SVG serializer |
 | `plotting_tools/plot3d/plot3dmath.js`, `scene3d.js` | Pure projection/cube-hull math and the retained matplotlib-style 3D scene used by canvas and SVG |
 
 ### 4.2 State and persistence
 
-`state.js` deliberately uses a shared mutable object rather than a reactive framework. Important fields include `rec`, `epoch`, `panes`, `tabs`/`activeTab`, `currentT`, `tView`, `timeSel`, `selection`, `topicSel`/`topicSelAnchor`, `pinned`, `overrides`, `partVis`, `trace`, `infoLayers`, `evOrder`/`evStyle`, `hudTopics`, `inspector`, and playback/base-map preferences.
+`state.js` deliberately uses a shared mutable object rather than a reactive framework. Important fields include `rec`, `epoch`, `panes`, `tabs`/`activeTab`, `currentT`, `tView`, `timeSel`, `selection`, `topicSel`/`topicSelAnchor`, `messageSel` (exactly one ROS sample), `pinned`, `overrides`, `partVis`, `trace`, `infoLayers`, `evOrder`/`evStyle`, `hudTopics`, `inspector`, `themePref` versus effective `theme`, and playback/base-map preferences. Raw panes persist only `rawTopic: {partId, topicName}`; fetched `rawText`/`rawMeta` are runtime data and are never serialized.
 
 `state.panes` is always the **active tab's array**. Tab switching re-points that reference; modules should mutate the array in place rather than replacing it casually. Topic identity in selection/pin/override structures is generally `partId|topicName`, while the recording path is `/mviz/<part>/<topic>`.
 
@@ -380,9 +414,9 @@ Browser preferences are persisted under `mviz-*` keys, including `mviz-tabs`, `m
 
 This teardown is necessary because a destroyed Cesium viewer's `.clock` getter can throw. The resize call for a live Cesium pane is `viewer.cesiumWidget.resize()`.
 
-Each pane gets `p.tool = new TOOLS[p.type](p)` and the tool owns both `render(body)` and `props(el)`. Empty tabs render a `.vp-empty` drop target. Floating panes move between the grid and `#float-layer`; docking reinserts them and re-runs layout.
+Each pane gets `p.tool = new TOOLS[p.type](p)` and the tool owns both `render(body)` and `props(el)`. `RawTopicTool` handles `type: "raw"` inspector tabs; its body is assigned to `p.bodyEl` so asynchronous refreshes can verify that the pane is still connected. Empty tabs render a `.vp-empty` drop target. Floating panes move between the grid and `#float-layer`; docking reinserts them and re-runs layout.
 
-Drag payloads are `application/x-mviz-topic` for one topic and `application/x-mviz-topics` for a multi-selection. `dropSelectionOnPane()` implements the user-facing rules: one usable topic → time plot, two → XY, three numeric scalars → 3D, more than three → hint. `dropTopicOnPane()` also implements ordinary multi-curve drops, automatic dual-axis assignment, third-numeric-topic conversion to 3D, and Shift-drop 3D creation/extension. Quaternion/text topics are rejected for ordinary plots; `isNumericTopic()` gates 3D axes.
+Drag payloads are `application/x-mviz-topic` for one topic and `application/x-mviz-topics` for a multi-selection. `dropSelectionOnPane()` implements the user-facing rules: one usable topic → time plot, two → XY, three numeric scalars → 3D, more than three → hint. `dropTopicOnPane()` also implements ordinary multi-curve drops, automatic dual-axis assignment, third-numeric-topic conversion to 3D, and Shift-drop 3D creation/extension. Quaternion/text/matrix/relative-state topics are rejected for ordinary plots; `isNumericTopic()` accepts only finite, non-binary scalar series for 3D axes. Topic multi-selection for plotting remains independent from the exactly-one `messageSel` used by timeline message inspection.
 
 ### 4.4 `PlottingTool` base class
 
@@ -420,7 +454,7 @@ OSM buildings are intentionally **not** `CesiumOSMBuildings` (which needs an ion
 
 ### 4.6 Clock, selection, and camera math
 
-`clock.js` uses the first live globe viewer as master when available. With no WebGL viewer it creates a fallback `Cesium.Clock` and ticks it with a 50 ms timer, so playback and linked plots still work. `applyClockConfig()` sets start/stop from `timeSel` or the full recording, `CLAMPED` for Once and `LOOP_STOP` otherwise, and a signed multiplier for Backwards. `seek()` clamps to the selected period; `centerTimeView()` keeps the playhead centered but clamps at recording edges.
+`clock.js` uses the first live globe viewer as master when available. With no WebGL viewer it creates a fallback `Cesium.Clock` and ticks it with a 50 ms timer, so playback and linked plots still work. `applyClockConfig()` sets start/stop from `timeSel` or the full recording, `CLAMPED` for Once and `LOOP_STOP` otherwise, and a signed multiplier for Backwards. `seek()` clamps to a finite target in the selected period and calls `centerTimeView(true)`, allowing an explicit seek to recenter from outside the old window. Tick-driven centering uses a wall-clock throttle, so backward playback and high rates behave consistently. `stableCenteredView()` keeps a window fixed when it or the candidate contains compact geometry; it also prevents a delayed catch-up jump after playback leaves a frozen window across compact spans. Ordinary regions still center normally, and drag gestures temporarily suppress rerendering.
 
 `selection.js` stores selected part IDs and computes either one position or the average of several. `partPositionAt()` clamps to the position topic's lifetime, which keeps follow alive after a dead part's last sample. Camera modes are:
 
@@ -438,15 +472,17 @@ The NED widget uses the camera `viewMatrix` rotation, not a projection of the ca
 
 `timebar.js` owns the timeline DOM and its interactions. It renders sticky time/segment/event rows, variable-height overlapping segment lanes, event sublevels and SVG shapes, part/topic rows, lifetime lines/dots, and the playhead pill. Its wheel handler returns early over `.tl-label` so the list can scroll natively. `timeutil.js` supplies pixel-aware `niceStep()` and strict previous/next marker helpers.
 
+Clicking an individual topic dot calls `selectMessage()` and replaces the single global `state.messageSel`; it does not add to the topic multi-selection used for plotting. `messageinspect.js` fetches that exact sample through `api.js`, shows deterministic full ROS text in a read-only textarea, and supports full-message copy or native partial selection. Request sequence checks and `messageSelMatches()` prevent stale responses/highlights. Listener generations created with `AbortController` prevent duplicate timeline handlers after in-place reloads. The playhead uses shared `playheadFraction()`/`clampPlayheadX()` geometry and stays glued to the timeline's visible scroll viewport.
+
 The selected-topic counter is the bottom bar's left-most item and density pills are on its right. Dot stride is computed from visible-window samples and lane width; adjacent retained samples closer than 8 px become non-interactive crowd bars, while zooming restores individual hoverable dots. Ctrl+wheel uses a bounded exponential zoom and Ctrl+drag commits once from a frozen starting view. Event kinds reorder only through their dedicated `.ev-drag-handle`.
 
-Compact periods are implemented by pure `timeline_map.js`: records are clamped/sorted/merged, ordinary gaps share remaining width, compact spans retain internal linear time mapping, and `timeToX()`/`xToTime()` invert the same segments used by every row, selection, playhead, and mouse gesture. Requested widths total at most 60% of the lane unless compact records cover the full recording. Axis labels are suppressed in compact zones and pixel-spaced elsewhere. Left-click opens Compact/Expand/Remove actions; right-click toggles `collapsed` while retaining the record.
+Compact periods are implemented by pure `timeline_map.js`: records are clamped/sorted/merged, ordinary gaps share remaining width, compact spans retain internal linear time mapping, and `timeToX()`/`xToTime()` invert the same segments used by every row, selection, playhead, and mouse gesture. Requested widths total at most 60% of the lane unless compact records cover the full recording. The map cache key includes lane width, `tView`, and the active tab's compact-record signature, preventing stale geometry after tab switches or reloads. Axis labels are suppressed in compact zones and pixel-spaced elsewhere. Left-click opens Compact/Expand/Remove actions without arming `timeSel` or changing clock bounds; right-click toggles `collapsed` while retaining the record. Playback auto-centering freezes around compact geometry rather than jumping, while explicit seeks may still recenter intentionally.
 
-`settings.js` only switches on `state.inspector.kind` and delegates to `general.js`, `tabs.js`, `timebar.js`, or `pane.tool.props()`. This prevents the settings panel from becoming a second copy of every feature's UI.
+`settings.js` only switches on `state.inspector.kind` and delegates to `general.js`, `tabs.js`, `timebar.js`, `messageinspect.js`, or `pane.tool.props()`. This prevents the settings panel from becoming a second copy of every feature's UI. Choosing any non-message target clears the single-message selection. Topic props include **Inspect topic**, which lazily imports `topicinspect.js` to open or reuse a named raw tab; matrix props use `matrixview.js` for the labeled table.
 
-`tabs.js` serializes pane fields including `type`, `series`, `axes`, `xy`, `mode`, `floating`, `fpos`, `opts`, `camMode`, `camAttach`, `camLookAt`, `camRot`, `showPoints`, `selMode`, `showEvents`, `limits`, `limits3`, and `colorBy`, plus per-tab `compactPeriods` (`id/name/t0/t1/width/collapsed`). Hydration drops references to topics that no longer exist and clamps compact bounds to the recording. `yaml.js` is a small pure serializer/parser for the MissionViz subset (nested maps/lists, scalars, flow collections, and clear malformed-input errors); it is not a general YAML library. Config version 2 round-trips compact state through both `mviz-tabs` and File → Open/Save view config.
+`tabs.js` serializes pane fields including `type`, `series`, `axes`, `xy`, `mode`, `floating`, `fpos`, `opts`, `camMode`, `camAttach`, `camLookAt`, `camRot`, `showPoints`, `selMode`, `showEvents`, `limits`, `limits3`, `colorBy`, and `rawTopic`, plus per-tab `compactPeriods` (`id/name/t0/t1/width/collapsed`). Raw tabs serialize only the topic identity, never fetched text or response metadata. Hydration drops references to topics that no longer exist and clamps compact bounds to the recording. `yaml.js` is a small pure serializer/parser for the MissionViz subset (nested maps/lists, scalars, flow collections, and clear malformed-input errors); it is not a general YAML library. Config version 2 round-trips compact state and raw-topic references through both `mviz-tabs` and File → Open/Save view config.
 
-`reload.js` fetches the new catalog and **all new series before** assigning `state.rec`, avoiding half-loaded clock ticks. It then clamps time state, removes vanished selections/pins/HUD picks/pane references, rebuilds the sidebar/timeline/viewports, reapplies terrain and clock configuration, seeks to the clamped current time, and saves the reconciled tabs. `watch.js` chooses between automatic reload and a stale badge based on `state.autoRefresh`.
+`reload.js` fetches the new catalog and **all new series before** assigning `state.rec`, avoiding half-loaded clock ticks. It then clamps time state, removes vanished selections/pins/HUD picks/pane references, rebuilds the sidebar/timeline/viewports, reapplies terrain and clock configuration, seeks to the clamped current time, and saves the reconciled tabs. A selected message survives only if its topic and exact sample still exist. Raw panes whose topics vanished are removed; surviving raw panes have their runtime text cleared and request sequence incremented so stale fetches cannot render. Compact-map caches are invalidated before rebuilding. `watch.js` chooses between automatic reload and a stale badge based on `state.autoRefresh`.
 
 ## 5. Testing and CI
 
@@ -456,40 +492,49 @@ Compact periods are implemented by pure `timeline_map.js`: records are clamped/s
 # Python API and source/UI contract tests
 .venv/bin/python -m pytest -q
 
-# Pure frontend unit suites (Node)
-node tests/colormap.test.mjs
-node tests/buildings.test.mjs
-node tests/frontend_units.test.mjs
-node tests/plot3d.test.mjs
-node tests/trajectory.test.mjs
-node tests/tf_tree.test.mjs
-node tests/timeline_map.test.mjs
-node tests/yaml_roundtrip.test.mjs
+# Every pure frontend unit/regression suite (Node 22 in CI)
+for t in tests/*.test.mjs; do
+  echo "=== $t"
+  node "$t"
+done
 
 # Parse every frontend ES module, recursively
 find app/static/js -name '*.js' | sort | while read f; do
   node --check "$f"
 done
+
+# Real Chromium workflows (Playwright is optional for ordinary development)
+.venv/bin/pip install -r scripts/requirements-docimages.txt
+.venv/bin/python -m playwright install chromium
+.venv/bin/python -m pytest -q -m browser tests/test_browser_workflows.py
 ```
 
-`app/static/js/package.json` contains `{"type":"module"}`, allowing `node --check` to parse the files as ESM. The pure helper modules must remain import-free with respect to DOM/Cesium so the Node suites can execute them directly.
+`app/static/js/package.json` contains `{"type":"module"}`, allowing `node --check` to parse the files as ESM. The pure helper modules must remain import-free with respect to DOM/Cesium so the Node suites can execute them directly. `pytest.ini` registers the `browser` marker. `test_browser_workflows.py` uses `pytest.importorskip("playwright")`; ordinary Python jobs without Playwright report a skip, while the dedicated CI browser job installs the pinned dependency and Chromium and runs all five workflows explicitly.
 
 ### 5.2 What the suites cover
 
 | Suite | Coverage |
 |---|---|
 | `tests/test_api.py` | Catalog shape and demo invariants; meta/index routes; NavSatFix and quaternion binary columns; scalar step/const behavior; orbit/lifetimes; unknown-topic 404; window clamping/decimation; ETag/304; text/event envelopes; SSE; bag download; valid/invalid upload; append-builder round trip; reload diff; watcher file-change detection |
+| `tests/test_matrix_raw_topics.py` | Standard Float64MultiArray producer/reader round trips, broadcasting and labels, ragged/per-sample matrices, strict JSON numbers, matrix window decimation, full-topic text, exact single-message lookup, and demo 3×3 `aero/Cd` metadata |
+| `tests/test_matrix_raw_frontend.py` | Matrix/raw module wiring, raw-route contracts, raw-topic-only persistence, non-scalar plot rejection, and Node-suite execution |
+| `tests/test_theme_export.py` | System preference and live OS changes, explicit overrides, same-turn export restoration, white raster compositing, transparent SVG, and Cesium capture-state restoration |
+| `tests/test_timebar_regressions.py` | Timeline listener generations, cache invalidation, stable playhead/lifetime geometry, compact-menu clock-bound isolation, message cleanup, pure-helper adoption, and Node-suite execution |
 | `tests/test_ui_contract.py` | Required HTML IDs and control order; JS exports; plotting-tool inheritance/props; single backend import path; timeline hooks; tabs/pane hooks; plot/camera/colormap contracts; CI wiring; pure-module wiring; OSM buildings; inspector dispatch; CSS hooks; server routes; message package/demo bag; Dockerfile/CI packaging |
 | `tests/colormap.test.mjs` | Six presets, custom control points, linear/log mapping, RGB/HSV/Lab interpolation, inversion, discrete colors, special values, clamp/grow/manual ranges, scalar-bar primitives |
 | `tests/buildings.test.mjs` | Overpass query/bbox/output cap, at least four HTTPS mirrors, height rules, way/ring parsing, empty results, XML/HTML/JSON/error-remark failures |
 | `tests/frontend_units.test.mjs` | Pixel-aware axis steps, previous/next markers, camera HPR/local round trips and range clamping, YAML scalars/nesting/arrays |
+| `tests/matrix_raw_frontend.test.mjs` | Matrix sample formatting, inline values, labeled-table escaping, non-finite values, and raw-topic reference serialization |
 | `tests/plot3d.test.mjs` | Limits/ticks, rotation/perspective/zoom, twelve cube edges, hull boundary selection across rotations, retained-scene content, depth order, XML escaping, primitive-for-primitive Canvas/SVG coverage, and rotation-sensitive absolute SVG coordinates |
 | `tests/trajectory.test.mjs` | Schema-2 position-topic preference, ECEF→LLA conversion, vector/quaternion/matrix rows, and metadata broadcasting |
 | `tests/tf_tree.test.mjs` | TF graph construction, quaternion composition/slerp, absolute/relative pose reconstruction, lifetimes, kill edges, cycles, and malformed input |
 | `tests/timeline_map.test.mjs` | Linear identity, compact inverse round trips, overlap merging, 60% cap, narrow/full-view lanes, invalid input, and endpoint clamping |
-| `tests/yaml_roundtrip.test.mjs` | Nested config-v2/compact-period round trips, scalar types, comments/flow collections, empty documents, and malformed YAML errors |
+| `tests/timebar_regressions.test.mjs` | Per-tab cache signatures, click/seek ordering, finite targets, forward/backward compact freeze without delayed jumps, wall-clock throttle, playhead/lifetime geometry, and exactly-one message selection/cleanup |
+| `tests/theme_export.test.mjs` | Transparent SVG scene geometry and light-theme primitive generation without a raster substitute |
+| `tests/yaml_roundtrip.test.mjs` | Nested config-v2/compact-period/raw-topic round trips, scalar types, comments/flow collections, empty documents, and malformed YAML errors |
+| `tests/test_browser_workflows.py` | Five real-Chromium workflows: live System theme, compact playhead/lifetime/scroll/transport, actual forward/backward playback and compact freeze, matrix/raw-tab persistence and single-message clipboard, and byte-identical light exports with transparent SVG/white PNG |
 
-The pytest UI contract tests are **source and packaging contract checks**, not a substitute for interactive browser verification. Browser checks remain important for Cesium/WebGL, layout, drag-and-drop, and canvas rendering.
+The pytest UI contract tests are **source and packaging contract checks**. The separate browser marker suite exercises the real application in Chromium, including Cesium/WebGL, layout, scrolling, clock behavior, clipboard, downloads, and byte-level export comparisons; it is required in CI rather than left as a manual-only check.
 
 ### 5.3 GitHub Actions workflow
 
@@ -497,11 +542,12 @@ The pytest UI contract tests are **source and packaging contract checks**, not a
 
 | Job | Details |
 |---|---|
-| `test` | Ubuntu, Python matrix **3.11, 3.12, 3.13, 3.14**; installs `requirements.txt`; runs `python -m pytest -q` and the UI contract suite verbosely |
-| `js-syntax` | Node 22; recursively runs `node --check` over `app/static/js`; runs all eight Node unit suites |
-| `build-image` | Runs after both test jobs; uses buildx and GitHub Actions cache; builds the container; logs in/pushes to GHCR only for tags; lowercases the repository name for GHCR and tags `latest` plus the ref name |
+| `test` | Ubuntu, Python matrix **3.11, 3.12, 3.13, 3.14** with Node 22; installs `requirements.txt`; runs `python -m pytest -q` and the UI contract suite verbosely. Python wrappers also execute their covered Node regressions instead of silently skipping them. |
+| `js-syntax` | Node 22; recursively runs `node --check` over `app/static/js`; runs every `tests/*.test.mjs` suite through a wildcard loop |
+| `browser` | Python 3.14; installs app dependencies plus pinned `scripts/requirements-docimages.txt`, installs Chromium with system dependencies, and runs `pytest -q -m browser tests/test_browser_workflows.py` |
+| `build-image` | Runs after all three test jobs; uses buildx and GitHub Actions cache; builds the container; logs in/pushes to GHCR only for tags; lowercases the repository name for GHCR and tags `latest` plus the ref name |
 
-Workflow permissions are `contents: read`, `packages: write`, and `actions: read` (the latter is needed by the image job's `type=gha` cache). `requirements.txt` selects NumPy 2.5.5 on Python 3.12+ and 2.4.0 on older interpreters; test dependencies include `httpx2==2.18.0` and `pytest==9.2.0`.
+Workflow permissions are `contents: read`, `packages: write`, and `actions: read` (the latter is needed by the image job's `type=gha` cache). `requirements.txt` selects NumPy 2.5.5 on Python 3.12+ and 2.4.0 on older interpreters; test dependencies include `httpx2==2.18.0` and `pytest==9.2.0`. Playwright and its Chromium pin live in `scripts/requirements-docimages.txt`, shared by deterministic documentation captures and the CI browser job so the two browser workflows use the same runtime.
 
 ## 6. Development workflows and gotchas
 

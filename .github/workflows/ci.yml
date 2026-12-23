@@ -24,6 +24,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      # pytest also executes the pure Node regression suites; do not silently
+      # skip their behavioral checks on the Python matrix runners.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Install deps
         run: |
           python -m pip install --upgrade pip
@@ -47,27 +52,34 @@ jobs:
             echo "checking $f"
             node --check "$f"
           done
-      - name: colormap LUT unit tests (node)
-        run: node tests/colormap.test.mjs
-      - name: OSM buildings (Overpass) unit tests (node)
-        run: node tests/buildings.test.mjs
-      - name: frontend unit tests (timeutil / cammath / yaml, node)
-        run: node tests/frontend_units.test.mjs
-      - name: 3D projection / cube / vector-scene unit tests (node)
-        run: node tests/plot3d.test.mjs
-      - name: trajectory decoding helpers (node)
-        run: node tests/trajectory.test.mjs
-      - name: TF graph / quaternion unit tests (node)
-        run: node tests/tf_tree.test.mjs
-      - name: compact timeline map unit tests (node)
-        run: node tests/timeline_map.test.mjs
-      - name: view-config YAML roundtrip tests (node)
-        run: node tests/yaml_roundtrip.test.mjs
+      - name: all frontend unit / regression suites (node)
+        run: |
+          for test_file in tests/*.test.mjs; do
+            echo "=== $test_file"
+            node "$test_file"
+          done
+
+  browser:
+    name: Chromium user workflows (timeline / messages / themes / exports)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install app and pinned browser test deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r scripts/requirements-docimages.txt
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Run real-browser pytest workflows
+        run: python -m pytest -q -m browser tests/test_browser_workflows.py
 
   build-image:
     name: Build container image
     runs-on: ubuntu-latest
-    needs: [test, js-syntax]
+    needs: [test, js-syntax, browser]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3

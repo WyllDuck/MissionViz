@@ -54,7 +54,8 @@ export function updatePinnedValues(t) {
 }
 
 export function refreshThemePills() {
-  document.querySelectorAll("#pills-theme button").forEach((b) => b.classList.toggle("active", b.dataset.v === state.theme));
+  const preference = state.themePref || state.theme;
+  document.querySelectorAll("#pills-theme button").forEach((b) => b.classList.toggle("active", b.dataset.v === preference));
 }
 export function refreshMapPills() {
   document.querySelectorAll("#pills-map button").forEach((b) => b.classList.toggle("active", b.dataset.v === state.baseMap));

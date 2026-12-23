@@ -4,34 +4,82 @@ import { state, findTopic, topicColor, sampleIndexAt } from "./state.js";
 import { plot3dPoints } from "./plotting_tools/plot3d/plot3d.js";
 import { sceneToSvg } from "./plotting_tools/scene.js";
 import { downloadFile } from "./tabs.js";
+import { forceLightTheme, restoreUserTheme } from "./theme.js";
 
 function paneCanvas(p) {
   if (p.type === "globe" && p.viewer) {
     p.viewer.scene.render(); // make sure the canvas holds the current frame
     return p.viewer.canvas;
   }
-  if (p.type === "globe" && p._canvasGlobeCanvas) return p._canvasGlobeCanvas;
+  if (p.type === "globe" && p._canvasGlobeCanvas) {
+    // 2D fallback globe: re-render synchronously so the capture uses the
+    // current (export-time light) theme — its rAF loop restores the user
+    // theme on the next frame after the export.
+    p._canvasGlobeDraw?.();
+    return p._canvasGlobeCanvas;
+  }
   if (p.chart) return p.chart.canvas;
   if (p._canvas3) return p._canvas3;
   return null;
 }
 
+// PNG/JPG exports always render with LIGHT-theme colors on a white background,
+// even while the UI is in night mode. The effective theme is switched to light
+// (the stored preference is NOT touched), the pane re-renders, and the pixels
+// are composited onto an independent canvas SYNCHRONOUSLY. The user's theme is
+// restored in the SAME JavaScript turn — immediately after drawImage and
+// BEFORE the async toBlob (try/finally, so errors still restore): the tmp
+// canvas already holds the pixels, so no async interval is spent in the wrong
+// theme and there is no visible flicker or race.
 function exportImage(p, fmt) {
-  const c = paneCanvas(p);
-  if (!c) return;
   const base = (state.rec?.name || "missionviz") + "-" + p.type;
-  if (fmt === "jpg") {
-    // JPEG has no alpha: composite onto white
-    const tmp = document.createElement("canvas");
+  const restore = forceLightTheme();
+  let tmp = null;
+  let sceneState = null;
+  if (p.type === "globe" && p.viewer) {
+    // Cesium's default sky box/stars are independent of scene.backgroundColor:
+    // without this explicit capture state they remain black in a "light" export.
+    const scene = p.viewer.scene;
+    sceneState = {
+      scene,
+      skyBox: scene.skyBox,
+      skyShow: scene.skyBox?.show,
+      skyAtmosphere: scene.skyAtmosphere,
+      atmosphereShow: scene.skyAtmosphere?.show,
+      background: Cesium.Color.clone(scene.backgroundColor),
+    };
+    if (scene.skyBox) scene.skyBox.show = false;
+    if (scene.skyAtmosphere) scene.skyAtmosphere.show = false;
+    scene.backgroundColor = Cesium.Color.WHITE;
+  }
+  try {
+    const c = paneCanvas(p); // globe: renders the current (now light) frame
+    if (!c) return;
+    // Both formats are composited onto white: JPEG has no alpha ("JPG stays
+    // white"), and PNG exports deliberately get an opaque white background too
+    // (only SVG exports stay transparent).
+    tmp = document.createElement("canvas");
     tmp.width = c.width;
     tmp.height = c.height;
     const x = tmp.getContext("2d");
     x.fillStyle = "#ffffff";
     x.fillRect(0, 0, tmp.width, tmp.height);
     x.drawImage(c, 0, 0);
+  } finally {
+    if (sceneState) {
+      const s = sceneState;
+      if (s.skyBox) s.skyBox.show = s.skyShow;
+      if (s.skyAtmosphere) s.skyAtmosphere.show = s.atmosphereShow;
+      s.scene.backgroundColor = s.background;
+    }
+    if (restore) restoreUserTheme(); // same turn, before toBlob: redraw user theme
+    // Restore the visible globe immediately even when it was already light.
+    if (sceneState && p.viewer?.scene === sceneState.scene) sceneState.scene.render();
+  }
+  if (fmt === "jpg") {
     tmp.toBlob((b) => b && downloadFile(`${base}.jpg`, b), "image/jpeg", 0.92);
   } else {
-    c.toBlob((b) => b && downloadFile(`${base}.png`, b), "image/png");
+    tmp.toBlob((b) => b && downloadFile(`${base}.png`, b), "image/png");
   }
 }
 
@@ -97,8 +145,23 @@ function exportCsv(p) {
 // divide, and zoom; SVG contains absolute vector geometry, never a raster image
 // or a root 2D transform substituted for that projection.
 function exportPlot3dSvg(p) {
-  const scene = p._draw3d ? p._draw3d() : p._scene3d;
-  if (!scene) return;
+  // Exports must not consider dark mode: force the light theme and
+  // synchronously REBUILD the scene via _draw3d(), so every primitive (back
+  // panes, grid, axes, tick labels, text) is generated with light-theme
+  // colors — merely dropping the background of a dark scene would leave dark
+  // grid/text primitives behind. The user theme is restored in the same turn.
+  const restore = forceLightTheme();
+  let scene;
+  try {
+    scene = p._draw3d ? p._draw3d() : p._scene3d;
+    if (!scene) return;
+    // TRANSPARENT background (no opaque white/dark rect): serialize a copy
+    // without scene.background — the retained scene is never mutated and the
+    // exact current-camera geometry is carried over unchanged.
+    scene = { ...scene, background: null };
+  } finally {
+    if (restore) restoreUserTheme(); // same turn: redraw with the user theme
+  }
   const svg = sceneToSvg(scene);
   downloadFile(`${(state.rec?.name || "missionviz")}-${p.type}.svg`, new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
 }
@@ -122,7 +185,8 @@ function exportSvg(p) {
   const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const tick = (v) => (Math.abs(v) >= 1000 ? v.toExponential(2) : v.toPrecision(4));
   let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="sans-serif" font-size="11">`;
-  s += `<rect width="${W}" height="${H}" fill="#ffffff"/>`;
+  // Transparent background: no opaque white/dark rect (SVG supports alpha, so
+  // white is only used where transparency is impossible — the raster JPG/PNG).
   s += `<text x="${W / 2}" y="20" text-anchor="middle" font-size="13" font-weight="bold">${esc((state.rec?.name || "") + " — " + p.type + (isXY ? " (X vs Y)" : ""))}</text>`;
   // axes
   s += `<line x1="${m.l}" y1="${m.t}" x2="${m.l}" y2="${H - m.b}" stroke="#999"/><line x1="${m.l}" y1="${H - m.b}" x2="${W - m.r}" y2="${H - m.b}" stroke="#999"/>`;

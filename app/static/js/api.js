@@ -5,6 +5,8 @@
 // Endpoints used:
 //   GET  /api/recording                      typed topic catalog (JSON, no series)
 //   GET  /api/topics/<path>?t0&t1&max_points windowed series, binary column envelope
+//   GET  /api/topic-text/<path>              full undecimated ROS message text
+//   GET  /api/topic-message/<path>?t=<s>     one complete ROS message
 //   GET  /api/meta                           recording summary
 //   GET  /api/recording/bag                  download the current .bag
 //   POST /api/recording?filename=x.bag       upload a .bag (raw body)
@@ -30,6 +32,30 @@ export async function fetchMeta() {
   const res = await fetch("/api/meta");
   if (!res.ok) throw new Error("meta: HTTP " + res.status);
   return res.json();
+}
+
+async function fetchRawTopic(kind, path, suffix = "") {
+  const clean = String(path).replace(/^\/+/, "");
+  const res = await fetch(`/api/${kind}/${clean}${suffix}`);
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try { detail = (await res.json()).detail || detail; } catch { /* not JSON */ }
+    throw new Error(`${kind} ${clean}: ${detail}`);
+  }
+  return res.json();
+}
+
+// Full topic text is deliberately separate from loadSeries(): it is undecimated
+// and includes every nested ROS field, not only the browser's plot columns.
+export async function fetchTopicText(path) {
+  return fetchRawTopic("topic-text", path);
+}
+
+// Exact bag-time lookup for the single message selected by a timeline dot.
+export async function fetchTopicMessage(path, t) {
+  const value = Number(t);
+  if (!Number.isFinite(value)) throw new Error(`topic-message ${path}: invalid time ${t}`);
+  return fetchRawTopic("topic-message", path, `?t=${encodeURIComponent(value)}`);
 }
 
 // ---------------- topic series (binary envelope -> typed arrays -> series shape) ----------------

@@ -92,6 +92,24 @@ The bottom timeline received a usability batch:
 The [compact timeline guide](compact-time.md) documents each change, the exact
 compact-period gestures, and what persists where.
 
+### 4. Matrix constants, raw ROS inspection & theme/export — [User Guide §7.4](../user-guide.md#74-matrix-constants-and-raw-ros-inspection)
+
+The latest inspection batch adds:
+
+- Standard `std_msgs/Float64MultiArray` matrix constants with optional labeled
+  rows/columns, live matrix tables, and the demo's 3×3 `vehicle/aero/Cd` example.
+- **Inspect topic** raw tabs containing every undecimated ROS message and nested
+  field, with Refresh and Download .txt actions.
+- Exactly one timeline message selected at a time, shown as copyable plain text
+  in Settings with full-message and native partial-selection copying.
+- **System/Light/Dark** theme preferences, plus light PNG/JPG exports on white
+  and transparent light-geometry SVG exports regardless of the UI theme.
+
+The [User Guide section](../user-guide.md#74-matrix-constants-and-raw-ros-inspection)
+walks through the controls. Normative storage and route details are in
+[schema-v2-bag.md](../schema-v2-bag.md#matrix-constants-std_msgsfloat64multiarray)
+and the [Developer Guide](../developer-guide.md#3-server-and-api-reference).
+
 ## How these pages relate to the main docs
 
 - The [User Guide](../user-guide.md) remains the starting point for new users;

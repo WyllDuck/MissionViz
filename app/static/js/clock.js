@@ -4,6 +4,7 @@ import { updatePinnedValues, toggleSidebar } from './settings.js';
 import { followTick, followNow } from './selection.js';
 import { updatePlayhead, setTView } from './timebar.js';
 import { rebuildPlotData } from './plotting_tools/plot2d/plot2d.js';
+import { clampSeekTime, stableCenteredView, centerThrottleDue } from './timeline_map.js';
 function applyClockConfig() {
   const dur = state.rec.duration_s;
   const a = state.timeSel ? state.timeSel.t0 : 0;
@@ -67,20 +68,31 @@ function rewireClock() {
 
 // keep the playhead centered in the time window while playing — clamped at the
 // edges, so near T+0 / T+end the playhead travels to the left/right instead
-function centerTimeView() {
-  const dur = state.rec.duration_s;
-  const w = state.tView.t1 - state.tView.t0;
-  if (w >= dur - 1e-9) return; // full range: nothing to center
-  const t0 = Math.max(0, Math.min(dur - w, state.currentT - w / 2));
-  if (Math.abs(t0 - state.tView.t0) > 1e-6) setTView(t0, t0 + w);
+function centerTimeView(allowOutside = false) {
+  // Never re-render the timeline mid-gesture: a rubber-band/zoom drag freezes
+  // its start geometry, and a recenter rerender would rescale the lane under
+  // the cursor. With compact periods the map is piecewise, so the jump would be
+  // clearly visible. Centering resumes on the next tick after the gesture ends.
+  if (state.timeDrag || state.selDrag) return;
+  const periods = state.tabs?.[state.activeTab]?.compactPeriods || [];
+  const view = stableCenteredView(
+    state.currentT, state.tView.t0, state.tView.t1, state.rec?.duration_s, periods, allowOutside,
+  );
+  // Compact spans pin the current window. Tick-driven centering also refuses a
+  // delayed catch-up jump after leaving that window; explicit seeks may recenter.
+  if (view.changed) setTView(view.t0, view.t1);
 }
 
 function onTick(clock) {
   const t = Cesium.JulianDate.secondsDifference(clock.currentTime, state.epoch);
+  if (!Number.isFinite(t)) return; // a broken clock must never poison timeline geometry
   state.currentT = t;
-  if (clock.shouldAnimate && t - (state._lastCenter || 0) > 0.25) {
-    state._lastCenter = t;
-    centerTimeView(); // throttled: the heavy timeline re-render at most 4x/s while playing
+  const nowMs = performance.now();
+  if (clock.shouldAnimate && centerThrottleDue(state._lastCenterAt, nowMs, 250)) {
+    state._lastCenterAt = nowMs;
+    // Wall-clock throttle: identical in forward/backward mode and at every
+    // playback rate; recording-time deltas either stall or rerender every tick.
+    centerTimeView();
   }
   for (const p of globePanes()) if (p.viewer !== state.master) p.viewer.clock.currentTime = clock.currentTime;
   for (const p of globePanes()) if (p.nedCanvas) drawNED(p);
@@ -101,9 +113,12 @@ function onTick(clock) {
 
 
 function seek(t) {
-  if (state.timeSel) t = Math.max(state.timeSel.t0, Math.min(state.timeSel.t1, t)); // clamp to selection
+  // Finite, selection-clamped seek target (pure helper, node-tested): NaN or
+  // out-of-range input can never reach the clocks or the playhead geometry.
+  t = clampSeekTime(t, state.timeSel, state.rec?.duration_s);
   state.currentT = t;
-  centerTimeView(); // the selected time stays centered in the timebar (clamped at 0 / end)
+  state._lastCenterAt = 0; // a seek re-syncs centering in either direction
+  centerTimeView(true); // explicit seeks may recenter from outside the old window
   const jd = Cesium.JulianDate.addSeconds(state.epoch, t, new Cesium.JulianDate());
   const liveGlobes = globePanes();
   for (const p of liveGlobes) p.viewer.clock.currentTime = jd;

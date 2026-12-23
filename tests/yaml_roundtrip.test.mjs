@@ -24,6 +24,10 @@ const viewConfig = {
           colorBy: null,
           limits: { x: [0, 600], y: null },
         },
+        {
+          type: "raw",
+          rawTopic: { partId: "vehicle", topicName: "aero/Cd" },
+        },
       ],
       compactPeriods: [
         { id: "staging", name: "staging: hold", t0: 150, t1: 154, width: 40, collapsed: true },

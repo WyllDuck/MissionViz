@@ -9,7 +9,7 @@ with each topic additionally carrying its `series`:
                             "t_end", "const", "interp", "max_points",
                             "series": {"t": [...], ...}}]}]}
 
-`type` is the display kind (position_lla | quaternion | scalar | text |
+`type` is the display kind (position_lla | quaternion | scalar | text | matrix |
 ephemeris | relative_state) and maps to a ROS message type via
 ROS_TYPE_FOR_KIND. Topic paths are /mviz/<part>/<name>.
 """
@@ -19,12 +19,14 @@ from pathlib import Path
 
 from .rosbag import Rosbag
 from .types import epoch_to_ns  # re-exported
+from .matrix import MATRIX_ROS_TYPE
 
 ROS_TYPE_FOR_KIND = {
     "position_lla": "sensor_msgs/NavSatFix",
     "quaternion": "geometry_msgs/QuaternionStamped",
     "scalar": "std_msgs/Float64",
     "text": "std_msgs/String",
+    "matrix": MATRIX_ROS_TYPE,
     "ephemeris": "missionviz_msgs/EphemerisSample",
     "relative_state": "missionviz_msgs/RelativeState",
 }

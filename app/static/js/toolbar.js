@@ -20,22 +20,47 @@ function syncModeControls() {
   loopButton.title = label;
 }
 
+function activePlaybackBounds() {
+  return {
+    a: state.timeSel ? state.timeSel.t0 : 0,
+    b: state.timeSel ? state.timeSel.t1 : state.rec.duration_s,
+  };
+}
+
+// Normalize only actual endpoints. In particular, changing rate or looping must
+// never jump an interior time merely because a compact period is displayed.
+function normalizePlaybackEndpoint() {
+  const { a, b } = activePlaybackBounds();
+  const t = Number(state.currentT);
+  if (!Number.isFinite(t)) { seek(a); return; }
+  if (state.mode === "back") {
+    if (t <= a + 1e-6 || t > b + 1e-6) seek(b);
+  } else if (t < a - 1e-6 || t >= b - 1e-6) {
+    seek(a);
+  }
+}
+
 function applyMode() {
-  const dur = state.rec.duration_s;
   applyClockConfig();
-  if (state.mode === "back" && state.currentT < dur * 0.5) seek(state.timeSel ? state.timeSel.t1 : dur);
-  else if (state.mode !== "back" && state.currentT >= dur - 1e-6) seek(state.timeSel ? state.timeSel.t0 : 0);
+  normalizePlaybackEndpoint();
   syncModeControls();
+  updateHud(state.currentT || 0);
 }
 
 function togglePlayback() {
   if (!state.master?.clock) return;
-  state.playing = !state.master.clock.shouldAnimate;
+  const start = !state.master.clock.shouldAnimate;
+  if (start) normalizePlaybackEndpoint();
+  state.playing = start;
   state.master.clock.shouldAnimate = state.playing;
   updateHud(state.currentT || 0);
 }
 
 function wireToolbar() {
+  // Bottom theme toggle: flips the EFFECTIVE theme (state.theme) and pins it as
+  // an explicit choice. From "System" this lands on the opposite of what the OS
+  // currently shows — matching the sun/moon icon — and the System pill/menu item
+  // returns to following the OS.
   document.getElementById("btn-theme").addEventListener("click", () => applyTheme(state.theme === "light" ? "night" : "light"));
   document.getElementById("btn-play").addEventListener("click", togglePlayback);
   // Space is the playback shortcut everywhere except while editing a control.
@@ -64,7 +89,10 @@ function wireToolbar() {
   rateSel.value = String(state.rate);
   rateSel.addEventListener("change", (e) => {
     state.rate = Number(e.target.value) || 20;
-    applyMode();
+    // Rate is not a transport seek: preserve an interior time exactly,
+    // including while the playhead is inside a compacted period.
+    applyClockConfig();
+    updateHud(state.currentT || 0);
   });
   const modeSel = document.getElementById("sel-mode");
   modeSel.addEventListener("change", (e) => {

@@ -10,11 +10,14 @@ import { toYaml, fromYaml } from "./yaml.js"; // pure serializer/parser, node-te
 const LS_KEY = "mviz-tabs";
 
 // ---------------- pane (de)serialization ----------------
-const PANE_FIELDS = ["type", "series", "axes", "xy", "mode", "floating", "fpos", "opts", "camMode", "camAttach", "camLookAt", "camRot", "showPoints", "selMode", "showEvents", "limits", "limits3", "colorBy"];
+const PANE_FIELDS = ["type", "series", "axes", "xy", "mode", "floating", "fpos", "opts", "camMode", "camAttach", "camLookAt", "camRot", "showPoints", "selMode", "showEvents", "limits", "limits3", "colorBy", "rawTopic"];
 
 function paneToConfig(p) {
   const c = {};
-  for (const f of PANE_FIELDS) if (p[f] !== undefined && p[f] !== null) c[f] = p[f];
+  for (const f of PANE_FIELDS) {
+    if (p[f] === undefined || p[f] === null) continue;
+    c[f] = f === "rawTopic" ? { partId: p[f].partId, topicName: p[f].topicName } : p[f];
+  }
   return c;
 }
 function hydratePane(cfg) {
@@ -29,6 +32,14 @@ function hydratePane(cfg) {
   if (p.mode === "xy" && p.xy && (!findTopic(p.xy.x.partId, p.xy.x.topicName) || !findTopic(p.xy.y.partId, p.xy.y.topicName))) {
     p.mode = null;
     p.xy = null;
+  }
+  if (p.type === "raw") {
+    const ref = p.rawTopic;
+    const exists = ref && findTopic(ref.partId, ref.topicName);
+    // Persist only the topic identity, never fetched text/runtime caches.
+    p.rawTopic = exists ? { partId: String(ref.partId), topicName: String(ref.topicName) } : null;
+    delete p.rawText;
+    delete p.rawMeta;
   }
   return p;
 }
@@ -73,13 +84,17 @@ function hydrateTab(t, i) {
   return {
     name: t.name || `Tab ${i + 1}`,
     color: t.color || PALETTE[i % PALETTE.length],
-    panes: (t.panes || []).map(hydratePane),
+    panes: (t.panes || []).map(hydratePane).filter((p) => p.type !== "raw" || p.rawTopic),
     compactPeriods: hydrateCompactPeriods(t.compactPeriods),
   };
 }
 function refreshTimeline() {
   // Lazy import avoids the tabs ↔ settings ↔ timebar evaluation cycle.
   return import("./timebar.js").then((m) => {
+    // The active tab owns its compact-period map: drop any map cached from
+    // another tab's records before re-rendering (stale compact geometry made
+    // the playhead and lifetime lines jump or disappear after a tab switch).
+    m.invalidateTimelineMap();
     m.renderTimelineRows();
     m.renderTimeSel();
   });

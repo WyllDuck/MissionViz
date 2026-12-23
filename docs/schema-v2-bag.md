@@ -81,6 +81,57 @@ no absolute topic. `FRAME_RIC` uses the reference orbit's radial/in-track/
 cross-track axes; producers are responsible for publishing coordinates in that
 convention.
 
+## Matrix constants (`std_msgs/Float64MultiArray`)
+
+Matrix-valued constants use the standard ROS1 `std_msgs/Float64MultiArray`; no
+custom message definition or ROS installation is required. Catalog entries have
+`type: "matrix"`. Exactly two layout dimensions describe a rectangular,
+row-major matrix, and `data_offset` is honored when reading.
+
+ROS provides one label string per **dimension**, not one per row/column.
+MissionViz therefore uses an optional namespaced JSON convention in those two
+strings to preserve table labels without changing the numeric ROS payload:
+
+```text
+dim[0] = {label: "mviz-row-labels:[\"x\",\"y\",\"z\"]", size: 3, stride: 9}
+dim[1] = {label: "mviz-column-labels:[\"x\",\"y\",\"z\"]", size: 3, stride: 3}
+data_offset = 0
+data = [0.32, 0.01, 0.0, 0.01, 0.28, 0.02, 0.0, 0.02, 0.24]
+```
+
+Other ROS consumers can ignore the label strings and read the values normally.
+Unlabeled matrices use the plain dimension labels `rows` and `columns`.
+
+The browser receives a JSON envelope (matrices are ragged nested values, not
+flat binary columns) with this shape:
+
+```js
+{
+  t: [0.0],
+  v: [[[0.32, 0.01, 0.0], [0.01, 0.28, 0.02], [0.0, 0.02, 0.24]]],
+  row_labels: [["x", "y", "z"]],
+  column_labels: [["x", "y", "z"]]
+}
+```
+
+`v[i]` is one complete 2-D matrix. Window decimation selects whole samples and
+applies the same indices to values and labels. Matrix topics are displayed as
+labeled tables and raw ROS text; they are not ordinary scalar plot inputs.
+
+```python
+bag.append_series(
+    "/mviz/vehicle/aero/Cd", "std_msgs/Float64MultiArray",
+    t=[0.0],
+    v=[[[0.32, 0.01, 0.0], [0.01, 0.28, 0.02], [0.0, 0.02, 0.24]]],
+    row_labels=[["x", "y", "z"]],
+    column_labels=[["x", "y", "z"]],
+)
+```
+
+A single vector/matrix broadcasts across timestamps. A 3-D array or ragged list
+supplies one matrix per sample; labels can be common flat lists or per-sample
+lists. The committed demo's `/mviz/vehicle/aero/Cd` is a labeled 3×3 example.
+
 ## Topics and demo data
 
 ```text
@@ -156,6 +207,22 @@ The browser reshapes these into:
  orientation: [[w,x,y,z]], angular_velocity: [[x,y,z]],
  covariance: [[...36]], frame_type, frame_id, reference_id, target_id}
 ```
+
+## Raw ROS message inspection
+
+Two on-demand JSON routes read the bag directly, independently of the decimated
+plot series:
+
+- `GET /api/topic-text/{path}` returns `{topic, ros_type, count, text}` with every
+  sample and all nested fields in deterministic rostopic-echo-like plain text.
+- `GET /api/topic-message/{path}?t=<seconds>` returns one complete sample whose
+  bag timestamp matches `t` within 1.1 µs, or 404 when no sample matches.
+
+The timeline's individual sample dots select exactly one message through the
+second route. The settings panel shows the result in a read-only plain-text
+area, supporting both full-message copy and native partial-text selection. The
+topic inspector can also open a named raw tab using the first route. Raw text is
+never persisted in view configs.
 
 ## Producing bags
 

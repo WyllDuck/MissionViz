@@ -3,7 +3,8 @@
 // plots, selections, pins, theme, HUD picks, time window all survive.
 import { state, assignColors, allTopicKeys, topicKey, findTopic } from "./state.js";
 import { fetchCatalog, loadAllSeries } from "./api.js";
-import { buildTimeline } from "./timebar.js";
+import { buildTimeline, invalidateTimelineMap } from "./timebar.js";
+import { messageSelSamplePresent } from "./timeline_map.js";
 import { buildSidePanel, renderPinned, renderProperties } from "./settings.js";
 import { renderViewports } from "./panes.js";
 import { setTerrain } from "./plotting_tools/mapview/view3d.js";
@@ -42,19 +43,49 @@ export async function reloadData() {
   state.pinned = new Set([...state.pinned].filter((k) => keys.has(k)));
   state.hudTopics = state.hudTopics.filter((k) => keys.has(k));
 
-  // re-resolve pane contents against the new catalog; drop vanished topics
-  for (const p of state.panes) {
-    if (p.series) p.series = p.series.filter((s) => findTopic(s.partId, s.topicName));
-    if (p.axes) p.axes = p.axes.filter((a) => findTopic(a.partId, a.topicName));
-    if (p.colorBy?.topic) {
-      const i = p.colorBy.topic.indexOf("|");
-      if (!findTopic(p.colorBy.topic.slice(0, i), p.colorBy.topic.slice(i + 1))) p.colorBy = null;
+  // A selected ROS message survives the reload only while its topic AND its
+  // exact sample still exist in the new recording; otherwise drop the selection
+  // (and the inspector target showing it) so no stale message stays on screen.
+  if (state.messageSel) {
+    const sel = state.messageSel;
+    const topic = findTopic(sel.partId, sel.topicName);
+    if (!topic || !messageSelSamplePresent(sel, topic.series?.t)) {
+      state.messageSel = null;
+      if (state.inspector?.kind === "message") state.inspector = { kind: "general" };
     }
-    if (p.mode === "xy" && p.xy &&
-        (!findTopic(p.xy.x.partId, p.xy.x.topicName) || !findTopic(p.xy.y.partId, p.xy.y.topicName))) {
-      p.mode = null;
-      p.xy = null;
+  }
+
+  // Clamping above may have moved the time window or compact-period bounds
+  // without changing the lane width — drop the cached map so every geometry is
+  // rebuilt from the new records instead of reusing stale compact geometry.
+  invalidateTimelineMap();
+
+  // Re-resolve every tab against the new catalog; drop vanished topics. Mutate
+  // each panes array in place: state.panes must remain the active tab's array.
+  for (const tab of state.tabs) {
+    if (!Array.isArray(tab.panes)) tab.panes = [];
+    for (const p of tab.panes) {
+      if (p.series) p.series = p.series.filter((s) => findTopic(s.partId, s.topicName));
+      if (p.axes) p.axes = p.axes.filter((a) => findTopic(a.partId, a.topicName));
+      if (p.colorBy?.topic) {
+        const i = p.colorBy.topic.indexOf("|");
+        if (!findTopic(p.colorBy.topic.slice(0, i), p.colorBy.topic.slice(i + 1))) p.colorBy = null;
+      }
+      if (p.mode === "xy" && p.xy &&
+          (!findTopic(p.xy.x.partId, p.xy.x.topicName) || !findTopic(p.xy.y.partId, p.xy.y.topicName))) {
+        p.mode = null;
+        p.xy = null;
+      }
+      if (p.type === "raw") {
+        const ref = p.rawTopic;
+        if (!ref || !findTopic(ref.partId, ref.topicName)) p.rawTopic = null;
+        p.rawText = null;
+        p.rawMeta = null;
+        p._rawRequestSeq = (p._rawRequestSeq || 0) + 1; // stale fetches may not render
+      }
     }
+    const kept = (tab.panes || []).filter((p) => p.type !== "raw" || p.rawTopic);
+    tab.panes.splice(0, tab.panes.length, ...kept);
   }
 
   buildSidePanel(rec);

@@ -4,6 +4,8 @@ Serves one ROS1 .bag recording (see missionviz_msgs/ and app/bagstore.py):
   GET  /api/recording              typed topic catalog (JSON, no series) — rostopic list/info
   GET  /api/meta                   recording summary
   GET  /api/topics/<path>?t0&t1&max_points   windowed series, binary column envelope
+  GET  /api/topic-text/<path>     full undecimated ROS message text for a topic
+  GET  /api/topic-message/<path>?t=<s>       one complete ROS message at time t
   GET  /api/recording/bag          download the current .bag
   POST /api/recording?filename=x.bag          upload a .bag (raw body), swaps the active recording
   POST /api/reload                 re-read the active .bag from disk; returns a diff
@@ -19,6 +21,7 @@ The bag is opened once at startup (path from MVIZ_BAG, default
 
 import asyncio
 import json
+import math
 import os
 import sys
 import tempfile
@@ -89,6 +92,28 @@ def get_recording() -> dict:
 @app.get("/api/meta")
 def get_meta() -> dict:
     return RECORDING.meta()
+
+
+@app.get("/api/topic-text/{path:path}")
+def get_topic_text(path: str) -> dict:
+    """Full, undecimated rostopic-echo-like text for every message on a topic."""
+    topic = "/" + path
+    try:
+        return RECORDING.read_topic_text(topic)
+    except KeyError:
+        raise HTTPException(404, f"unknown topic: {topic}")
+
+
+@app.get("/api/topic-message/{path:path}")
+def get_topic_message(path: str, t: float) -> dict:
+    """One complete ROS message at bag time ``t`` (seconds from epoch)."""
+    if not math.isfinite(t):
+        raise HTTPException(400, "t must be a finite number of seconds")
+    topic = "/" + path
+    try:
+        return RECORDING.read_topic_message(topic, t)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc.args[0]) if exc.args else f"message not found: {topic}")
 
 
 @app.get("/api/topics/{path:path}")

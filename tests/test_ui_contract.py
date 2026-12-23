@@ -62,7 +62,11 @@ def test_transport_layout_contract():
     assert 'e.code !== "Space"' in toolbar and "e.preventDefault()" in toolbar
     assert "input, textarea, select, button, a, [contenteditable='true']" in toolbar
     assert 'document.getElementById("btn-play").addEventListener("click", togglePlayback)' in toolbar
-    assert "state.playing = !state.master.clock.shouldAnimate" in toolbar
+    assert "const start = !state.master.clock.shouldAnimate" in toolbar
+    assert "state.playing = start" in toolbar
+    # Rate changes update the clock multiplier without seeking an interior time.
+    rate_handler = toolbar.split('rateSel.addEventListener("change"', 1)[1].split("const modeSel", 1)[0]
+    assert "applyClockConfig()" in rate_handler and "seek(" not in rate_handler
     assert "if (state.master?.clock) state.playing = state.master.clock.shouldAnimate" in read(JS / "panes.js")
 
     clock = read(JS / "clock.js")
@@ -273,9 +277,10 @@ def test_colormap_feature():
     assert "colorLegendPrimitives" in read(JS / "plotting_tools" / "plot3d" / "scene3d.js")
     # colorBy persists in tab configs / YAML export
     assert '"colorBy"' in read(JS / "tabs.js")
-    # CI runs the LUT unit tests with node
+    # CI's wildcard Node runner includes the LUT unit tests (and future suites).
     ci = read(ROOT / ".github" / "workflows" / "ci.yml")
-    assert "colormap.test.mjs" in ci
+    assert "for test_file in tests/*.test.mjs; do" in ci
+    assert 'node "$test_file"' in ci
 
 
 def test_ci_runs_all_test_suites():
@@ -284,8 +289,7 @@ def test_ci_runs_all_test_suites():
     ci = read(ROOT / ".github" / "workflows" / "ci.yml")
     assert "pytest -q" in ci and "3.11" in ci and "3.14" in ci  # matrix
     assert "find app/static/js -name '*.js'" in ci and "node --check" in ci  # recursive syntax check
-    for t in ["tests/colormap.test.mjs", "tests/buildings.test.mjs", "tests/frontend_units.test.mjs", "tests/plot3d.test.mjs", "tests/trajectory.test.mjs", "tests/tf_tree.test.mjs", "tests/timeline_map.test.mjs", "tests/yaml_roundtrip.test.mjs"]:
-        assert t in ci, f"ci.yml does not run {t}"
+    assert "for test_file in tests/*.test.mjs; do" in ci and 'node "$test_file"' in ci
     for t in ["colormap.test.mjs", "buildings.test.mjs", "frontend_units.test.mjs", "plot3d.test.mjs", "trajectory.test.mjs", "tf_tree.test.mjs", "timeline_map.test.mjs", "yaml_roundtrip.test.mjs"]:
         assert (ROOT / "tests" / t).exists(), f"tests/{t} missing"
 
@@ -354,9 +358,10 @@ def test_osm_buildings_feature():
     # UI hook + wiring
     assert 'id="chk-bld"' in read(STATIC / "index.html")
     assert "setBuildings(chkB.checked)" in read(JS / "general.js")
-    # CI runs the node unit tests for the Overpass parsing
+    # CI's wildcard Node runner includes the Overpass parsing tests.
     ci = read(ROOT / ".github" / "workflows" / "ci.yml")
-    assert "buildings.test.mjs" in ci
+    assert "for test_file in tests/*.test.mjs; do" in ci
+    assert 'node "$test_file"' in ci
 
 
 def test_trajectory_tf_feature():

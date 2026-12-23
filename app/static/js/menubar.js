@@ -86,8 +86,12 @@ function buildMenubar() {
           },
         },
         { sep: true },
-        { label: "Theme: Light", checked: () => state.theme === "light", action: () => applyTheme("light") },
-        { label: "Theme: Dark", checked: () => state.theme === "night", action: () => applyTheme("night") },
+        // checked state follows the stored PREFERENCE (state.themePref), so
+        // exactly one of System/Light/Dark is marked even while System
+        // resolves to the opposite effective theme.
+        { label: "Theme: System (follow device)", checked: () => state.themePref === "system", action: () => applyTheme("system") },
+        { label: "Theme: Light", checked: () => state.themePref === "light", action: () => applyTheme("light") },
+        { label: "Theme: Dark", checked: () => state.themePref === "night", action: () => applyTheme("night") },
       ],
     },
     {

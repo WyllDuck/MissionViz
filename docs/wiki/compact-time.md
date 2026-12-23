@@ -175,7 +175,15 @@ another user loading the configuration sees the same compacted periods.
   pixel-spaced; the marker tooltip retains exact bounds. Hover values on topic
   dots still use the underlying sample time.
 - Compacting changes display geometry only; selection bounds and linked data
-  filtering are unchanged.
+  filtering are unchanged. Opening a compact marker's menu does not create a
+  new `timeSel` or alter the playback clock bounds.
+- The map cache key includes the lane width, visible time window, and active
+  tab's compact-record signature, so switching tabs or reloading cannot reuse
+  stale playhead/lifetime geometry.
+- During playback, auto-centering yields when the current or candidate window
+  contains compact geometry. It also refuses a delayed catch-up jump after the
+  playhead leaves that frozen window across compact spans. Ordinary regions
+  still center, and explicit seeks may recenter intentionally.
 
 ## 8. Controls at a glance
 

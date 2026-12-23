@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 from rosbags.rosbag1 import Reader
 from rosbags.typesys.msg import denormalize_msgtype
+from rosbags.typesys.base import Nodetype
 
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
@@ -27,6 +28,7 @@ from missionviz_msgs.bagio import (  # noqa: E402
     KIND_FOR_ROS_TYPE, META_TOPIC, EVENTS_TOPIC, epoch_to_ns,
 )
 from missionviz_msgs.types import get_typestore  # noqa: E402
+from missionviz_msgs.matrix import MATRIX_ROS_TYPE, matrix_from_message  # noqa: E402
 
 # Column layout per ROS1 message type (rosbags normalizes names to pkg/msg/Type,
 # so we denormalize to the ROS1 spelling used here).  New complex types keep
@@ -40,6 +42,7 @@ NUMERIC_COLUMNS = {
     "geometry_msgs/QuaternionStamped": ("t", "w", "x", "y", "z"),  # w-first on the wire
     "std_msgs/Float64": ("t", "v"),
     "std_msgs/String": ("t", "v"),  # legacy String windows are plain JSON
+    MATRIX_ROS_TYPE: ("t", "v", "row_labels", "column_labels"),  # ragged JSON columns
     EPHEMERIS_ROS_TYPE: (
         "t", "x", "y", "z", "vx", "vy", "vz", "ax", "ay", "az", "frame", "time_system",
     ),
@@ -49,6 +52,7 @@ NUMERIC_COLUMNS = {
     ),
 }
 STRING_COLUMNS = {
+    MATRIX_ROS_TYPE: ("v", "row_labels", "column_labels"),
     EPHEMERIS_ROS_TYPE: ("frame_id", "center_body", "propagator", "object_id"),
     RELATIVE_STATE_ROS_TYPE: ("frame_id", "reference_id", "target_id"),
 }
@@ -266,6 +270,12 @@ class BagRecording:
                     cols["frame_id"].append(m.header.frame_id)
                     cols["reference_id"].append(m.reference_id)
                     cols["target_id"].append(m.target_id)
+                elif ros_type == MATRIX_ROS_TYPE:
+                    values, row_labels, column_labels = matrix_from_message(m)
+                    cols["t"].append(t)
+                    cols["v"].append(values)
+                    cols["row_labels"].append(row_labels)
+                    cols["column_labels"].append(column_labels)
                 else:  # std_msgs/String
                     cols["t"].append(t)
                     cols["v"].append(m.data)
@@ -281,6 +291,111 @@ class BagRecording:
             else:
                 out[k] = np.asarray(v, dtype=float)[idx]
         return {"ros_type": ros_type, "count": n, "columns": out}
+
+    # ---------------- full ROS message text (raw inspectors) ----------------
+
+    @staticmethod
+    def _format_base(value, base_type: str) -> str:
+        if isinstance(value, np.generic):
+            value = value.item()
+        if base_type == "string":
+            return json.dumps(str(value), ensure_ascii=False)
+        if base_type == "bool":
+            return "true" if bool(value) else "false"
+        if base_type in ("float32", "float64"):
+            return repr(float(value))
+        if base_type in ("byte", "char"):
+            return str(int(value))
+        return str(value)
+
+    def _message_lines(self, message, msgtype: str, indent: int = 0) -> list[str]:
+        """Return deterministic rostopic-echo-like YAML text for one message."""
+        lines = []
+        for name, spec in self.ts.fielddefs[msgtype][1]:
+            nodetype, arg = spec
+            value = getattr(message, name)
+            prefix = " " * indent + f"{name}:"
+            if nodetype == Nodetype.NAME:
+                lines.append(prefix)
+                lines.extend(self._message_lines(value, arg, indent + 2))
+                continue
+            if nodetype in (Nodetype.ARRAY, Nodetype.SEQUENCE):
+                (subtype, subarg), _count = arg
+                values = list(value)
+                if subtype == Nodetype.BASE:
+                    rendered = ", ".join(self._format_base(v, subarg[0]) for v in values)
+                    lines.append(f"{prefix} [{rendered}]")
+                elif not values:
+                    lines.append(f"{prefix} []")
+                else:
+                    lines.append(prefix)
+                    for item in values:
+                        lines.append(" " * (indent + 2) + "-")
+                        lines.extend(self._message_lines(item, subarg, indent + 4))
+                continue
+            lines.append(f"{prefix} {self._format_base(value, arg[0])}")
+        return lines
+
+    def _sample_text(self, topic: str, ros_type: str, msgtype: str, t: float, ts_ns: int, message) -> str:
+        header = [
+            f"# topic: {topic}",
+            f"# ros_type: {ros_type}",
+            f"# t: {t:.9f} s",
+            f"# bag_timestamp_ns: {ts_ns}",
+        ]
+        return "\n".join(header + self._message_lines(message, msgtype, 0))
+
+    def _raw_messages(self, topic: str, t: float | None = None) -> tuple[str, str, list]:
+        with self.lock:
+            conn = self.connections.get(topic)
+            if conn is None:
+                raise KeyError(topic)
+            msgtype = conn.msgtype
+            ros_type = denormalize_msgtype(msgtype)
+            if t is None:
+                raw_messages = list(self.reader.messages(connections=[conn]))
+            else:
+                # A narrow index window avoids decoding an entire high-rate topic
+                # for a single timeline dot. The final exact check is in seconds.
+                start = self.epoch_ns + int((float(t) - 1e-6) * 1e9)
+                stop = self.epoch_ns + int((float(t) + 1e-6) * 1e9) + 1
+                raw_messages = list(self.reader.messages(connections=[conn], start=start, stop=stop))
+        return ros_type, msgtype, raw_messages
+
+    def read_topic_text(self, topic: str) -> dict:
+        """Return every undecimated message on a topic as deterministic text."""
+        ros_type, msgtype, raw_messages = self._raw_messages(topic)
+        samples = []
+        for _connection, ts_ns, raw in raw_messages:
+            message = self.ts.deserialize_ros1(raw, msgtype)
+            t = (ts_ns - self.epoch_ns) / 1e9
+            samples.append(self._sample_text(topic, ros_type, msgtype, t, ts_ns, message))
+        return {
+            "topic": topic,
+            "ros_type": ros_type,
+            "count": len(samples),
+            "text": "\n---\n".join(samples),
+        }
+
+    def read_topic_message(self, topic: str, t: float) -> dict:
+        """Return the complete message whose bag timestamp matches ``t``."""
+        requested = float(t)
+        ros_type, msgtype, raw_messages = self._raw_messages(topic, requested)
+        candidates = []
+        for _connection, ts_ns, raw in raw_messages:
+            actual = (ts_ns - self.epoch_ns) / 1e9
+            if abs(actual - requested) <= 1.1e-6:
+                candidates.append((abs(actual - requested), actual, ts_ns, raw))
+        if not candidates:
+            raise KeyError(f"no message on {topic} at T+{requested:.9f}s")
+        _distance, actual, ts_ns, raw = min(candidates, key=lambda item: item[0])
+        message = self.ts.deserialize_ros1(raw, msgtype)
+        return {
+            "topic": topic,
+            "ros_type": ros_type,
+            "t": actual,
+            "text": self._sample_text(topic, ros_type, msgtype, actual, ts_ns, message),
+        }
 
     def etag(self, key) -> str:
         return f"{self._bag_md5}-{key}"

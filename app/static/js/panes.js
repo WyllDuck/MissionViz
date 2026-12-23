@@ -6,11 +6,12 @@ import { destroyLeafletMap } from './plotting_tools/mapview/leaflet_map.js';
 import { Plot2DTool } from './plotting_tools/plot2d/plot2d.js';
 import { Plot3DTool } from './plotting_tools/plot3d/plot3d.js';
 import { MapViewTool } from './plotting_tools/mapview/view3d.js';
+import { RawTopicTool } from './plotting_tools/rawtopic/rawtopic.js';
 import { setInspector, renderProperties } from './settings.js';
 
 // pane type -> tool class: each tool (in plotting_tools/<type>/) owns its
 // rendering AND its settings UI; this module only dispatches
-const TOOLS = { plot: Plot2DTool, plot3d: Plot3DTool, globe: MapViewTool };
+const TOOLS = { plot: Plot2DTool, plot3d: Plot3DTool, globe: MapViewTool, raw: RawTopicTool };
 import { rewireClock } from './clock.js';
 import { showCtx } from './ctxmenu.js';
 import { saveTabs } from './tabs.js';
@@ -265,6 +266,10 @@ function renderViewports() {
         ]);
       });
       }
+    } else if (p.type === "raw") {
+      const ref = p.rawTopic || {};
+      title.textContent = `${ref.partId || "topic"}/${ref.topicName || "ROS messages"}`;
+      p.tool.render(body); // RawTopicTool -> full undecimated ROS message text
     } else if (p.type === "plot3d") {
       title.textContent = `3D plot (${(p.axes || []).length}/3 axes)`;
       p.tool.render(body); // Plot3DTool -> buildPlot3dInto
@@ -481,9 +486,12 @@ function plotTitle(p) {
 //   1 topic  -> 2D plot against time
 //   2 topics -> 2D plot of one against the other (X vs Y)
 //   3 topics -> 3D plot (drop/selection order = axes)
+function nonPlottableTopic(topic) {
+  return !topic || ["quaternion", "relative_state", "text", "matrix"].includes(topic.type);
+}
 function plottableSpec(d) {
   const t = findTopic(d.part, d.topic);
-  if (!t || t.type === "quaternion" || t.type === "relative_state" || t.type === "text") return null;
+  if (nonPlottableTopic(t)) return null;
   if (isPositionTopic(t)) return { partId: d.part, topicName: d.topic, comp: "alt" };
   return { partId: d.part, topicName: d.topic };
 }
@@ -496,11 +504,15 @@ function convertPaneTo(p, spec) {
   renderViewports();
 }
 function dropSelectionOnPane(p, list) {
+  if (p?.type === "raw") {
+    showHint("raw topic tabs are read-only — open a plot tab to drop topics");
+    return;
+  }
   const specs = list.map(plottableSpec);
   const usable = specs.filter(Boolean);
   const skipped = list.length - usable.length;
   if (!usable.length) {
-    showHint("no plottable topics in the selection (quaternion/text topics can't be plotted)");
+    showHint("no plottable topics in the selection (text/quaternion/relative-state/matrix topics can't be plotted)");
     return;
   }
   if (skipped) showHint(`${skipped} selected topic(s) not plottable — skipped`);
@@ -536,10 +548,10 @@ function dropSelectionOnPane(p, list) {
   }
   showHint(`auto-plot supports 1–3 selected topics (got ${usable.length}): vs time / X-vs-Y / 3D`);
 }
-// series entries for a freshly dropped topic; quaternion/text topics can't be plotted
+// series entries for a freshly dropped topic; non-scalar/text/matrix topics can't be plotted
 function seriesForTopic(partId, topicName) {
   const topic = findTopic(partId, topicName);
-  if (!topic || topic.type === "quaternion" || topic.type === "relative_state" || topic.type === "text") return [];
+  if (nonPlottableTopic(topic)) return [];
   if (isPositionTopic(topic))
     return [
       { partId, topicName, comp: "alt" },
@@ -551,7 +563,7 @@ function seriesForTopic(partId, topicName) {
 function addSeriesToPlot(p, data) {
   const topic = findTopic(data.part, data.topic);
   if (!topic) return;
-  if (topic.type === "quaternion" || topic.type === "relative_state" || topic.type === "text") {
+  if (nonPlottableTopic(topic)) {
     showHint(`cannot plot ${data.part}/${data.topic} (${topic.type} topic)`);
     return;
   }
@@ -589,6 +601,10 @@ function addAxisTo3D(p, data) {
   p.axes.push({ partId: data.part, topicName: data.topic });
 }
 function dropTopicOnPane(p, data, ev) {
+  if (p?.type === "raw") {
+    showHint("raw topic tabs are read-only — open a plot tab to drop topics");
+    return;
+  }
   const shift = !!(ev && ev.shiftKey);
   if (p.type === "plot3d") {
     addAxisTo3D(p, data);
@@ -643,7 +659,7 @@ function dropTopicOnPane(p, data, ev) {
     else if (state.panes.length < 4) {
       const ser0 = seriesForTopic(data.part, data.topic);
       if (!ser0.length) {
-        showHint(`cannot plot ${data.part}/${data.topic} (quaternion topic)`);
+        showHint(`cannot plot ${data.part}/${data.topic} (text/quaternion/relative-state/matrix topic)`);
         return;
       }
       state.panes.push({ id: nextPaneId(), type: "plot", series: ser0 });
@@ -676,7 +692,7 @@ function dropTopicOnPane(p, data, ev) {
   // globe pane with 4 panes already: convert it into a plot pane
   const ser = seriesForTopic(data.part, data.topic);
   if (!ser.length) {
-    showHint(`cannot plot ${data.part}/${data.topic} (quaternion topic)`);
+    showHint(`cannot plot ${data.part}/${data.topic} (text/quaternion/relative-state/matrix topic)`);
     return;
   }
   p.type = "plot";
@@ -686,7 +702,7 @@ function dropTopicOnPane(p, data, ev) {
 function plotTopicInNewPane(partId, topicName) {
   const ser = seriesForTopic(partId, topicName);
   if (!ser.length) {
-    showHint(`cannot plot ${partId}/${topicName} (quaternion topic)`);
+    showHint(`cannot plot ${partId}/${topicName} (text/quaternion/relative-state/matrix topic)`);
     return;
   }
   if (state.panes.length < 4) {

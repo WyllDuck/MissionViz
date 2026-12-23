@@ -40,7 +40,7 @@ def test_catalog_structure():
             assert "series" not in t
             assert t["path"].startswith(f"/mviz/{p['id']}/")
             assert t["ros_type"] in ("sensor_msgs/NavSatFix", "geometry_msgs/QuaternionStamped", "std_msgs/Float64", "std_msgs/String",
-                                     "missionviz_msgs/EphemerisSample", "missionviz_msgs/RelativeState")
+                                     "std_msgs/Float64MultiArray", "missionviz_msgs/EphemerisSample", "missionviz_msgs/RelativeState")
     # the electronics bay has no visual component: no position topic, no model
     bay = next(p for p in d["parts"] if p["id"] == "electronics_bay")
     assert bay["model"] is None
@@ -62,7 +62,8 @@ def test_catalog_structure():
     cc = next(p for p in d["parts"] if p["id"] == "control_center")
     assert any(t.get("const") and t["name"] == "staff/count" for t in cc["topics"])
     veh = next(p for p in d["parts"] if p["id"] == "vehicle")
-    assert any(t.get("const") and t["name"] == "aero/Cd" for t in veh["topics"])
+    cd = next(t for t in veh["topics"] if t["name"] == "aero/Cd")
+    assert cd.get("const") and cd["type"] == "matrix" and cd["ros_type"] == "std_msgs/Float64MultiArray"
     # parts carry 3D model dimensions
     vehicle = next(p for p in d["parts"] if p["id"] == "vehicle")
     assert vehicle["model"]["body_length"] > 0 and vehicle["model"]["nose_length"] > 0

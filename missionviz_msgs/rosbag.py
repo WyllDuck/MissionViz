@@ -33,6 +33,7 @@ from rosbags.rosbag1 import Writer
 from rosbags.typesys.base import Nodetype
 
 from .types import get_typestore, cdr, ros1, epoch_to_ns
+from .matrix import MATRIX_ROS_TYPE, matrix_fields
 
 __all__ = ["Rosbag", "build_msg"]
 
@@ -162,6 +163,67 @@ def _numeric_matrix(columns, name, n, width):
     return np.ascontiguousarray(arr, dtype=float)
 
 
+def _matrix_samples(columns, n):
+    """Normalize scalar-like matrix input to one rectangular matrix per sample.
+
+    A flat vector or a single 2-D matrix broadcasts across the time column.
+    A 3-D array (or a ragged list of matrices) supplies one matrix per sample.
+    """
+    if n == 0:
+        return []
+    value = columns.get("v", columns.get("matrices"))
+    if value is None:
+        raise ValueError("append_series: matrix topics need a v column")
+    try:
+        arr = np.asarray(value, dtype=float)
+    except (TypeError, ValueError):
+        arr = None
+    if arr is not None:
+        if arr.ndim == 1:
+            samples = [arr.reshape(1, -1)]
+        elif arr.ndim == 2:
+            samples = [arr]
+        elif arr.ndim == 3:
+            samples = list(arr)
+        else:
+            raise ValueError("append_series: matrix v must have 1, 2, or 3 dimensions")
+    else:
+        samples = list(value)
+    if len(samples) == 1 and n > 1:
+        samples = samples * n
+    if len(samples) != n:
+        raise ValueError(f"append_series: matrix column has {len(samples)} samples, expected {n}")
+    out = []
+    for sample in samples:
+        matrix = np.asarray(sample, dtype=float)
+        if matrix.ndim == 1:
+            matrix = matrix.reshape(1, -1)
+        if matrix.ndim != 2:
+            raise ValueError("append_series: every matrix sample must be two-dimensional")
+        out.append(matrix)
+    return out
+
+
+def _matrix_label_samples(value, n, name):
+    """Broadcast common labels or accept one string list per matrix sample."""
+    if n == 0:
+        return []
+    if value is None:
+        return [[] for _ in range(n)]
+    if isinstance(value, np.ndarray):
+        value = value.tolist()
+    seq = list(value)
+    if not seq:
+        return [[] for _ in range(n)]
+    if all(isinstance(v, str) for v in seq):
+        return [list(seq) for _ in range(n)]
+    if len(seq) == 1 and n > 1:
+        seq = seq * n
+    if len(seq) != n:
+        raise ValueError(f"append_series: {name} has {len(seq)} samples, expected {n}")
+    return [[] if labels is None else [str(v) for v in labels] for labels in seq]
+
+
 def _frame_id_shorthand(value):
     """Whether an Ephemeris `frame` argument is legacy header-frame shorthand."""
     if not isinstance(value, str) or not value:
@@ -254,7 +316,8 @@ class Rosbag:
     def append_series(self, topic, ros_type, *, t, frame="", latching=False, **columns) -> None:
         """Append a whole series. Columns per type:
         NavSatFix: lat, lon, alt · QuaternionStamped: q (rows [w,x,y,z]) ·
-        Float64: v · String: v (strings).
+        Float64: v · String: v (strings) · Float64MultiArray: v as one matrix
+        or one matrix per sample, with optional row_labels/column_labels.
 
         EphemerisSample accepts position/velocity/acceleration as Nx3 matrices,
         numeric frame/time_system metadata, and string center_body/propagator/
@@ -272,6 +335,16 @@ class Rosbag:
         rt = ros1(cdr(ros_type))
         t = np.asarray(t, float)
         n = len(t)
+
+        if rt == MATRIX_ROS_TYPE:
+            matrices = _matrix_samples(columns, n)
+            row_labels = _matrix_label_samples(columns.get("row_labels"), n, "row_labels")
+            column_labels = _matrix_label_samples(columns.get("column_labels"), n, "column_labels")
+            for i in range(n):
+                fields = matrix_fields(matrices[i], row_labels[i], column_labels[i])
+                self.append(topic, float(t[i]), msg_type=rt, fields=fields,
+                            latching=latching and i == 0)
+            return
 
         if rt == "missionviz_msgs/EphemerisSample":
             columns = dict(columns)

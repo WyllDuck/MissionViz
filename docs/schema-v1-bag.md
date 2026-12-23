@@ -26,6 +26,7 @@ Series types map to standard ROS1 messages (RViz-display compatible):
 | `TF` | `geometry_msgs/QuaternionStamped` | quaternion in ROS (x,y,z,w) order; UI uses [w,x,y,z] rows |
 | scalars | `std_msgs/Float64` | data |
 | text / const | `std_msgs/String` | data |
+| matrix constants | `std_msgs/Float64MultiArray` | two-dimensional row-major values + optional MissionViz row/column labels (see schema v2) |
 
 Extra per-topic metadata (units, frame, lifetime, `const`, `interp: "step"`,
 `max_points`) lives in the latched `TopicInfo[]` inside `RecordingMeta`
@@ -50,7 +51,9 @@ Event:         header, t, name, kind, payload_json
 - `GET /api/topics/<path>?t0&t1&max_points` — windowed `rosbags` read, server-side stride
   decimation, binary envelope: `uint32 LE header_len | JSON header | raw LE float64 columns`
   (columns per type: NavSatFix `t,lat,lon,alt`; QuaternionStamped `t,w,x,y,z`;
-  Float64 `t,v`; String → small JSON). Responses carry `ETag` + `Cache-Control: immutable`.
+  Float64 `t,v`; String and Float64MultiArray → small JSON). Responses carry `ETag` + `Cache-Control: immutable`.
+- `GET /api/topic-text/<path>` — every undecimated message as full ROS text.
+- `GET /api/topic-message/<path>?t=<s>` — one complete message at an exact bag time.
 - `POST /api/recording?filename=x.bag` — raw-body upload swaps the active recording.
 
 ## Demo data
@@ -94,4 +97,4 @@ The server polls the active bag (`app/watcher.py`, md5/mtime/size every 2 s). On
 change it re-opens the bag and broadcasts a diff over `GET /api/watch` (SSE
 `event: bag`): added/removed topics and per-topic `t0`/`t1`/message-count
 changes. `POST /api/reload` forces a re-read now (the webapp's ⟳ button); the
-auto-refresh toggle reloads the page automatically on change.
+auto-refresh toggle swaps the new data into the running page in place on change.

@@ -9,7 +9,7 @@ const TERRAIN_URL =
   "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer";
 const state = {
   rec: null, epoch: null, parts: {}, partProps: {},
-  dragging: false, theme: "light", started: false,
+  dragging: false, theme: "light", themePref: "system", started: false,
   panes: [], cols: 1, rows: 1,
   master: null, tickHandler: null, fallbackClock: null, fallbackTimer: null, currentT: 0,
   playing: true, // intended Play/Pause state, preserved across pane rebuilds and bag reloads
@@ -25,6 +25,7 @@ const state = {
   tfLinkWidth: Math.max(1, parseFloat(localStorage.getItem("mviz-tf-link-width")) || 4),
   showGraticule: true, terrainOn: false,
   selected: null, // { kind: 'part'|'topic', partId, topicName? }
+  messageSel: null, // exactly one timeline ROS message: {partId, topicName, t, index}
   topicSel: new Set(), // multi-selected topic keys (partId|topicName) — circle indicators in the timebar
   topicSelAnchor: null, // last clicked topic key, anchor for shift-range selection
   showSidebar: localStorage.getItem("mviz-sidebar") !== "0",
@@ -49,7 +50,7 @@ const state = {
   tabs: [],
   activeTab: 0,
   search: localStorage.getItem("mviz-search") || "", // topic filter in the TIME row's search bar
-  // inspector: which settings the right panel shows — { kind: "general"|"tab"|"time"|"part"|"topic"|"pane", ... }
+  // inspector: which settings the right panel shows — { kind: "general"|"tab"|"time"|"part"|"topic"|"message"|"pane", ... }
   // set by selection clicks (Settings menu / tab / TIME row / part / topic / pane header); settings.js only dispatches
   inspector: { kind: "general" },
 };
@@ -116,6 +117,7 @@ function isNumericTopic(topic) {
 // text / image / sound ... (future topic types pass through)
 function topicDtype(topic) {
   if (!topic) return "unknown";
+  if (topic.type === "matrix") return "matrix";
   if (isPositionTopic(topic)) return "position";
   if (topic.type === "quaternion" || topic.type === "relative_state") return "quaternion";
   if (["text", "image", "sound", "video", "blob"].includes(topic.type)) return topic.type;
@@ -131,12 +133,34 @@ const DTYPE_STYLE = {
   float: ["#5e5ce6", "ƒ"], int: ["#2563eb", "#"], bool: ["#ff9500", "0/1"],
   text: ["#6b7280", "T"], image: ["#af52de", "▣"], sound: ["#32d74b", "♪"],
   video: ["#ff3b30", "▶"], blob: ["#8a919c", "⬢"], position: ["#dc2626", "◎"],
-  quaternion: ["#0a84ff", "Q"], unknown: ["#8a919c", "?"],
+  quaternion: ["#0a84ff", "Q"], matrix: ["#0891b2", "▦"], unknown: ["#8a919c", "?"],
 };
 // small colored badge with a letter, shown in the timebar's left column
 function typeIcon(dtype) {
   const [color, letter] = DTYPE_STYLE[dtype] || DTYPE_STYLE.unknown;
   return `<svg viewBox="0 0 16 16" width="13" height="13"><rect x="0.5" y="0.5" width="15" height="15" rx="3.5" fill="${color}"/><text x="8" y="11.5" text-anchor="middle" font-size="9" font-weight="700" fill="#fff" font-family="sans-serif">${letter}</text></svg>`;
+}
+
+// Matrix topics use std_msgs/Float64MultiArray. Each v[i] is a 2-D row-major
+// array; optional per-sample labels come from MultiArrayLayout.dim.
+function matrixSampleAt(topic, t) {
+  const s = topic?.series;
+  const i = sampleIndexAt(topic, t);
+  if (!s || i < 0) return null;
+  const value = Array.isArray(s.v?.[i]) ? s.v[i] : [];
+  return {
+    index: i,
+    value,
+    rowLabels: s.row_labels?.[i] || [],
+    columnLabels: s.column_labels?.[i] || [],
+  };
+}
+function matrixNumber(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? String(Number(n.toFixed(6))) : String(value ?? "");
+}
+function matrixInline(value) {
+  return `[${(value || []).map((row) => `[${(row || []).map(matrixNumber).join(", ")}]`).join(", ")}]`;
 }
 
 // value of a topic at time t as display lines [{name, value, unit}].
@@ -153,6 +177,20 @@ function topicValueLines(topic, t, key) {
     }
     return Math.abs(arr[lo] - t) <= Math.abs(arr[hi] - t) ? lo : hi;
   };
+  if (topic.type === "matrix") {
+    const sample = matrixSampleAt(topic, t);
+    if (!sample) return [{ name: topic.name, value: "—", unit: "" }];
+    const rows = sample.value.length;
+    const cols = rows ? Math.max(...sample.value.map((row) => row?.length || 0)) : 0;
+    return [
+      { name: "matrix", value: `${rows}×${cols}`, unit: topicUnitsStr(topic, key) || "" },
+      ...sample.value.map((row, i) => ({
+        name: sample.rowLabels[i] || `row ${i + 1}`,
+        value: (row || []).map(matrixNumber).join(", "),
+        unit: "",
+      })),
+    ];
+  }
   if (topic.type === "ephemeris") {
     const i = nearest();
     const p = s.position[i], v = s.velocity[i];
@@ -279,7 +317,7 @@ function topicValueAt(topic, t, key) {
   const s = topic && topic.series;
   if (!s || !s.t || !s.t.length) return "—";
   const arr = s.t;
-  const i = topic.type === "scalar" ? sampleIndexAt(topic, t) : (() => {
+  const i = (topic.type === "scalar" || topic.type === "matrix" || topic.const) ? sampleIndexAt(topic, t) : (() => {
     let lo = 0, hi = arr.length - 1;
     while (hi - lo > 1) {
       const m = (lo + hi) >> 1;
@@ -288,6 +326,12 @@ function topicValueAt(topic, t, key) {
     return Math.abs(arr[lo] - t) <= Math.abs(arr[hi] - t) ? lo : hi;
   })();
   if (i < 0) return "—";
+  if (topic.type === "matrix") {
+    const sample = matrixSampleAt(topic, t);
+    const rows = sample?.value.length || 0;
+    const cols = rows ? Math.max(...sample.value.map((row) => row?.length || 0)) : 0;
+    return `${rows}×${cols} ${matrixInline(sample?.value)} ${topicUnitsStr(topic, key) || ""}`.trim();
+  }
   if (topic.type === "ephemeris") {
     const p = s.position[i], v = s.velocity[i];
     const speed = Math.hypot(v[0], v[1], v[2]);
@@ -336,4 +380,4 @@ function partTFQuat(partId, t) {
 }
 
 
-export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, globePanes, curTab, findPart, findTopic, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partTFQuat, isPositionTopic, positionTopic };
+export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, matrixSampleAt, matrixInline, globePanes, curTab, findPart, findTopic, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partTFQuat, isPositionTopic, positionTopic };

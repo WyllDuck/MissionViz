@@ -18,9 +18,12 @@ JSON (encoding "json") with the classic {"series": {"t": [...], "v": [...]}}.
 """
 
 import json
+import math
 import struct
 
 import numpy as np
+
+from missionviz_msgs.matrix import MATRIX_ROS_TYPE
 
 DTYPE_NP = {"f8": "<f8", "f4": "<f4", "i4": "<i4", "u1": "|u1"}
 DTYPE_SIZE = {"f8": 8, "f4": 4, "i4": 4, "u1": 1}
@@ -29,6 +32,7 @@ DTYPE_SIZE = {"f8": 8, "f4": 4, "i4": 4, "u1": 1}
 # raw numeric payload. Keep this list in ROS1 spelling; normalize /msg/ names
 # for callers that use rosbags' internal representation directly.
 STRING_COLUMNS = {
+    MATRIX_ROS_TYPE: frozenset(("v", "row_labels", "column_labels")),
     "missionviz_msgs/EphemerisSample": frozenset(("frame_id", "center_body", "propagator", "object_id")),
     "missionviz_msgs/RelativeState": frozenset(("frame_id", "reference_id", "target_id")),
 }
@@ -59,6 +63,16 @@ def _string_list(values, count: int, name: str) -> list[str]:
     return ["" if value is None else str(value) for value in vals]
 
 
+def _json_number(value):
+    """Keep matrix JSON strict: non-finite floats become explicit strings."""
+    number = float(value)
+    if math.isfinite(number):
+        return number
+    if math.isnan(number):
+        return "nan"
+    return "inf" if number > 0 else "-inf"
+
+
 def encode_window(topic: str, ros_type: str, columns: dict) -> tuple[bytes, str]:
     """Encode one topic window. Returns (body, media_type).
 
@@ -66,6 +80,22 @@ def encode_window(topic: str, ros_type: str, columns: dict) -> tuple[bytes, str]
     For the complex trajectory types, string columns are omitted from the raw
     payload and stored as ``string_columns`` in the JSON header.
     """
+    if _ros1_type(ros_type) == MATRIX_ROS_TYPE:
+        # Matrices are ragged nested values, so they use a small JSON envelope
+        # rather than the flat float64 column payload. Decimation has already
+        # selected whole samples in BagRecording.read_window().
+        header = {
+            "topic": topic, "ros_type": ros_type, "encoding": "json",
+            "wire_version": WIRE_VERSION,
+            "series": {
+                "t": [float(x) for x in columns["t"]],
+                "v": [[[_json_number(x) for x in row] for row in matrix] for matrix in columns["v"]],
+                "row_labels": [[str(x) for x in labels] for labels in columns.get("row_labels", [])],
+                "column_labels": [[str(x) for x in labels] for labels in columns.get("column_labels", [])],
+            },
+        }
+        return json.dumps(header).encode(), "application/json"
+
     if ros_type.endswith("/String"):
         header = {
             "topic": topic, "ros_type": ros_type, "encoding": "json",

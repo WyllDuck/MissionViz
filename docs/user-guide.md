@@ -32,7 +32,7 @@ one ROS1 .bag recording → FastAPI server → browser ES modules → linked vie
 A recording contains:
 
 - **Parts** — vehicles, stages, payloads, ground objects, or other objects. Parts can form a parent/child tree and have birth/death times.
-- **Topics** — typed time series belonging to parts, such as absolute ephemerides, relative TF transforms, legacy position/attitude, scalar telemetry, text, and constants. See the [trajectory message guide](wiki/trajectory.md) for fields, frames, units, wire encoding, and producer examples.
+- **Topics** — typed time series belonging to parts, such as absolute ephemerides, relative TF transforms, legacy position/attitude, scalar telemetry, text, constants, and matrix-valued constants such as drag-coefficient tables. See the [trajectory message guide](wiki/trajectory.md) for fields, frames, units, wire encoding, and producer examples, and [Matrix constants and raw ROS inspection](#74-matrix-constants-and-raw-ros-inspection) for matrix and full-message workflows.
 - **Segments** — named mission phases, which may overlap.
 - **Events** — discrete markers with a time, name, kind, and optional JSON payload.
 
@@ -46,10 +46,10 @@ The included demo is an invented multipart ascent followed by orbital coast. It 
 |---|---|
 | Top menu bar | File, Edit, View, Settings, and Help actions |
 | View tab bar | Switch between independent pane layouts; add a new empty tab with `+` |
-| Center viewports | Globe, 2D plot, and 3D plot panes; panes can be split, floated, or closed |
-| Right settings panel | General display controls, recording information, pinned values, HUD picks, and the context-sensitive inspector |
-| Bottom timeline | Time axis, segments, events, parts, topics, selection, and time-window controls |
-| Transport bar | Play/pause, previous/next marker, reset, rate, loop mode, theme, bag reload, and auto-refresh |
+| Center viewports | Globe, 2D plot, 3D plot, and raw ROS topic inspector panes; visualization panes can be split, floated, or closed |
+| Right settings panel | General display controls, recording information, pinned values, HUD picks, matrix tables, single-message text, and the context-sensitive inspector |
+| Bottom timeline | Time axis, segments, events, parts, topics, topic/message selection, and time-window controls |
+| Transport and status bars | Top transport with play/pause, previous/next marker, reset, rate, and loop mode; bottom status with time/rate, theme, bag reload, and auto-refresh |
 
 Times in the UI are seconds relative to the recording epoch and are shown as `T+…s`.
 
@@ -113,6 +113,7 @@ For local development without the vendored web libraries, `index.html` can fall 
 4. Select two topics with the circle indicators and drag the selection onto a pane for an X-vs-Y plot. Select three numeric topics for a 3D plot.
 5. Drag across the timeline to select a period. The selected period filters or highlights linked data and becomes the playback loop bounds.
 6. Click a pane header to open its own export, axis, event, and selection settings in the inspector.
+7. Select the demo's `vehicle/aero/Cd` topic to see its labeled 3×3 matrix. Click **Inspect topic** for every raw ROS message, or click an individual timeline data dot to select one complete message and copy its text.
 
 ## 3. Earth and 3D globe view
 
@@ -311,7 +312,7 @@ Right-click an event marker or its legend/sublevel chip to choose a shape and co
 **Topic rows** provide:
 
 - a selection circle, type icon, topic name, and right-aligned italic units;
-- a lifetime line and data-point dots (hover a dot for its time and value);
+- a lifetime line and data-point dots (hover a dot for its time and value; click a dot to select exactly one complete ROS message for inspection/copying);
 - a gray zebra treatment and `const` tag for constant topics;
 - drag-and-drop plotting and a right-click menu with details, pin/unpin, plot in a new pane, and copy path.
 
@@ -365,7 +366,7 @@ The left side of the TIME row contains only the **filter topics…** search box.
 | Playhead `T+…s` pill | Shows the exact current time and stays clamped inside the lane |
 | **Rate / Mode** selectors in the top bar | Rates: 1×, 10×, 20×, 60×, 100×, 200×, 240×, 600×; modes: Loop/Once/Backwards |
 
-The transport and both selectors are in the **top bar**. The **28 px bottom status bar** keeps Playing/Paused, `T+…`, the current rate, and mode on the left, with theme and recording controls on the right. The bright bag pill reads **Bag current**, **Bag changed**, **Bag error**, or **Reloading**; its text ellipsizes on narrow screens and collapses to the status dot below 800 px. The reload arrow becomes a **square** while pressed and while a reload is running. Pause state survives pane rebuilds, settings changes, and bag reloads. While playing or seeking, the visible time window auto-centers on the playhead, clamped at the recording boundaries. If a period is selected, playback is clamped/looped inside that period. Selection also updates linked globe tracks, 2D/3D plots, event markers, topic dots, and lifetime-line highlighting.
+The transport and both selectors are in the **top bar**. The **28 px bottom status bar** keeps Playing/Paused, `T+…`, the current rate, and mode on the left, with theme and recording controls on the right. The bright bag pill reads **Bag current**, **Bag changed**, **Bag error**, or **Reloading**; its text ellipsizes on narrow screens and collapses to the status dot below 800 px. The reload arrow becomes a **square** while pressed and while a reload is running. Pause state survives pane rebuilds, settings changes, and bag reloads. While playing or seeking in ordinary regions, the visible time window auto-centers on the playhead, clamped at the recording boundaries. When compact geometry intersects the current or candidate window, auto-centering pauses to avoid piecewise-map jumps and does not make a delayed catch-up jump after the playhead leaves the frozen window. Explicit seeks may still recenter from outside an ordinary window. If a period is selected, playback is clamped/looped inside that period. Selection also updates linked globe tracks, 2D/3D plots, event markers, topic dots, and lifetime-line highlighting.
 
 ### 6.6 Compact mode
 
@@ -373,7 +374,7 @@ Use the **▾/▸** chip in the TIME row, the Time bar inspector, or **View → 
 
 ### 6.7 Compact periods
 
-Select a period by dragging or clicking a segment. **Left-click the selected period** for **Compact to 40 px**, **Expand period**, and **Remove compact** actions as applicable. **Right-click** toggles compact/expanded while retaining the record, so a second right-click recompresses it. Compact spans use the same piecewise time↔pixel map for every row, the playhead, and mouse seeking; their bounds and collapsed state persist per view tab and in config-v2 YAML. See the [compact time guide](wiki/compact-time.md) for width-cap, persistence, zoom, and troubleshooting details.
+Select a period by dragging or clicking a segment. **Left-click the selected period** for **Compact to 40 px**, **Expand period**, and **Remove compact** actions as applicable. **Right-click** toggles compact/expanded while retaining the record, so a second right-click recompresses it. Compact spans use the same piecewise time↔pixel map for every row, the playhead, and mouse seeking; their bounds and collapsed state persist per view tab and in config-v2 YAML. Opening the compact menu does not create a playback selection or change the clock bounds. During playback, auto-centering yields around compact geometry so the playhead cannot jump backward; ordinary regions continue to center, and explicit seeks remain available. See the [compact time guide](wiki/compact-time.md) for width-cap, persistence, zoom, and troubleshooting details.
 
 ## 7. Inspector and side panel
 
@@ -381,18 +382,19 @@ The right panel is a **single-target inspector**. `settings.js` dispatches the c
 
 | Inspector target | How to select it | What you can edit |
 |---|---|---|
-| **General** | **Settings → General settings** | Theme, base map, terrain, graticule, TF display, buildings, HUD topic picker, recording summary, pinned topics |
-| **View tab** | Click a view tab | Tab name and color; tab layout and compact periods are persisted |
+| **General** | **Settings → General settings** | System/Light/Dark theme, base map, terrain, graticule, TF display, buildings, HUD topic picker, recording summary, pinned topics |
+| **View tab** | Click a view tab | Tab name and color; tab layout, raw-topic references, and compact periods are persisted |
 | **Time** | Click the TIME row | Compact mode and visible time window |
 | **Part** | Click a part name | Color, globe visibility, trace, metadata |
-| **Topic** | Click a topic row | Color, units, pin state, type/lifetime/value information |
-| **Pane** | Click a pane header | The selected tool's own props: curves/axes, limits, events, selection mode, color-by, camera, and export |
+| **Topic** | Click a topic row | Color, units, pin state, type/lifetime/value information, matrix table, and **Inspect topic** |
+| **ROS message** | Click one timeline data dot | The complete selected message as read-only plain text, with full copy and **Open full topic** |
+| **Pane** | Click a pane header | The selected tool's own props: curves/axes, limits, events, selection mode, color-by, camera, raw-text actions, and export |
 
 Checkboxes use the same custom control throughout the app: a saturated blue fill and clear checkmark in the light theme, with a brighter blue fill and dark checkmark in the dark theme. Hover, keyboard-focus, disabled, and forced-colors states are also styled.
 
 ### 7.1 Pinned live values
 
-Pin a topic from its row context menu or topic inspector. Pinned topics appear in the side panel and update at the master-clock time. Complex values such as position and quaternion have component-aware formatting. Unpin with the row's `✕`, the context menu, or the inspector checkbox. Pins are stored in `mviz-pins`.
+Pin a topic from its row context menu or topic inspector. Pinned topics appear in the side panel and update at the master-clock time. Complex values such as position and quaternion have component-aware formatting; matrices show their dimensions and row values. Unpin with the row's `✕`, the context menu, or the inspector checkbox. Pins are stored in `mviz-pins`.
 
 ### 7.2 Overrides and HUD
 
@@ -404,7 +406,26 @@ The **HUD overlay** starts empty. Pick topics in the General settings or click t
 
 The `+` button creates a new **empty** tab; it does not silently add a globe. Use View → Split or drag topics onto the empty area to populate it. Tabs have independent pane arrays, names, and colors. `state.panes` always refers to the active tab's array, and layouts are saved in `mviz-tabs`.
 
-Use **File → Save view config — this tab (.yaml)** or **all tabs (.yaml)** to export the layout. The YAML document includes `app: missionviz`, `config_version: 1`, a save timestamp, and a `tabs:` list containing pane types, series/axes, camera settings, selection options, limits, and color-by configuration.
+Use **File → Save view config — this tab (.yaml)** or **all tabs (.yaml)** to export the layout. The YAML document includes `app: missionviz`, `config_version: 2`, a save timestamp, and a `tabs:` list containing pane types, series/axes, camera settings, selection options, limits, color-by configuration, compact periods, and raw-topic identities. Raw inspector tabs persist only `{partId, topicName}` so they can be reopened after reload; their fetched text is never stored in the configuration.
+
+### 7.4 Matrix constants and raw ROS inspection
+
+Matrix-valued constants use the standard ROS `std_msgs/Float64MultiArray` message. Select a matrix topic row to see a table at the current playback time, including its dimensions, units, and optional row/column labels. The demo's `vehicle/aero/Cd` is a labeled 3×3 body-axis table. Constant/step matrices hold their latest sample; time-varying matrices select whole samples during decimation, keeping values and labels aligned. Matrix topics are deliberately excluded from ordinary scalar and 3D plots.
+
+**Inspect topic** in the topic inspector opens a view tab named after that topic. If the same raw tab already exists, MissionViz switches to it instead of creating a duplicate. The tab contains every recorded message without plot decimation, including nested fields and matrix layout metadata, formatted as deterministic rostopic-echo-like plain text. Use **Refresh** after an in-place bag reload or **Download .txt** to save the complete text. Raw tabs are read-only and do not accept topic drops. View configs preserve only the topic identity, not the potentially large fetched text.
+
+For one individual sample, click its **data dot in the timeline** rather than the topic row. This replaces the single global message selection; multiple messages cannot be selected simultaneously. The Settings panel then shows the complete message in a read-only plain-text area:
+
+- **Copy full message** copies the entire sample to the clipboard. If browser permission is denied, the text is selected so you can press Ctrl/Cmd+C.
+- Select any portion of the text and use the browser's normal copy shortcut to copy only that part.
+- **Open full topic** opens the undecimated raw tab described above.
+- Clicking another dot replaces the current message and moves the highlight. Selecting a different inspector target clears the message selection.
+
+After a bag reload, the selected message remains only if the same topic and exact sample still exist. Raw tabs whose topics disappeared are removed, and stale asynchronous responses are ignored.
+
+### 7.5 Theme preference
+
+A fresh profile defaults to **System**, following the operating system's light/dark preference and updating live when that preference changes. Choose **Settings → Theme: Light** or **Theme: Dark** for an explicit persistent override; choose **Theme: System (follow device)** to resume following the OS. The General settings pills show the same three choices. The selected preference is stored as `mviz-theme`; the effective renderer theme is separate so exports can temporarily use light colors without changing your choice.
 
 ## 8. Export, view configs, and watch mode
 
@@ -414,14 +435,15 @@ Select a pane header and use the **Export** buttons in its inspector.
 
 | Format | Available for | Notes |
 |---|---|---|
-| **PNG** | Globe, 2D plot, 3D plot | Captures the current canvas/frame |
-| **JPG** | Globe, 2D plot, 3D plot | JPEG has no alpha, so the image is composited onto white |
+| **PNG** | Globe, 2D plot, 3D plot | Captures the current canvas/frame with light-theme colors composited onto an opaque white background, even when the UI is dark |
+| **JPG** | Globe, 2D plot, 3D plot | Uses the same light rendering; JPEG has no alpha, so the image is composited onto white |
 | **CSV** | 2D and 3D plots | Exports plotted rows; multi-curve time plots sample other curves on the first curve's time grid |
-| **SVG** | 2D and 3D plots | 2D uses a lightweight vector line/scatter chart. 3D forces a redraw and serializes the **exact current camera view**—cube, grids, boundary ticks, labels, trajectory, points, events, current-time ring, and scalar bar—as absolute vector geometry, with no raster image or substitute 2D transform |
+| **SVG** | 2D and 3D plots | Uses light geometry with a transparent background. 2D uses a lightweight vector line/scatter chart. 3D forces a redraw and serializes the **exact current camera view**—cube, grids, boundary ticks, labels, trajectory, points, events, current-time ring, and scalar bar—as absolute vector geometry, with no raster image or substitute 2D transform |
+| **`.txt`** | Raw ROS topic tab | Downloads every undecimated message as plain text |
 | **YAML** | View tabs | Exports this tab or all tabs through the File menu |
 | **`.bag`** | Recording | File → Download recording (.bag) |
 
-Cesium globe rendering uses `preserveDrawingBuffer: true` so image export can read the current frame. Export buttons are also wired through the shared `PlottingTool` options.
+Cesium globe rendering uses `preserveDrawingBuffer: true` so image export can read the current frame. Export buttons are also wired through the shared `PlottingTool` options. Image and 3D SVG export temporarily apply light rendering and restore your effective theme in the same JavaScript turn, before asynchronous image encoding; your saved System/Light/Dark preference is never changed. Cesium sky/atmosphere visibility is suppressed only for the capture and then restored exactly. SVG has no background rectangle, so transparency is preserved; PNG/JPG use white because they need an opaque raster background.
 
 ### 8.2 Automated disk reloading (watch mode)
 
@@ -452,7 +474,7 @@ The capture shows the top menu and six-action transport with Rate/Mode selectors
 
 ![2D multi-curve plot with left and right Y axes](images/ui-plot2d-pane.png)
 
-Altitude and speed are plotted together. The left axis carries altitude in metres and the right `y2` axis carries speed in m/s. The red cursor and ringed current-data markers show the shared playback time.
+Altitude and speed are plotted together. The left axis carries altitude in metres and the right `y2` axis (the internal `y1` scale) carries speed in m/s. The red cursor and ringed current-data markers show the shared playback time.
 
 ### Figure 3 — Timeline, segments, events, and topic rows
 
@@ -475,7 +497,7 @@ Three numeric topics form the green/blue/red axes in drop order. The custom canv
 | **Map (fallback)** or **2D globe (fallback)** | WebGL/WebGL2 is unavailable or blocked. Enable graphics acceleration/WebGL in the browser, then reload. Timeline and plots remain usable without it. |
 | Globe is bare or tiles/buildings/terrain are missing | Those layers need internet. Select **Bare** for deliberate offline use; check tile/Overpass/ArcGIS connectivity for online layers. |
 | A regenerated bag does not appear | Restart the development server after running `examples/make_bag.py`, or use the bottom status bar ⟳/auto-refresh workflow for an atomically replaced active bag. |
-| A topic cannot be plotted | Text and quaternion topics are not ordinary scalar curves. A 3D axis also rejects binary `{0,1}` and non-finite/non-numeric data. |
+| A topic cannot be plotted | Text, quaternion, relative-state, and matrix topics are not ordinary scalar curves. Use **Inspect topic** for their full ROS content or the matrix table. A 3D axis also rejects binary `{0,1}` and non-finite/non-numeric data. |
 | A drop does not create the expected plot | One topic makes a time plot, two make X-vs-Y, and three numeric topics make 3D. More than three selected topics are not auto-plotted. The workspace supports four panes. |
 | `localhost` does not connect | Try `http://127.0.0.1:8000`, especially with container port forwarding on Linux. |
 | Settings seem to reset | Preferences are browser-local `localStorage`, not server-side recording data. Clearing site data resets them. |
@@ -486,8 +508,8 @@ These keys are stored in the browser's local storage for the MissionViz origin:
 
 | Key | Purpose |
 |---|---|
-| `mviz-theme`, `mviz-mode` | Light/night theme and Loop/Once/Backwards playback mode |
-| `mviz-tabs` | View-tab names, colors, panes, camera settings, and plot options |
+| `mviz-theme`, `mviz-mode` | System/Light/Dark theme preference and Loop/Once/Backwards playback mode |
+| `mviz-tabs` | View-tab names, colors, panes, camera/plot options, compact periods, and raw-topic identities (never fetched raw text) |
 | `mviz-pins`, `mviz-props` | Pinned topics and color/unit overrides |
 | `mviz-basemap`, `mviz-buildings`, `mviz-layers` | Base map, OSM buildings, and info-layer choices |
 | `mviz-compact`, `mviz-density`, `mviz-search` | Compact timeline, dot density, and topic filter |
