@@ -53,15 +53,19 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 │           ├── tabs.js               # view tabs, persistence, YAML view-config export
 │           ├── menubar.js/toolbar.js # menus and transport/upload wiring
 │           ├── watch.js/reload.js    # SSE/manual reload and in-place data swap
-│           ├── exportpane.js         # PNG/JPG/CSV/SVG export
+│           ├── exportpane.js         # PNG/JPG/CSV + 2D SVG + current-view 3D vector SVG
 │           ├── ctxmenu.js/theme.js/activitybar.js
 │           ├── timeutil.js/cammath.js/yaml.js  # pure, node-tested helpers
 │           ├── package.json          # {"type":"module"} for node --check
 │           └── plotting_tools/
-│               ├── plotting_tool.js  # PlottingTool base class and shared options
-│               ├── colormap.js       # pure ParaView-style LUTs
-│               ├── plot2d/plot2d.js  # Chart.js Plot2DTool
-│               ├── plot3d/plot3d.js  # custom-canvas Plot3DTool
+│               ├── plotting_tool.js  # PlottingTool base, shared options, transfer-function editor
+│               ├── colormap.js       # pure ParaView transfer functions and scalar-bar primitives
+│               ├── scene.js          # shared canvas primitives + vector SVG serializer
+│               ├── plot2d/plot2d.js  # Chart.js Plot2DTool + scalar-bar plugin
+│               ├── plot3d/
+│               │   ├── plot3d.js     # Plot3DTool, interaction, inspector, retained-scene redraw
+│               │   ├── plot3dmath.js # pure limits/ticks/rotation/perspective/cube-hull math
+│               │   └── scene3d.js    # renderer-independent cube/axes/data/legend scene builder
 │               └── mapview/
 │                   ├── view3d.js     # Cesium MapViewTool, layers, buildings, camera props
 │                   ├── osm.js        # pure Overpass query/parse/height helpers
@@ -70,9 +74,10 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 ├── tests/
 │   ├── test_api.py                   # FastAPI TestClient and bag/wire/reload tests
 │   ├── test_ui_contract.py           # source/DOM/CSS/export/route/packaging contracts
-│   ├── colormap.test.mjs             # node LUT tests
+│   ├── colormap.test.mjs             # node transfer-function/range/legend tests
 │   ├── buildings.test.mjs            # node Overpass helper tests
-│   └── frontend_units.test.mjs       # node timeutil/cammath/yaml tests
+│   ├── frontend_units.test.mjs       # node timeutil/cammath/yaml tests
+│   └── plot3d.test.mjs               # node projection/cube/scene/SVG equivalence tests
 └── docs/                             # regular Markdown guides and reference docs
     ├── user-guide.md                 # end-user workflows and UI screenshots
     ├── developer-guide.md            # architecture, API, data model, and CI
@@ -325,16 +330,18 @@ data: {"type":"bag", ...}
 | `state.js` | Mutable `state`, topic keys (`partId|topicName`), colors, shapes, dtype icons, numeric validation, nearest/step sampling, value formatting, TF quaternion helper |
 | `panes.js` | `TOOLS = {plot: Plot2DTool, plot3d: Plot3DTool, globe: MapViewTool}`, grid/layout, teardown/rebuild, float/dock, topic drops, four-pane limit |
 | `clock.js` | Master Cesium clock or fallback `Cesium.Clock`, playback bounds/rate/mode, `onTick`, `seek`, auto-centering, HUD and pinned-value updates |
-| `selection.js` | Part selection/visibility/trace/hover, average selection position, lifetime clamping, camera anchor/frame/attach/frozen logic |
+| `selection.js` | Part selection/visibility/trace/hover, average selection position, lifetime clamping, camera free/follow/frame/attach/frozen logic |
 | `timebar.js` | Sticky timeline rows, segments/events, topic circles and Excel-style selection, search, drag payloads, time gestures, playhead and time/part/topic props |
 | `settings.js` | Dispatcher for `general`, `tab`, `time`, `part`, `topic`, and `pane` inspector targets; override persistence/application |
 | `general.js` | General sidebar sections, recording summary, pinned rows, display/density controls, HUD topic picker |
 | `tabs.js` | Tab CRUD/switching, `mviz-tabs` persistence, pane serialization/hydration, YAML view-config export |
-| `menubar.js`, `toolbar.js` | File/Edit/View/Settings/Help menus; top transport/rate/mode, General-settings menu action, bottom theme/status wiring, file upload |
+| `menubar.js`, `toolbar.js` | File/Edit/View/Settings/Help menus; top transport/rate/mode, Space Play/Pause shortcut, General-settings action, file upload |
 | `watch.js`, `reload.js` | Manual/auto refresh, diff toast/status, catalog+series reload and in-place state reconciliation |
-| `exportpane.js` | Canvas image export, CSV row generation, lightweight SVG generation |
-| `ctxmenu.js`, `theme.js`, `activitybar.js` | Context menus, CSS theme application, bag status indicator |
+| `exportpane.js` | Canvas image export, CSV rows, 2D SVG, and forced-redraw current-scene 3D vector SVG |
+| `ctxmenu.js`, `theme.js`, `activitybar.js` | Context menus, CSS theme application (including 3D redraw), bright bag status pill |
 | `timeutil.js`, `cammath.js`, `yaml.js` | Pure helpers for axis steps/markers, camera offset math, and YAML serialization |
+| `plotting_tools/colormap.js`, `scene.js` | Pure ParaView mapping/range/interpolation/legend descriptors; shared canvas painter and SVG serializer |
+| `plotting_tools/plot3d/plot3dmath.js`, `scene3d.js` | Pure projection/cube-hull math and the retained matplotlib-style 3D scene used by canvas and SVG |
 
 ### 4.2 State and persistence
 
@@ -376,7 +383,7 @@ The base class also supplies:
 
 - PNG/JPG buttons for every tool and CSV/SVG buttons for plot tools;
 - selection `filter` versus `highlight` mode and event-overlay toggle;
-- value-based `colorBy` controls and LUT sampling helpers;
+- ParaView-style `colorBy` transfer-function editor (custom control points, RGB/HSV/Lab interpolation, log mapping, inversion, discrete colors, clamp/grow/manual ranges, special-value colors) and cached range/sampling helpers;
 - lazy `import()` of `panes.js` and `exportpane.js` inside handlers.
 
 The module must remain **acyclic at evaluation time** because subclasses execute `class X extends PlottingTool` while modules are being evaluated. It statically imports only the low-level API/state/colormap dependencies; higher-level modules are lazy-loaded in callbacks. New tools should follow that rule and keep their own `props()` UI in their own file.
@@ -389,9 +396,9 @@ The globe initialization is wrapped in a fallback chain: Cesium → `renderLeafl
 
 OSM buildings are intentionally **not** `CesiumOSMBuildings` (which needs an ion token). Pure `osm.js` builds an Overpass query and parses building ways/heights; `view3d.js` tries multiple mirrors, detects XML/HTML error pages even with HTTP 200, applies retry/cooldown, extrudes polygons, and caches a bbox only after success. Async callbacks re-check `pane.viewer === v` before touching entities because panes can be rebuilt while a request is in flight.
 
-**Plot2DTool / Chart.js.** `plot2d.js` creates one Chart.js line chart per pane. `plotDatasets()` handles ordinary time series, position components, step/constant lines, XY sampling, selection filtering, and value-based point colors. `cursorPlugin` draws the current-time line/markers; `overlayPlugin` draws selection shading, segment names, and event lines/rings. `applyLimits()` applies automatic/fixed `x`, `y`, and `y1` limits. The canvas context menu finds the nearest visible curve by pixel distance and offers removal/axis movement.
+**Plot2DTool / Chart.js.** `plot2d.js` creates one Chart.js line chart per pane. `plotDatasets()` handles ordinary time series, position components, step/constant lines, XY sampling, selection filtering, and value-based point colors. `cursorPlugin` draws the current-time line/markers; `overlayPlugin` draws selection shading, segment names, and event lines/rings; `colorbarPlugin` draws the ParaView scalar bar in a reserved right margin. `applyLimits()` applies automatic/fixed `x`, `y`, and `y1` limits. The canvas context menu finds the nearest visible curve by pixel distance and offers removal/axis movement.
 
-**Plot3DTool / custom canvas.** `plot3d.js` uses a 2D canvas, not WebGL and not Matplotlib. It normalizes three axis ranges, applies `rx`/`ry` rotation and `s` zoom, and projects points with a perspective factor. It draws cube edges, colored axis arrows and labels, min/mid/max tick markers and values, a time-ordered trajectory, depth-sorted scatter points, optional event rings/names, and a current-time ring. `ResizeObserver` triggers redraws; mouse drag/wheel/contextmenu handlers own interaction. `limits3`, `selMode`, `showEvents`, and `colorBy` are pane state.
+**Plot3DTool / retained custom scene.** `plot3d.js` owns interaction and redraws but delegates geometry to two pure modules. `plot3dmath.js` validates/pads limits, generates nice ticks, applies `rx`/`ry` rotation and perspective, constructs twelve cube edges, computes the projected convex hull, and selects emphasized boundary axes (with projected-length scoring). `scene3d.js` builds renderer-independent primitives for three shaded back panes, grids, cube edges, boundary ticks and unit-aware titles, time-ordered trajectory, far-to-near points, event/current-time rings, and the scalar bar. Nearly edge-on tick labels are thinned to prevent collisions. `scene.js` paints those primitives to Canvas2D and serializes the same objects as absolute SVG geometry. Pointer capture handles drag, wheel handles zoom, double-click resets, and `ResizeObserver` redraws. `exportpane.js` forces one final `_draw3d()` and serializes that exact scene—no raster image, fixed flat chart, or root 2D transform. `limits3`, `selMode`, `showEvents`, and `colorBy` remain pane state.
 
 ### 4.6 Clock, selection, and camera math
 
@@ -399,12 +406,13 @@ OSM buildings are intentionally **not** `CesiumOSMBuildings` (which needs an ion
 
 `selection.js` stores selected part IDs and computes either one position or the average of several. `partPositionAt()` clamps to the position topic's lifetime, which keeps follow alive after a dead part's last sample. Camera modes are:
 
+- `free`: independent world camera used by Home/Top; follow processing leaves it unchanged;
 - `follow`: Cesium `trackedEntity` orbit following;
 - `frame`: rigid transform in the anchor ENU frame;
 - `attach`: rigid transform in ENU composed with the body TF quaternion;
 - `frozen`: retain the current transform/pose.
 
-`camAttach`, `camLookAt`, and `camRot` add an explicit anchor, a second look-at target, and fixed heading/pitch/roll offsets. Rigid offsets are captured as **vectors** relative to the anchor using `camera.positionWC`, then stored across loop wraps. Pure `cammath.js` converts between local `(x=east,y=north,z=up)` and heading/pitch/range and clamps engagement range. `frameGlobe()` uses a nonzero destination such as `Cartesian3.fromDegrees(0, 0, 2.5e7)`; setting the destination to `Cartesian3.ZERO` can break Cesium camera-changed handling.
+`camAttach`, `camLookAt`, and `camRot` add an explicit anchor, a second look-at target, and fixed heading/pitch/roll offsets. Rigid offsets are captured as **vectors** relative to the anchor using `camera.positionWC`, then stored across loop wraps. Pure `cammath.js` converts between local `(x=east,y=north,z=up)` and heading/pitch/range and clamps engagement range. Home resets any anchor transform to `Matrix4.IDENTITY`, enters `free`, and uses `frameIsometric()` with a track bounding sphere and a 45° / −35.264° local view direction. `frameGlobe()` uses a nonzero destination such as `Cartesian3.fromDegrees(0, 0, 2.5e7)`; setting the destination to `Cartesian3.ZERO` can break Cesium camera-changed handling.
 
 The NED widget uses the camera `viewMatrix` rotation, not a projection of the camera position. TF arrows and model orientation use the composed ENU/body quaternion; quaternion series are always read through `series.q`.
 
@@ -430,6 +438,7 @@ The NED widget uses the camera `viewMatrix` rotation, not a projection of the ca
 node tests/colormap.test.mjs
 node tests/buildings.test.mjs
 node tests/frontend_units.test.mjs
+node tests/plot3d.test.mjs
 
 # Parse every frontend ES module, recursively
 find app/static/js -name '*.js' | sort | while read f; do
@@ -445,9 +454,10 @@ done
 |---|---|
 | `tests/test_api.py` | Catalog shape and demo invariants; meta/index routes; NavSatFix and quaternion binary columns; scalar step/const behavior; orbit/lifetimes; unknown-topic 404; window clamping/decimation; ETag/304; text/event envelopes; SSE; bag download; valid/invalid upload; append-builder round trip; reload diff; watcher file-change detection |
 | `tests/test_ui_contract.py` | Required HTML IDs and control order; JS exports; plotting-tool inheritance/props; single backend import path; timeline hooks; tabs/pane hooks; plot/camera/colormap contracts; CI wiring; pure-module wiring; OSM buildings; inspector dispatch; CSS hooks; server routes; message package/demo bag; Dockerfile/CI packaging |
-| `tests/colormap.test.mjs` | Six LUTs, endpoints, clamping, interpolation, unknown-map fallback, degenerate ranges |
+| `tests/colormap.test.mjs` | Six presets, custom control points, linear/log mapping, RGB/HSV/Lab interpolation, inversion, discrete colors, special values, clamp/grow/manual ranges, scalar-bar primitives |
 | `tests/buildings.test.mjs` | Overpass query/bbox/output cap, at least four HTTPS mirrors, height rules, way/ring parsing, empty results, XML/HTML/JSON/error-remark failures |
 | `tests/frontend_units.test.mjs` | Pixel-aware axis steps, previous/next markers, camera HPR/local round trips and range clamping, YAML scalars/nesting/arrays |
+| `tests/plot3d.test.mjs` | Limits/ticks, rotation/perspective/zoom, twelve cube edges, hull boundary selection across rotations, retained-scene content, depth order, XML escaping, primitive-for-primitive Canvas/SVG coverage, and rotation-sensitive absolute SVG coordinates |
 
 The pytest UI contract tests are **source and packaging contract checks**, not a substitute for interactive browser verification. Browser checks remain important for Cesium/WebGL, layout, drag-and-drop, and canvas rendering.
 
@@ -458,7 +468,7 @@ The pytest UI contract tests are **source and packaging contract checks**, not a
 | Job | Details |
 |---|---|
 | `test` | Ubuntu, Python matrix **3.11, 3.12, 3.13, 3.14**; installs `requirements.txt`; runs `python -m pytest -q` and the UI contract suite verbosely |
-| `js-syntax` | Node 22; recursively runs `node --check` over `app/static/js`; runs all three Node unit suites |
+| `js-syntax` | Node 22; recursively runs `node --check` over `app/static/js`; runs all four Node unit suites |
 | `build-image` | Runs after both test jobs; uses buildx and GitHub Actions cache; builds the container; logs in/pushes to GHCR only for tags; lowercases the repository name for GHCR and tags `latest` plus the ref name |
 
 Workflow permissions are `contents: read`, `packages: write`, and `actions: read` (the latter is needed by the image job's `type=gha` cache). `requirements.txt` selects NumPy 2.5.5 on Python 3.12+ and 2.4.0 on older interpreters; test dependencies include `httpx2==2.18.0` and `pytest==9.2.0`.
@@ -487,7 +497,7 @@ When changing the bag schema or catalog, update `missionviz_msgs/msg/*.msg`, `ty
 
 - **One backend path:** do not add direct `fetch("/api…")` or `EventSource` calls outside `api.js`; `test_single_backend_import_path` enforces this.
 - **Keep the base tool acyclic:** subclasses extend `PlottingTool` at module evaluation. Use lazy imports for higher-level modules inside handlers.
-- **Keep pure helpers pure:** `timeutil.js`, `cammath.js`, `yaml.js`, `colormap.js`, and `mapview/osm.js` are directly imported by Node tests; do not add DOM/Cesium dependencies to them.
+- **Keep pure helpers pure:** `timeutil.js`, `cammath.js`, `yaml.js`, `colormap.js`, `scene.js`, `plot3d/plot3dmath.js`, `plot3d/scene3d.js`, and `mapview/osm.js` are directly imported by Node tests; do not add DOM/Cesium dependencies to them.
 - **Cesium 1.148 APIs:** use constructor-based imagery providers and load `Widgets/widgets.css` explicitly. ES modules are deferred; do not touch `Cesium` at module top level before the CDN/local script is ready—construct Cesium objects lazily inside functions.
 - **Viewer teardown:** detach tick handlers and destroy handlers/viewers safely during `renderViewports()`. A destroyed viewer's `.clock` getter may throw. Use `viewer.cesiumWidget.resize()` for resize.
 - **Camera math:** use `positionWC` and vector offsets for frame following; preserve offsets across loop wraps. Never use `Cartesian3.ZERO` as a camera destination. Use the camera `viewMatrix` for the NED widget.

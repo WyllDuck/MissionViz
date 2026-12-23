@@ -35,7 +35,9 @@ export function wireWatch() {
     if (state.autoRefresh && state.bagStatus === "stale") btn.click();
   });
   btn.addEventListener("click", async () => {
+    if (btn.classList.contains("busy")) return;
     btn.classList.add("busy");
+    btn.setAttribute("aria-busy", "true");
     setBagStatus("checking");
     try {
       const d = await reloadBag();
@@ -48,6 +50,7 @@ export function wireWatch() {
       showHint("reload failed: " + e.message);
     } finally {
       btn.classList.remove("busy");
+      btn.setAttribute("aria-busy", "false");
     }
   });
   statusButton?.addEventListener("click", () => {

@@ -1,30 +1,33 @@
 // PlottingTool — base class for every view/plot tool (plot2d, plot3d, mapview).
-//
-// The point of the class: specialist tools never call the backend directly and
-// never duplicate shared behavior. They get:
-//   - this.api.*            one import path to the server (api.js)
-//   - this.pane             the pane object they render into (state.panes entry)
-//   - shared settings UI    viewOptionsHtml()/wireViewOptions() below (export
-//                           buttons, selection mode, events overlay — subclass
-//                           adds axis limits via limitsHtml())
-// and they implement:
-//   - render(bodyEl)        draw the pane
-//   - update(t)             per-tick redraw (optional)
-//   - props(el)             the settings/inspector UI for THIS tool, shown when
-//                           the pane is selected (settings.js only dispatches)
-// NOTE: this module must stay acyclic at eval time (subclasses do
-// `class X extends PlottingTool`, which runs at module-eval time), so it only
-// statically imports api.js and state.js; renderViewports/exportPane are loaded
-// lazily inside the handlers below.
+// Specialist tools get one backend import path, shared export/selection/event
+// options, and ParaView-style scalar color mapping. This module must stay acyclic
+// at eval time: panes.js and exportpane.js are loaded lazily inside handlers.
 import * as api from "../api.js";
-import { state, findTopic, sampleScalar, isNumericTopic, topicKey } from "../state.js";
-import { LUT_NAMES, colorAt } from "./colormap.js";
+import { state, findTopic, sampleScalar, topicKey, topicUnitsStr } from "../state.js";
+import {
+  LUT_NAMES, LUT_LABELS, LUTS, INTERPOLATION_SPACES,
+  normalizeControlPoints, normalizeFraction, valueFromFraction,
+  resolveColorRange, colorForValue,
+} from "./colormap.js";
 
 function rerender() {
   return import("../panes.js").then((m) => m.renderViewports());
 }
 function exportPaneLazy(p, fmt) {
   return import("../exportpane.js").then((m) => m.exportPane(p, fmt));
+}
+function esc(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function rangeMode(cb) {
+  return cb.autoMode || (cb.auto === false ? "never" : "clamp");
+}
+function fmtValue(v) {
+  return Number.isFinite(v) ? Number(v.toFixed(6)).toString() : "";
+}
+function isColorDriverTopic(topic) {
+  const values = topic?.type === "scalar" ? topic.series?.v : null;
+  return !!values?.length && values.some((v) => typeof v === "number" && Number.isFinite(v));
 }
 
 export class PlottingTool {
@@ -46,7 +49,7 @@ export class PlottingTool {
       `<div class="prop-row"><span class="k">file</span><span class="v">` +
       `<button class="mini" data-exp="png" title="export this view as PNG">PNG</button> ` +
       `<button class="mini" data-exp="jpg" title="export this view as JPG (white background)">JPG</button>` +
-      (canCsvSvg ? ` <button class="mini" data-exp="csv" title="export the plotted data as CSV">CSV</button> <button class="mini" data-exp="svg" title="export the plot as SVG">SVG</button>` : "") +
+      (canCsvSvg ? ` <button class="mini" data-exp="csv" title="export the plotted data as CSV">CSV</button> <button class="mini" data-exp="svg" title="${p.type === "plot3d" ? "export the current 3D view as vector SVG" : "export the plot as SVG"}">SVG</button>` : "") +
       `</span></div>`;
     if (p.type === "globe") return h + this.colorByHtml(p);
     h +=
@@ -59,67 +62,228 @@ export class PlottingTool {
     return h;
   }
 
-  // ---- value-based point coloring (ParaView-style LUT), shared by all tools ----
-  // pane.colorBy = { topic: "part|name", map: "rainbow", auto: true, min, max } | null
+  // ---- ParaView-style scalar transfer function editor ----
+  // pane.colorBy = { topic, map, points?, interpolation, log, inverted, steps,
+  //                  autoMode: "clamp"|"grow"|"never", min, max,
+  //                  belowColor?, aboveColor?, nanColor?, showLegend } | null
   colorByHtml(p) {
     const cb = p.colorBy || null;
     const topics = [];
     for (const part of state.rec.parts)
       for (const t of part.topics)
-        if (t.type === "scalar" && isNumericTopic(t)) topics.push(topicKey(part.id, t.name));
-    let h = `<div class="prop-head">Color points by value</div>`;
+        if (isColorDriverTopic(t)) topics.push(topicKey(part.id, t.name));
+    let h = `<div class="prop-head">Color mapping (ParaView)</div>`;
     h +=
-      `<div class="prop-row"><span class="k">driver</span><select id="cb-topic" title="color the points by the values of this topic">` +
+      `<div class="prop-row"><span class="k">driver</span><select id="cb-topic" title="color points by the values of this scalar topic">` +
       `<option value="" ${!cb ? "selected" : ""}>— off —</option>` +
-      topics.map((k) => `<option value="${k}" ${cb && cb.topic === k ? "selected" : ""}>${k}</option>`).join("") +
+      topics.map((k) => `<option value="${esc(k)}" ${cb && cb.topic === k ? "selected" : ""}>${esc(k.replace("|", "/"))}</option>`).join("") +
       `</select></div>`;
-    if (cb) {
-      const auto = cb.auto !== false;
-      h +=
-        `<div class="prop-row"><span class="k">scheme</span><select id="cb-map" title="ParaView-style color scheme">` +
-        LUT_NAMES.map((m) => `<option value="${m}" ${cb.map === m ? "selected" : ""}>${m}</option>`).join("") +
-        `</select></div>` +
-        `<div class="prop-row"><span class="k">range</span>` +
-        `<label class="chk"><input type="checkbox" id="cb-auto" ${auto ? "checked" : ""} title="adapt min/max to the driver data"> auto</label>` +
-        `<input type="number" step="any" class="prop-input lim" id="cb-min" placeholder="min" value="${cb.min ?? ""}" ${auto ? "disabled" : ""}>` +
-        `<input type="number" step="any" class="prop-input lim" id="cb-max" placeholder="max" value="${cb.max ?? ""}" ${auto ? "disabled" : ""}></div>`;
-    }
+    if (!cb) return h;
+
+    const map = cb.map || "rainbow";
+    const mode = rangeMode(cb);
+    const range = colorRangeOf(p);
+    const points = normalizeControlPoints(cb.points || LUTS[map] || LUTS.rainbow);
+    const pointValue = (f) => valueFromFraction(f, range[0], range[1], !!cb.log);
+    h +=
+      `<div class="prop-row"><span class="k">preset</span><select id="cb-map" title="ParaView color preset">` +
+      LUT_NAMES.map((m) => `<option value="${m}" ${map === m ? "selected" : ""}>${LUT_LABELS[m] || m}</option>`).join("") +
+      `</select><button class="mini" id="cb-invert" aria-pressed="${!!cb.inverted}" title="invert the color transfer function">Invert</button></div>` +
+      `<div class="prop-row"><span class="k">interpolate</span><select id="cb-interpolation" title="color space used between control points">` +
+      INTERPOLATION_SPACES.map((s) => `<option value="${s}" ${(cb.interpolation || "rgb") === s ? "selected" : ""}>${s === "lab" ? "CIE Lab" : s.toUpperCase()}</option>`).join("") +
+      `</select></div>` +
+      `<div class="prop-row"><span class="k">mapping</span><label class="chk"><input type="checkbox" id="cb-log" ${cb.log ? "checked" : ""} title="logarithmic mapping; uses positive values only"> log scale</label>` +
+      `<input type="number" class="prop-input lim" id="cb-steps" min="0" max="256" step="1" value="${Math.max(0, +cb.steps || 0)}" title="number of discrete colors; 0 = smooth"> colors</div>` +
+      `<div class="prop-row"><span class="k">range</span><select id="cb-range-mode" title="clamp = exact data range · grow = expand only · never = manual range">` +
+      `<option value="clamp" ${mode === "clamp" ? "selected" : ""}>clamp to data</option>` +
+      `<option value="grow" ${mode === "grow" ? "selected" : ""}>grow only</option>` +
+      `<option value="never" ${mode === "never" ? "selected" : ""}>never (manual)</option>` +
+      `</select><button class="mini" id="cb-rescale" title="rescale the transfer function to the driver data range">Rescale</button></div>` +
+      `<div class="prop-row"><span class="k">min / max</span>` +
+      `<input type="number" step="any" class="prop-input lim" id="cb-min" value="${fmtValue(cb.min ?? range[0])}" ${mode !== "never" ? "disabled" : ""}>` +
+      `<input type="number" step="any" class="prop-input lim" id="cb-max" value="${fmtValue(cb.max ?? range[1])}" ${mode !== "never" ? "disabled" : ""}></div>` +
+      `<canvas id="cb-preview" class="cm-preview" width="260" height="32" aria-label="color transfer function preview"></canvas>` +
+      `<div class="prop-head">Transfer function control points</div>` +
+      `<div class="cm-point-head"><span>data value</span><span>color</span><span></span></div><div id="cb-points">` +
+      points.map((pt, i) =>
+        `<div class="cm-point-row" data-point="${i}">` +
+        `<input type="number" step="any" class="prop-input" data-cp-value="${i}" value="${fmtValue(pointValue(pt[0]))}" ${i === 0 || i === points.length - 1 ? "disabled" : ""} title="${i === 0 || i === points.length - 1 ? "end points define the range; edit min/max above" : "move this control point"}">` +
+        `<input type="color" data-cp-color="${i}" value="${pt[1]}" title="control point color">` +
+        `<button class="mini" data-cp-delete="${i}" ${i === 0 || i === points.length - 1 ? "disabled" : ""} title="delete control point">✕</button></div>`
+      ).join("") +
+      `</div><div class="prop-row"><span class="k"></span><button class="mini" id="cb-add-point" title="insert a control point in the largest gap">+ point</button>` +
+      `<button class="mini" id="cb-reset-points" title="discard custom points and reload the preset">Reset preset</button></div>`;
+
+    const special = (prop, label) => {
+      const id = prop.replace("Color", "");
+      const color = cb[prop] || (prop === "nanColor" ? "#808080" : prop === "belowColor" ? "#3b4cc0" : "#b40426");
+      return `<div class="prop-row"><span class="k">${label}</span><label class="chk"><input type="checkbox" id="cb-${id}-on" ${cb[prop] ? "checked" : ""}> use</label>` +
+        `<input type="color" id="cb-${id}-color" value="${color}" ${cb[prop] ? "" : "disabled"} title="${label} color"></div>`;
+    };
+    h += special("belowColor", "below range") + special("aboveColor", "above range") + special("nanColor", "NaN");
+    if (p.type !== "globe")
+      h += `<div class="prop-row"><span class="k">legend</span><label class="chk"><input type="checkbox" id="cb-show-legend" ${cb.showLegend !== false ? "checked" : ""}> scalar bar on plot</label></div>`;
+    h += `<div class="hint">Control points use the mapped data range. Log scale uses positive, non-zero values. End points stay at the range bounds; Rescale adjusts the whole function.</div>`;
     return h;
   }
+
   wireColorBy(el, p) {
     const sel = el.querySelector("#cb-topic");
     if (!sel) return;
+    const drawPreview = () => {
+      const canvas = el.querySelector("#cb-preview");
+      if (!canvas || !p.colorBy) return;
+      const ctx = canvas.getContext("2d");
+      const range = colorRangeOf(p);
+      const n = 130;
+      for (let i = 0; i < n; i++) {
+        const f = i / (n - 1);
+        const value = valueFromFraction(f, range[0], range[1], !!p.colorBy.log);
+        ctx.fillStyle = colorForValue(value, range, p.colorBy);
+        ctx.fillRect((i * canvas.width) / n, 0, canvas.width / n + 1, canvas.height);
+      }
+    };
+    const refresh = (structure = false) => {
+      const pending = rerender();
+      if (structure && state.selPane?.tool?.props) state.selPane.tool.props(el);
+      else drawPreview();
+      return pending;
+    };
+    const cb = () => p.colorBy;
+
     sel.addEventListener("change", () => {
       if (!sel.value) p.colorBy = null;
-      else p.colorBy = { topic: sel.value, map: (p.colorBy && p.colorBy.map) || "rainbow", auto: true, min: undefined, max: undefined };
-      rerender();
-      // re-render the props so the scheme/range controls appear/disappear
-      if (state.selPane && state.selPane.tool && state.selPane.tool.props) state.selPane.tool.props(el);
+      else {
+        const old = p.colorBy;
+        p.colorBy = {
+          topic: sel.value,
+          map: old?.map || "rainbow",
+          interpolation: old?.interpolation || "rgb",
+          autoMode: "clamp", auto: true,
+          log: false, steps: 0, showLegend: true,
+        };
+      }
+      refresh(true);
     });
-    const map = el.querySelector("#cb-map");
-    if (map)
-      map.addEventListener("change", () => {
-        if (p.colorBy) { p.colorBy.map = map.value; rerender(); }
-      });
-    const auto = el.querySelector("#cb-auto");
-    const mn = el.querySelector("#cb-min");
-    const mx = el.querySelector("#cb-max");
-    const applyRange = () => {
-      if (!p.colorBy) return;
-      p.colorBy.auto = auto.checked;
-      p.colorBy.min = parseFloat(mn.value);
-      p.colorBy.max = parseFloat(mx.value);
-      mn.disabled = auto.checked;
-      mx.disabled = auto.checked;
-      rerender();
+    if (!p.colorBy) return;
+
+    el.querySelector("#cb-map")?.addEventListener("change", (e) => {
+      cb().map = e.target.value;
+      cb().points = null;
+      cb().inverted = false;
+      refresh(true);
+    });
+    el.querySelector("#cb-invert")?.addEventListener("click", (e) => {
+      cb().inverted = !cb().inverted;
+      e.currentTarget.setAttribute("aria-pressed", String(!!cb().inverted));
+      refresh(false);
+    });
+    el.querySelector("#cb-interpolation")?.addEventListener("change", (e) => {
+      cb().interpolation = e.target.value;
+      refresh(false);
+    });
+    el.querySelector("#cb-log")?.addEventListener("change", (e) => {
+      cb().log = e.target.checked;
+      if (cb().log) { cb().autoMode = "clamp"; cb().auto = true; }
+      refresh(true);
+    });
+    el.querySelector("#cb-steps")?.addEventListener("change", (e) => {
+      cb().steps = Math.max(0, Math.min(256, Math.floor(+e.target.value || 0)));
+      refresh(false);
+    });
+    el.querySelector("#cb-range-mode")?.addEventListener("change", (e) => {
+      const current = colorRangeOf(p);
+      cb().autoMode = e.target.value;
+      cb().auto = cb().autoMode !== "never";
+      if (cb().autoMode !== "clamp") { cb().min = current[0]; cb().max = current[1]; }
+      refresh(true);
+    });
+    el.querySelector("#cb-rescale")?.addEventListener("click", () => {
+      cb().autoMode = "clamp";
+      cb().auto = true;
+      cb().min = undefined;
+      cb().max = undefined;
+      refresh(true);
+    });
+    const applyManualRange = () => {
+      const mn = el.querySelector("#cb-min"), mx = el.querySelector("#cb-max");
+      const lo = parseFloat(mn.value), hi = parseFloat(mx.value);
+      mx.setCustomValidity(Number.isFinite(lo) && Number.isFinite(hi) && hi <= lo ? "max must be greater than min" : "");
+      if (!mx.checkValidity()) { mx.reportValidity(); return; }
+      cb().autoMode = "never";
+      cb().auto = false;
+      cb().min = lo;
+      cb().max = hi;
+      refresh(true);
     };
-    if (auto) auto.addEventListener("change", applyRange);
-    if (mn) mn.addEventListener("change", applyRange);
-    if (mx) mx.addEventListener("change", applyRange);
+    el.querySelector("#cb-min")?.addEventListener("change", applyManualRange);
+    el.querySelector("#cb-max")?.addEventListener("change", applyManualRange);
+
+    const ensurePoints = () => (cb().points = normalizeControlPoints(cb().points || LUTS[cb().map] || LUTS.rainbow));
+    el.querySelectorAll("[data-cp-color]").forEach((input) => input.addEventListener("change", () => {
+      const pts = ensurePoints();
+      pts[+input.dataset.cpColor][1] = input.value;
+      refresh(false);
+    }));
+    el.querySelectorAll("[data-cp-value]").forEach((input) => input.addEventListener("change", () => {
+      const pts = ensurePoints();
+      const i = +input.dataset.cpValue;
+      if (i <= 0 || i >= pts.length - 1) return;
+      const range = colorRangeOf(p);
+      let f = normalizeFraction(parseFloat(input.value), range[0], range[1], !!cb().log);
+      if (!Number.isFinite(f)) { refresh(true); return; }
+      f = Math.max(pts[i - 1][0] + 1e-6, Math.min(pts[i + 1][0] - 1e-6, f));
+      pts[i][0] = f;
+      refresh(true);
+    }));
+    el.querySelectorAll("[data-cp-delete]").forEach((button) => button.addEventListener("click", () => {
+      const pts = ensurePoints();
+      const i = +button.dataset.cpDelete;
+      if (i > 0 && i < pts.length - 1) pts.splice(i, 1);
+      refresh(true);
+    }));
+    el.querySelector("#cb-add-point")?.addEventListener("click", () => {
+      const pts = ensurePoints();
+      let at = 1, gap = -1;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const d = pts[i + 1][0] - pts[i][0];
+        if (d > gap) { gap = d; at = i + 1; }
+      }
+      const f = (pts[at - 1][0] + pts[at][0]) / 2;
+      const range = colorRangeOf(p);
+      const value = valueFromFraction(f, range[0], range[1], !!cb().log);
+      const color = colorForValue(value, range, { ...cb(), points: pts, inverted: false, steps: 0 });
+      pts.splice(at, 0, [f, color]);
+      refresh(true);
+    });
+    el.querySelector("#cb-reset-points")?.addEventListener("click", () => {
+      cb().points = null;
+      refresh(true);
+    });
+
+    for (const [prop, id] of [["belowColor", "below"], ["aboveColor", "above"], ["nanColor", "nan"]]) {
+      const on = el.querySelector(`#cb-${id}-on`);
+      const color = el.querySelector(`#cb-${id}-color`);
+      if (!on || !color) continue;
+      const apply = () => {
+        cb()[prop] = on.checked ? color.value : null;
+        color.disabled = !on.checked;
+        refresh(false);
+      };
+      on.addEventListener("change", apply);
+      color.addEventListener("change", apply);
+    }
+    el.querySelector("#cb-show-legend")?.addEventListener("change", (e) => {
+      cb().showLegend = e.target.checked;
+      refresh(false);
+    });
+    drawPreview();
   }
+
   driverTopic(p) { return driverTopicOf(p); }
   colorRange(p) { return colorRangeOf(p); }
   colorFor(p, t) { return colorForPane(p, t); }
+  driverTitle(p) { return driverTitleOf(p); }
 
   wireViewOptions(el, p) {
     el.querySelectorAll("[data-exp]").forEach((b) =>
@@ -151,21 +315,33 @@ export function colorRangeOf(pane) {
   const cb = pane.colorBy;
   const drv = driverTopicOf(pane);
   if (!cb || !drv || !drv.series || !drv.series.v) return [0, 1];
-  if (cb.auto !== false) {
-    const v = drv.series.v;
-    let mn = Infinity, mx = -Infinity;
-    for (let i = 0; i < v.length; i++) { if (v[i] < mn) mn = v[i]; if (v[i] > mx) mx = v[i]; }
-    return [mn, mx];
+  const values = drv.series.v;
+  let key = [cb.topic, rangeMode(cb), cb.auto, cb.min, cb.max, cb.log].join("|");
+  if (pane._colorRangeValues === values && pane._colorRangeKey === key && pane._colorRange) return pane._colorRange;
+  const range = resolveColorRange(cb, values);
+  if (rangeMode(cb) === "grow") {
+    cb.min = range[0]; cb.max = range[1];
+    key = [cb.topic, rangeMode(cb), cb.auto, cb.min, cb.max, cb.log].join("|");
   }
-  return [cb.min ?? 0, cb.max ?? 1];
+  pane._colorRangeValues = values;
+  pane._colorRangeKey = key;
+  pane._colorRange = range;
+  return range;
 }
-// css color for the driver value at time t (null driver -> null = use default color)
+export function driverTitleOf(pane) {
+  const cb = pane.colorBy;
+  const drv = driverTopicOf(pane);
+  if (!cb || !drv) return "";
+  const units = topicUnitsStr(drv, cb.topic);
+  return cb.topic.replace("|", "/") + (units ? ` [${Array.isArray(units) ? units.join(",") : units}]` : "");
+}
+// CSS color for the driver value at time t (null driver -> null = default color).
 export function colorForPane(pane, t) {
   const cb = pane.colorBy;
   const drv = driverTopicOf(pane);
-  if (!cb || !drv) return null;
+  if (!cb || !drv || !drv.series) return null;
   const v = sampleScalar(drv, t);
-  if (v == null || !Number.isFinite(v)) return null;
-  const [mn, mx] = colorRangeOf(pane);
-  return colorAt(cb.map || "rainbow", v, mn, mx);
+  if (v == null) return null;
+  if (!Number.isFinite(v)) return cb.nanColor || null;
+  return colorForValue(v, colorRangeOf(pane), cb);
 }

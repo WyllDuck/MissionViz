@@ -53,6 +53,8 @@ jobs:
         run: node tests/buildings.test.mjs
       - name: frontend unit tests (timeutil / cammath / yaml, node)
         run: node tests/frontend_units.test.mjs
+      - name: 3D projection / cube / vector-scene unit tests (node)
+        run: node tests/plot3d.test.mjs
 
   build-image:
     name: Build container image

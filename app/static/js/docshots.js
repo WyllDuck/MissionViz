@@ -44,9 +44,10 @@ function globePane() {
   return state.panes.find((p) => p.type === "globe" && p.viewer) || null;
 }
 
-// renderViewports()/rewireClock() starts playback; captures must not advance
-// during the render settle delay, so pause every real/fallback clock explicitly.
+// Captures must not advance during the render settle delay, so pause every
+// real/fallback clock and record the same intended state used by rewireClock().
 function pauseClocks() {
+  state.playing = false;
   const clocks = new Set();
   if (state.master?.clock) clocks.add(state.master.clock);
   if (state.fallbackClock) clocks.add(state.fallbackClock);
@@ -100,8 +101,8 @@ const SHOTS = {
     hideToast();
   },
 
-  // Figure 4 — 3D plot: three numeric topics as the green/blue/red axes
-  // (drop order), current-time ring at T+480.2 s.
+  // Figure 4 — 3D plot: three numeric topics as green/blue/red cube-boundary
+  // axes (drop order) with names/units, current-time ring at T+480.2 s.
   async plot3d() {
     setPanes([
       { type: "globe" },

@@ -182,6 +182,7 @@ function anchorPos(pane, t) {
 //   'attach'  — camera rigidly attached to the anchor's BODY frame (ENU ∘ TF):
 //               if the object turns, the camera turns with it
 //   'frozen'  — camera pose frozen at its current position/orientation
+//   'free'    — independent camera (used by Home/Top); follow never reasserts it
 // On top of those, per pane:
 //   camLookAt — while fixed to the anchor, point the camera's orientation at a
 //               SECOND object (its position stays glued to the anchor)
@@ -189,7 +190,7 @@ function anchorPos(pane, t) {
 //               current view direction; works standalone (orbit/free) too
 function followNow() {
   for (const p of globePanes()) {
-    if (p.camMode === "frozen") continue;
+    if (p.camMode === "frozen" || p.camMode === "free") continue;
     applyCamera(p);
     // initial framing when engaging plain orbit-follow
     if (p.camMode === "follow" && !p.camLookAt && !(p.camRot && p.camRot.on)) {
@@ -209,7 +210,7 @@ function followNow() {
 
 function followTick() {
   for (const p of globePanes()) {
-    if (p.camMode === "frozen") continue; // frozen: camera pose untouched
+    if (p.camMode === "frozen" || p.camMode === "free") continue; // camera pose untouched
     applyCamera(p);
   }
 }
@@ -250,6 +251,10 @@ function frameInAnchor(F, lp) {
 function applyCamera(pane) {
   const v = pane.viewer;
   if (!v) return;
+  if (pane.camMode === "free") {
+    if (v.trackedEntity) v.trackedEntity = undefined;
+    return;
+  }
   const t = state.currentT || 0;
   const anchor = anchorPartId(pane);
   const earthSel = [...state.selection].includes("earth") && !(pane.camAttach && state.partProps[pane.camAttach]);

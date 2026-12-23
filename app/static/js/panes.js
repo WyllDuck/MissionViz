@@ -1,6 +1,6 @@
 import { state, nextPaneId, globePanes, findTopic, isNumericTopic, showHint, topicKey, topicUnitsStr } from './state.js';
 import { fitPane, followNow, selectionPoints, avgOf, frameGlobe, applyEntityVisibility } from './selection.js';
-import { frameAllTracks, drawNED } from './plotting_tools/mapview/view3d.js';
+import { frameIsometric, drawNED } from './plotting_tools/mapview/view3d.js';
 import { destroyCanvasGlobe } from './plotting_tools/mapview/canvas_globe.js';
 import { destroyLeafletMap } from './plotting_tools/mapview/leaflet_map.js';
 import { Plot2DTool } from './plotting_tools/plot2d/plot2d.js';
@@ -29,6 +29,9 @@ function makeProfilePane() {
 }
 
 function renderViewports() {
+  try {
+    if (state.master?.clock) state.playing = state.master.clock.shouldAnimate;
+  } catch (_) { /* an already-destroyed master clock must not block teardown */ }
   if (state.master && state.tickHandler) {
     try {
       state.master.clock.onTick.removeEventListener(state.tickHandler);
@@ -110,7 +113,7 @@ function renderViewports() {
     el.className = "pane";
     el.innerHTML =
       `<div class="pane-head"><span class="pane-title"></span>` +
-      `<span class="pane-actions"><button class="pane-btn revert" title="Show the 3D globe in this pane">3D</button>` +
+      `<span class="pane-actions">` +
       `<button class="pane-btn float" title="Float this view over the globe (press again to dock it back)">⤢</button>` +
       `<button class="pane-btn close" title="Close this pane">✕</button></span></div><div class="pane-body"></div>`;
     const title = el.querySelector(".pane-title");
@@ -120,7 +123,6 @@ function renderViewports() {
     p.tool = new TOOLS[p.type](p); // the tool instance for this pane
     if (p.type === "globe") {
       title.textContent = "3D view";
-      el.querySelector(".revert").style.display = "none";
       el.querySelector(".float").style.display = "none";
       p.camMode = p.camMode || "follow";
       p.opts = p.opts || { labels: true, traces: true, points: true, frames: state.showTF };
@@ -180,11 +182,12 @@ function renderViewports() {
         }
         p.syncCamBtns();
       });
-      // bottom-center view tabs (Home / Top view / Orbit) + KSP-style option chips
+      // bottom-center view tabs (isometric Home / Top view / Orbit) + option chips
       const vt = document.createElement("div");
       vt.className = "view-tabs";
       vt.innerHTML =
-        `<button data-v="home" title="Frame all tracks">Home</button>` +
+        `<button data-v="home" class="home-view" title="Isometric home view — frame all tracks (45° heading, 35.264° pitch)" aria-label="Isometric home view">` +
+        `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 10v10h13V10M9 20v-6h6v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Iso</span></button>` +
         `<button data-v="top" title="Top-down view over the selection (or the globe)">Top view</button>` +
         `<button data-v="orbit" title="Orbit the selected part">Orbit</button>` +
         `<span class="vt-sep"></span>` +
@@ -195,12 +198,12 @@ function renderViewports() {
       el.appendChild(vt);
       p.viewTabs = vt;
       vt.querySelector('[data-v="home"]').addEventListener("click", () => {
-        p.viewer.trackedEntity = undefined;
-        frameAllTracks(p.viewer);
+        releaseCamera(p);
+        frameIsometric(p.viewer);
         setVTActive(p, "home");
       });
       vt.querySelector('[data-v="top"]').addEventListener("click", () => {
-        p.viewer.trackedEntity = undefined;
+        releaseCamera(p);
         const want = state.selection.size ? selectionPoints(state.currentT) : null;
         if (want && !want.earth && want.pts.length)
           p.viewer.camera.lookAt(avgOf(want.pts), new Cesium.HeadingPitchRange(0, -Math.PI / 2, 3e6));
@@ -254,7 +257,6 @@ function renderViewports() {
       }
     } else if (p.type === "plot3d") {
       title.textContent = `3D plot (${(p.axes || []).length}/3 axes)`;
-      el.querySelector(".revert").style.display = "";
       p.tool.render(body); // Plot3DTool -> buildPlot3dInto
     } else {
       title.textContent = plotTitle(p);
@@ -262,16 +264,6 @@ function renderViewports() {
     }
     el.querySelector(".close").style.display = state.panes.length > 1 ? "" : "none";
     el.querySelector(".close").addEventListener("click", () => closePane(p));
-    el.querySelector(".revert").addEventListener("click", () => {
-      if (p.type !== "globe") {
-        p.type = "globe";
-        p.series = null;
-        p.axes = null;
-        p.mode = null;
-        p.xy = null;
-        renderViewports();
-      }
-    });
     el.querySelector(".float").addEventListener("click", () => (p.floating ? dockPane(p) : floatPane(p)));
     // clicking a pane's header selects it -> the inspector shows THIS TOOL's
     // own settings UI (pane.tool.props), dispatched by settings.js
@@ -308,6 +300,19 @@ function renderViewports() {
   rewireClock();
   followNow();
   saveTabs(); // persist the active tab's pane layout
+}
+
+function releaseCamera(p) {
+  p.camMode = "free";
+  p.frozenFrame = null;
+  p.camLookAt = null;
+  p._camOff = null;
+  if (p.camRot) p.camRot.on = false;
+  if (p.viewer?.trackedEntity) p.viewer.trackedEntity = undefined;
+  // Follow/attach modes use lookAtTransform; Home/Top must frame in world ECEF,
+  // not inside a stale anchor frame left by one of those modes.
+  if (p.viewer) p.viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+  p.syncCamBtns?.();
 }
 
 function setVTActive(p, v) {

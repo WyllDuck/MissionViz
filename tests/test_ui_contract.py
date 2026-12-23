@@ -22,12 +22,14 @@ def test_index_shell_elements():
     html = read(STATIC / "index.html")
     for el in ['id="app"', 'id="topbar"', 'id="transport"', 'id="tabbar"', 'id="viewports"', 'id="sidebar"',
                'id="sec-general"', 'id="props"', 'id="timeline"', 'id="hud"',
-               'id="btn-refresh"', 'id="chk-autorefresh"', 'id="status"',
+               'id="btn-refresh"', 'id="chk-autorefresh"', 'id="status"', 'id="bag-status"',
                'id="btn-play"', 'id="btn-skip-prev"', 'id="btn-skip-next"',
                'id="btn-reset"', 'id="btn-end"', 'id="btn-loop"',
                'id="sel-rate"', 'id="sel-mode"', 'id="inp-time"', 'id="file-input"']:
         assert el in html, f"index.html missing {el}"
     assert 'id="brand"' not in html, "the top-bar MissionViz brand/logo must stay removed"
+    assert 'class="status-label"' in html and 'class="reload-icon"' in html and 'class="reload-stop"' in html
+    assert 'id="btn-refresh" class="bottom-icon" type="button" title="Reimport the ROS bag from disk — keeps panes, plots, and selections" aria-label="Reload ROS bag" aria-busy="false"' in html
 
     topbar = html.split('<div id="topbar">', 1)[1].split('<div id="tabbar">', 1)[0]
     bottombar = html.split('<div id="bottombar"', 1)[1].split('<input id="inp-time"', 1)[0]
@@ -56,10 +58,18 @@ def test_transport_layout_contract():
     assert 'state.mode === "loop" ? "once" : "loop"' in toolbar
     assert "syncModeControls" in toolbar and '"aria-pressed"' in toolbar
     assert 'localStorage.setItem("mviz-mode", state.mode)' in toolbar
+    assert "function togglePlayback()" in toolbar
+    assert 'e.code !== "Space"' in toolbar and "e.preventDefault()" in toolbar
+    assert "input, textarea, select, button, a, [contenteditable='true']" in toolbar
+    assert 'document.getElementById("btn-play").addEventListener("click", togglePlayback)' in toolbar
+    assert "state.playing = !state.master.clock.shouldAnimate" in toolbar
+    assert "if (state.master?.clock) state.playing = state.master.clock.shouldAnimate" in read(JS / "panes.js")
 
     clock = read(JS / "clock.js")
     assert "playButton.dataset.playing = String(clock.shouldAnimate)" in clock
     assert "playButton.textContent" not in clock  # SVG play/pause icons must not be erased
+    assert 'Pause (Space)' in clock and 'Play (Space)' in clock
+    assert "c.shouldAnimate = state.playing !== false" in clock  # pause survives pane/bag rebuilds
     assert "T+ ${t.toFixed(1)} s · ${Math.abs(clock.multiplier)}×" in clock
 
     menubar = read(JS / "menubar.js")
@@ -173,7 +183,9 @@ def test_timebar_dom_hooks():
 
 def test_tabs_and_panes_hooks():
     assert "tab-add" in read(JS / "tabs.js")
-    assert "vp-empty" in read(JS / "panes.js")  # empty-tab drop placeholder
+    panes = read(JS / "panes.js")
+    assert "vp-empty" in panes  # empty-tab drop placeholder
+    assert "pane-btn revert" not in panes and "Show the 3D globe in this pane" not in panes
     assert "saveViewConfig" in read(JS / "tabs.js")
     menubar = read(JS / "menubar.js")
     assert "Save view config" in menubar
@@ -188,12 +200,32 @@ def test_tabs_and_panes_hooks():
 def test_plot_features():
     p2 = read(JS / "plotting_tools" / "plot2d" / "plot2d.js")
     assert "overlayPlugin" in p2 and "applyLimits" in p2 and 'mode === "xy"' in p2
+    assert "colorbarPlugin" in p2 and "colorLegendPrimitives" in p2
     p3 = read(JS / "plotting_tools" / "plot3d" / "plot3d.js")
     assert "limits3" in p3 and "showEvents" in p3 and "inSel" in p3
-    # events on the 3D plot are labeled with their names
-    assert "ev.name" in p3 and "fillText(ev.name" in p3
+    assert "buildPlot3dScene" in p3 and "drawPrimitives" in p3 and "topicUnitsStr" in p3
+    scene = read(JS / "plotting_tools" / "plot3d" / "scene3d.js")
+    assert "event.name" in scene and "selectAxisEdges" in scene and "addCube" in scene
+    math = read(JS / "plotting_tools" / "plot3d" / "plot3dmath.js")
+    assert "export function cubeEdges" in math and "export function createCamera" in math
+    assert "export function convexHull" in math and "export function axisTicks" in math
     view3d = read(JS / "plotting_tools" / "mapview" / "view3d.js")
     assert "preserveDrawingBuffer: true" in view3d  # PNG/JPG export of the globe
+
+
+def test_plot3d_svg_is_current_vector_scene():
+    """3D SVG must use the live projected scene, not the legacy flat chart."""
+    export = read(JS / "exportpane.js")
+    assert "function exportPlot3dSvg" in export
+    assert "p._draw3d ? p._draw3d() : p._scene3d" in export
+    assert "sceneToSvg(scene)" in export
+    assert 'if (p.type === "plot3d") exportPlot3dSvg(p);' in export
+    renderer = read(JS / "plotting_tools" / "scene.js")
+    assert "export function sceneToSvg" in renderer
+    assert 'data-missionviz-vector="true"' in renderer
+    assert "<image" not in renderer
+    # The fixed 900×560 exporter is only for 2D; 3D branches away before it.
+    assert export.index("function exportPlot3dSvg") < export.index("const W = 900, H = 560")
 
 
 def test_camera_follow_contract():
@@ -203,8 +235,8 @@ def test_camera_follow_contract():
     # follow fix: positions are clamped to the topic's [t_start, t_end] so dead
     # parts freeze at their last sample instead of dropping the follow
     assert "partPositionAt" in sel and "Math.max(pos.t_start, Math.min(pos.t_end, t))" in sel
-    # camera modes: follow / frame (ENU) / attach (body frame, turns with object) / frozen
-    for hook in ['"attach"', "partTFQuat(anchor, t)", "camLookAt", "camRot", "anchorPartId", "lookAtTransform(camF)"]:
+    # camera modes: free / follow / frame (ENU) / attach (body) / frozen
+    for hook in ['"attach"', '"free"', "partTFQuat(anchor, t)", "camLookAt", "camRot", "anchorPartId", "lookAtTransform(camF)"]:
         assert hook in sel, f"selection.js missing camera hook {hook}"
     # body-frame quaternion helper lives in state.js and is exported
     st = read(JS / "state.js")
@@ -227,13 +259,18 @@ def test_colormap_feature():
     for name in ["rainbow", "grayscale", "heat", "coolwarm", "viridis", "magma"]:
         assert f'"{name}"' in cm, f"LUT {name} missing"
     assert "export function colorAt" in cm and "export const LUT_NAMES" in cm
+    for hook in ["colorForValue", "resolveColorRange", "normalizeControlPoints", "colorLegendPrimitives", "interpolateColor"]:
+        assert hook in cm, f"colormap.js missing {hook}"
     base = read(JS / "plotting_tools" / "plotting_tool.js")
-    for hook in ["colorByHtml", "wireColorBy", "colorForPane", "cb-topic", "cb-map", "cb-auto"]:
+    for hook in ["colorByHtml", "wireColorBy", "colorForPane", "cb-topic", "cb-map", "cb-range-mode",
+                 "cb-log", "cb-interpolation", "cb-points", "cb-invert", "cb-show-legend"]:
         assert hook in base, f"plotting_tool.js missing {hook}"
-    # all three view types apply the driver coloring
+    assert "resolveColorRange(cb, values)" in base and "colorForValue(v, colorRangeOf(pane), cb)" in base
+    # all three view types apply the driver coloring; plots also show a scalar bar
     assert "colorForPane" in read(JS / "plotting_tools" / "plot2d" / "plot2d.js")
     assert "colorForPane" in read(JS / "plotting_tools" / "plot3d" / "plot3d.js")
     assert "colorForPane" in read(JS / "plotting_tools" / "mapview" / "view3d.js")
+    assert "colorLegendPrimitives" in read(JS / "plotting_tools" / "plot3d" / "scene3d.js")
     # colorBy persists in tab configs / YAML export
     assert '"colorBy"' in read(JS / "tabs.js")
     # CI runs the LUT unit tests with node
@@ -247,9 +284,9 @@ def test_ci_runs_all_test_suites():
     ci = read(ROOT / ".github" / "workflows" / "ci.yml")
     assert "pytest -q" in ci and "3.11" in ci and "3.14" in ci  # matrix
     assert "find app/static/js -name '*.js'" in ci and "node --check" in ci  # recursive syntax check
-    for t in ["tests/colormap.test.mjs", "tests/buildings.test.mjs", "tests/frontend_units.test.mjs"]:
+    for t in ["tests/colormap.test.mjs", "tests/buildings.test.mjs", "tests/frontend_units.test.mjs", "tests/plot3d.test.mjs"]:
         assert t in ci, f"ci.yml does not run {t}"
-    for t in ["colormap.test.mjs", "buildings.test.mjs", "frontend_units.test.mjs"]:
+    for t in ["colormap.test.mjs", "buildings.test.mjs", "frontend_units.test.mjs", "plot3d.test.mjs"]:
         assert (ROOT / "tests" / t).exists(), f"tests/{t} missing"
 
 
@@ -284,6 +321,10 @@ def test_camera_ui_extra_hooks():
     panes = read(JS / "panes.js")
     for act in ['data-act="fit"', 'data-act="frame"', 'data-act="attach"', 'data-act="freeze"']:
         assert act in panes, f"panes.js missing pane-tool {act}"
+    assert 'data-v="home" class="home-view"' in panes and "frameIsometric(p.viewer)" in panes
+    assert "function releaseCamera" in panes and "Cesium.Matrix4.IDENTITY" in panes
+    assert "function frameIsometric" in v3 and "Math.atan(1 / Math.sqrt(2))" in v3
+    assert '<option value="free"' in v3
     # timebar: playhead time pill clamp + resize re-render + topbar skip buttons maintained
     tb = read(JS / "timebar.js")
     assert "ph-time" in tb and "minX" in tb and "maxX" in tb  # pill clamped into the lane
@@ -356,6 +397,27 @@ def test_css_hooks():
     assert m and "margin-left: auto" in m.group(1) and "font-style: italic" in m.group(1)
     # darker TIME row than segments/events
     assert "var(--accent) 18%" in css
+
+
+def test_recording_status_and_reload_feedback():
+    html = read(STATIC / "index.html")
+    css = read(STATIC / "style.css")
+    activity = read(JS / "activitybar.js")
+    watch = read(JS / "watch.js")
+    assert 'class="status-label"' in html and 'class="reload-icon"' in html and 'class="reload-stop"' in html
+    for label in ["Bag current", "Bag changed", "Bag error", "Reloading"]:
+        assert label in activity
+    assert "btn.setAttribute(\"aria-busy\", \"true\")" in watch
+    assert "btn.setAttribute(\"aria-busy\", \"false\")" in watch
+    assert "#btn-refresh:active .reload-icon" in css and "#btn-refresh.busy .reload-icon" in css
+    assert "#btn-refresh:active .reload-stop" in css and "#btn-refresh.busy .reload-stop" in css
+    assert "mviz-spin" not in css
+    for color in ["#25df68", "#ff4d4d", "#4ade80", "#f87171"]:
+        assert color in css, f"bright bag status color {color} missing"
+    status_rule = re.search(r"#bottombar \.bottom-status\s*\{([^}]*)\}", css, re.S)
+    assert status_rule and "height: 24px" in status_rule.group(1)
+    assert "max-width: min(190px, 28vw)" in status_rule.group(1)
+    assert "text-overflow: ellipsis" in css and "@media (max-width: 800px)" in css
 
 
 # ---------------- server routes / packaging ----------------

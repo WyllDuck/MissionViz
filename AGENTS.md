@@ -43,11 +43,15 @@ container. Post-processing only — no simulation, no live streams, no control.
 │   ├── general.js                    # general config UI (shown for inspector kind "general", selected via Settings → General settings)
 │   ├── timebar.js                    # timeline (its own file) + owns time/part/topic inspector UIs; imports api.js
 │   ├── tabs.js                       # view tabs (tab bar, mviz-tabs persistence, YAML view-config export, tab props UI)
-│   ├── exportpane.js                 # per-pane export: PNG/JPG (all panes), CSV/SVG (plots)
+│   ├── exportpane.js                 # PNG/JPG/CSV + 2D SVG + exact current-scene 3D vector SVG
 │   └── plotting_tools/               # one folder per view type; each tool class owns render + its settings UI (props)
-│       ├── plotting_tool.js          #   class PlottingTool — base: this.api (api.js), shared view options (export/selMode/events)
-│       ├── plot2d/plot2d.js          #   class Plot2DTool  (curves/xy/limits x,y,y1 + props)
-│       ├── plot3d/plot3d.js          #   class Plot3DTool  (axes/limits3 + props)
+│       ├── plotting_tool.js          #   PlottingTool base + shared options + ParaView transfer-function editor
+│       ├── colormap.js               #   pure transfer functions/ranges/interpolation/scalar-bar primitives
+│       ├── scene.js                  #   shared Canvas2D primitives + vector SVG serializer
+│       ├── plot2d/plot2d.js          #   Plot2DTool (curves/xy/limits + scalar-bar plugin + props)
+│       ├── plot3d/plot3d.js          #   Plot3DTool (interaction/limits3/props + retained-scene redraw)
+│       ├── plot3d/plot3dmath.js      #   pure limits/ticks/rotation/perspective/cube-hull math
+│       ├── plot3d/scene3d.js         #   pure matplotlib-style cube/axes/data/legend scene builder
 │       └── mapview/view3d.js         #   class MapViewTool (globe; Cesium)
 │   ├── state.js                      # shared mutable `state` + helpers (colors, topics, shapes, hints)
 │   ├── ctxmenu.js                    # right-click context menu (+ color picker rows)
@@ -63,10 +67,11 @@ container. Post-processing only — no simulation, no live streams, no control.
 │   └── package.json                  # {"type":"module"} so `node --check` parses the modules as ESM
 ├── tests/test_api.py                 # pytest: bag API tests (TestClient) — windows, decimation, ETag/304, upload/reload/watch
 ├── tests/test_ui_contract.py         # pytest: requirements contract (DOM/CSS hooks, JS exports, routes, packaging, CI wiring)
-├── tests/colormap.test.mjs           # node: ParaView LUTs (pure module plotting_tools/colormap.js)
+├── tests/colormap.test.mjs           # node: ParaView transfer functions/ranges/interpolation/legends
 ├── tests/buildings.test.mjs          # node: Overpass query/parse (pure module plotting_tools/mapview/osm.js)
-├── tests/frontend_units.test.mjs     # node: pure modules timeutil.js (axis steps/skip markers) + cammath.js (camera offset) + yaml.js (view-config export)
-│   └── app/static/js/{timeutil,cammath,yaml}.js   # the pure modules those tests import (stay import-free!)
+├── tests/frontend_units.test.mjs     # node: pure modules timeutil.js + cammath.js + yaml.js
+├── tests/plot3d.test.mjs             # node: projection/cube/scene/SVG tests (plot3dmath.js + scene3d.js + scene.js)
+│   └── app/static/js/{timeutil,cammath,yaml}.js   # pure modules; plotting helpers also stay DOM/Cesium-free
 └── docs/requirements.md              # full requirements checklist → which test/CI job verifies each
 └── docs/                             # spec.md, schema-v1-bag.md (ROS1 .bag format), repo-skeleton.md, feature-status.md
 ```
@@ -162,11 +167,17 @@ series (binary → typed arrays → the same `series` object shape as before: `{
   boundary, `timebar.js prevMarker/nextMarker`) live in the **top transport** between Start and Play/Next/End;
   the full order is **Start → Previous → Play/Pause → Next → End → Loop**, followed by Rate and Mode.
   Start/End respect `state.timeSel`; Loop toggles Loop/Once and syncs `#btn-loop[aria-pressed]` with
-  `#sel-mode` (Backwards remains available there). Buttons are wired in `toolbar.js`; previous/next are
+  `#sel-mode` (Backwards remains available there). **Space** toggles Play/Pause via shared
+  `togglePlayback()` except in inputs/selects/buttons/links/editable content (native keyboard behavior
+  is preserved there). `state.playing` records intended state; `renderViewports()` captures the old
+  clock before teardown and `rewireClock()` restores it, so pause survives settings/bag rebuilds.
+  Buttons are wired in `toolbar.js`; previous/next are
   enabled in `updatePlayhead`. Time-axis labels use a pixel-aware step (`niceStep(w, laneW/w)`) so they
   never overlap; the toolbar wraps (`#toolbar { flex-wrap: wrap }`, topbar row `minmax(34px,auto)`) so
   transport/rate/mode are never clipped. The **28 px bottom status bar** keeps Playing/Paused, `T+`,
   current rate, and mode left-aligned in `#status` (truncated on narrow windows), with theme/reload on the right.
+  The bright bag pill (`activitybar.js`) shows current/changed/error/reloading with ellipsis and a dot-only
+  <800 px fallback; `#btn-refresh` swaps its arrow for a square while `:active` or `.busy`.
   Segment clicks store `timeSel.name` (shown as the highlight label on plots).
 - **Inspector = single target, dispatched**: `state.inspector = { kind: "general"|"tab"|"time"|"part"|"topic"|"pane" }`.
   `settings.js renderProperties()` only switches on the kind and delegates — general sections
@@ -180,23 +191,36 @@ series (binary → typed arrays → the same `series` object shape as before: `{
   `p.tool = new TOOLS[p.type](p); p.tool.render(body)`. Base `PlottingTool` holds `this.api`
   (api.js — no other module calls `/api/` directly, contract-tested) + shared view options
   (export PNG/JPG/CSV/SVG, selMode filter-vs-highlight with segment-name shade, showEvents,
-  axis limits auto-vs-fixed per tool). NOTE: `plotting_tool.js` must stay acyclic at eval time
-  (subclasses do `class X extends PlottingTool`) — it statically imports only api.js/state.js
-  and lazy-imports panes.js/exportpane.js inside handlers.
+  axis limits auto-vs-fixed per tool, ParaView transfer-function color mapping). NOTE:
+  `plotting_tool.js` must stay acyclic at eval time (subclasses do `class X extends PlottingTool`)
+  — it statically imports only api.js/state.js/pure colormap helpers and lazy-imports
+  panes.js/exportpane.js inside handlers.
   Interactions: wheel scrubs time over lanes (list scrolls over the `.tl-label` column),
   ctrl+wheel / ctrl+drag zooms the time window, drag = rubber-band select a period
   (`state.timeSel`, editable in the toolbar, playback loops inside it), click = seek,
   dblclick = focus selection / reset. Segments: click = select period, dblclick = focus.
   Compact mode (`toggleCompact`, persisted `mviz-compact`) hides part/topic rows, keeps
   time/segments/events.
+- **3D plot retained scene**: `plot3d.js` owns pointer/wheel/reset interaction and `_draw3d()`;
+  `plot3dmath.js` computes padded limits, nice ticks, perspective, twelve cube edges, projected
+  convex hulls, and outer emphasized axes; `scene3d.js` returns plain primitives for shaded back
+  panes/grids, boundary ticks, topic names/units, trajectory, depth-sorted points, events/current
+  ring, and scalar bar. `scene.js` paints the same primitives to canvas and SVG. **SVG export must
+  call `_draw3d()` and `sceneToSvg()`** — never revive the old fixed 900×560 flat 3D chart. Tick
+  labels thin on edge-on axes. A visible scalar bar reserves a wider right camera margin and a
+  separate axis-label boundary so titles/ticks cannot collide with the legend. Pointer capture
+  replaces leaked window drag listeners.
 - **Globe pane** (`initGlobeInto`): per part with a `position_lla` topic — track polyline, marker
   point+label, cylinder+cone model (×`MODEL_SCALE=100`, orientation = ENU ∘ TF quaternion), TF
   X(red)/Y(green)/Z(blue) arrow polylines (`_isTF`), invisible fat hit-polyline for hover
   (`_isHit`). Hover track/marker/timeline row cross-highlights (`setHoverPart`). Camera modes per pane
   (`applyCamera` in `selection.js`; FIT/FRM/ATC/FRZ buttons in `panes.js`; full UI in the globe pane's
-  props in `view3d.js`): `follow` (orbit: `viewer.trackedEntity = followEnt`), `frame` (FRM — rigid in the
-  anchor's ENU frame), `attach` (ATC — rigid in the anchor's **body frame** ENU∘TF via `partTFQuat`, so the
-  camera turns with the object), `frozen` (FRZ). Per pane also `camAttach` (the specific object to follow,
+  props in `view3d.js`): `free` (independent world camera used by Home/Top), `follow` (orbit:
+  `viewer.trackedEntity = followEnt`), `frame` (FRM — rigid in the anchor's ENU frame), `attach`
+  (ATC — rigid in the anchor's **body frame** ENU∘TF via `partTFQuat`, so the camera turns with
+  the object), `frozen` (FRZ). Home's house/**Iso** button calls `releaseCamera()` (clears follow
+  state and resets `lookAtTransform(Matrix4.IDENTITY)`) then `frameIsometric()` (bounding sphere,
+  45° heading / −35.264° pitch). Per pane also `camAttach` (the specific object to follow,
   default = selection), `camLookAt` (position stays on the anchor, orientation points at a second object)
   and `camRot {on,h,p,r}` (fixed rotations relative to the view direction, usable standalone).
   `selectionPoints`/`partPositionAt` **clamp t to the position topic's [t_start,t_end]** — following survives
@@ -269,8 +293,8 @@ podman build -t missionviz-mvp . && podman run -d --name missionviz -p 8000:8000
   Commit + `git push origin master` after each feature batch.
 - `.github/workflows/ci.yml`: pytest matrix (py3.11–3.14) incl. `tests/test_ui_contract.py`
   (requirements contract, see `docs/requirements.md`), `node --check` on every
-  `app/static/js/*.js` module, container image build (push to ghcr.io on tags). Runs on
-  every push to master/main.
+  `app/static/js/*.js` module, four Node suites (`colormap`, `buildings`, `frontend_units`,
+  `plot3d`), container image build (push to ghcr.io on tags). Runs on every push to master/main.
 - `.github/workflows/doc-images.yml`: runs `scripts/make_doc_images.py` on every push to
   master/main and auto-commits changed `docs/images/` with `[skip ci]` (needs `contents: write`;
   serialized per branch). See `docs/developer-guide.md` §6.5.
@@ -282,7 +306,7 @@ podman build -t missionviz-mvp . && podman run -d --name missionviz -p 8000:8000
    constructor-based), toggleable OSM/Bare pills; bare-ellipsoid fallback offline. Race guard:
    after `await readyPromise` re-check `p.viewer === v` (panes get rebuilt on split/drop).
 2. ✅ Right settings panel (minimizable ⟨/rail), grouped sections + segmented pills + blue primary;
-   bottom-center view tabs (Home/Top/Orbit) + chips; bottom-left floating profile plot (default
+   bottom-center view tabs (Iso Home/Top/Orbit) + chips; bottom-left floating profile plot (default
    `fpos {left:12, bottom:208}` — above the FIT/NED cluster).
 3. ✅ Multi-curve 2D plots + dual y-axis (different units → `y1` right axis; right-click curve =
    remove / move axis; lookup is manual pixel-nearest, not getElementsAtEventForMode).
@@ -301,7 +325,7 @@ podman build -t missionviz-mvp . && podman run -d --name missionviz -p 8000:8000
    event markers, topic dots `.in-sel`, lifetime lines `.in-sel`).
 8. ✅ Data points in all views: timeline dots (density pill stride), plot `pointRadius: 2.5`,
    globe track sample points (`pane.trackPts`, ≤150/part, tagged `_isTrackPt`).
-9. ✅ KSP-style view options on each globe pane: Home/Top/Orbit tabs + Labels/Traces/Points/Frames
+9. ✅ KSP-style view options on each globe pane: Iso Home/Top/Orbit tabs + Labels/Traces/Points/Frames
    chips (`pane.opts`, applied by `applyEntityVisibility`).
 10. ✅ Event shapes: sublevel per event `kind`, 8 SVG shapes + color picker (right-click legend chip
     or marker), legend chips drag&drop to reorder (`mviz-evorder`), collapsed/compact shows top 4
@@ -310,5 +334,10 @@ podman build -t missionviz-mvp . && podman run -d --name missionviz -p 8000:8000
     Custom theme-aware checkboxes replace native accent rendering. Compact timebar frees its grid row (`#app.compact-tl`).
     Floating panes re-expand the grid (`layoutGrid()`). Pane-header click → inspector shows plot
     settings (curves: color/axis/remove, points toggle; 3D: axes list). Full report: `docs/feature-status.md`.
+11. ✅ Interaction/plotting batch: Space Play/Pause; ParaView editable transfer functions + scalar
+    bars; matplotlib-style 3D cube with outer axes/names/units; exact current-view vector SVG;
+    plot-to-Earth header button removed; house Iso Home/free camera; square-on-reload and bright,
+    overflow-safe bag status. Verified by 44 pytest tests, four Node suites, and Chromium checks
+    including a byte-identical downloaded SVG/retained-scene comparison.
 
 FELIN and everything outside `project_earthviz/` are explicitly out of scope.

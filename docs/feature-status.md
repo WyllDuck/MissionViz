@@ -19,13 +19,13 @@ Last updated: 2026-12-11. Statuses: ✅ done & browser-verified · 🟡 partial 
 | ROS1 .bag storage with typed topics + `missionviz_msgs` package | ✅ | `missionviz_msgs/` core (msg/*.msg, types.py, rosbag.py, bagio.py); `/mviz/<part>/<topic>` with NavSatFix/QuaternionStamped/Float64/String; latched RecordingMeta on `/mviz/meta`, Event per message on `/mviz/events`; the demo generator moved to the `examples/` MissionViz-examples submodule (`make_bag.py` + `write_demo_bag.py`), with the prebuilt bag kept in `data/recordings/` |
 | Server-side loading/decimation, binary series to browser | ✅ | `GET /api/topics/<path>?t0&t1&max_points` (uint32+JSON header + raw f8 columns, ETag/immutable), LRU in `app/cache.py`, `topicfetch.js` in the frontend |
 | Append-style bag builder for producers/notebooks | ✅ | `missionviz_msgs/rosbag.py` `Rosbag`: `append(topic, t, msg_type=..., fields={...})` / `append_series(...)`, auto `header.stamp`, latching, atomic publish on close; demo example rewritten to use it; `bagio.write_bag` wraps it |
-| Refresh button + auto-refresh on .bag change (notebook recompute) | ✅ | `POST /api/reload` + `GET /api/watch` SSE with diff (added/removed topics, per-topic t0/t1/msg-count) in `app/watcher.py`; toolbar ⟳ + auto toggle (`mviz-autorefresh`), `js/watch.js`; refresh swaps data **in place** (`js/reload.js` — no page reload, panes/plots/selections/theme survive); compose volume `./data/recordings` + `MVIZ_BAG` |
+| Refresh button + auto-refresh on .bag change (notebook recompute) | ✅ | `POST /api/reload` + `GET /api/watch` SSE with diff (added/removed topics, per-topic t0/t1/msg-count) in `app/watcher.py`; toolbar ⟳ (arrow becomes a square while pressed/busy) + bright bag-status pill + auto toggle (`mviz-autorefresh`), `js/watch.js`/`activitybar.js`; refresh swaps data **in place** (`js/reload.js` — no page reload, panes/plots/selections/theme survive); compose volume `./data/recordings` + `MVIZ_BAG` |
 | Topic multi-selection with circle indicators + Excel ctrl/shift dynamics + X/Y counter in the TIME row | ✅ | `.tsel` circle left-most in topic rows (`timebar.js`: `selectTopic`/`toggleTopicCircle`/`updateTopicSelClasses`, `state.topicSel`); plain click = exclusive, ctrl = toggle, shift = range from anchor; circle click = toggle |
 | Dragging 2–3 selected topics onto a pane auto-plots: 1 vs time, 2 X-vs-Y, 3 → 3D | ✅ | `application/x-mviz-topics` drag payload, `dropSelectionOnPane` in `panes.js`; `pane.mode="xy"`/`pane.xy` rendered by `plot2d.js` (X sampled on its t grid, Y sampled at those times; click seeks to nearest point's t); 3 topics → `plot3d` pane in selection order |
 | Topic filter search bar in the TIME row (replaces the "TIME" text; counter kept) | ✅ | `#tl-search` in the TIME row label, `applyTopicFilter()` in `timebar.js`, persisted `mviz-search`; matches part id/label, topic name, topic path |
 | View tabs (empty by default, no 3D view), name+color in settings, persisted | ✅ | `#tabbar` grid row 2, `tabs.js` (`state.tabs[]`, `state.panes` = active tab's array, mutated in place), `mviz-tabs` localStorage; empty tab placeholder accepts drops |
 | Save view configuration as YAML from the File menu (this tab / all tabs, one entry per tab) | ✅ | File ▸ "Save view config — this/all tabs (.yaml)", `saveViewConfig` + `toYaml` in `tabs.js` |
-| Per-pane export from the settings inspector: PNG/JPG (any view), CSV+SVG (2D/3D plots) | ✅ | pane header click selects the pane; `renderPaneProps` in `settings.js` shows export buttons; `exportpane.js` (globe uses `preserveDrawingBuffer`, JPG composited on white; CSV via `paneRows`; SVG hand-rolled line chart, 3D uses the pane's rotation) |
+| Per-pane export from the settings inspector: PNG/JPG (any view), CSV+SVG (2D/3D plots) | ✅ | pane header click selects the pane; `exportpane.js` (globe uses `preserveDrawingBuffer`, JPG composited on white; CSV via `paneRows`; 2D SVG line chart; 3D forces `_draw3d()` and serializes the exact retained current-camera scene through `scene.js` as absolute vector geometry) |
 | 2D/3D plot settings: axis min/max auto-vs-fixed; selection filter-vs-highlight (segment name shown); events overlay | ✅ | `pane.limits`/`pane.limits3` (auto checkbox + min/max inputs), `pane.selMode` filter/highlight (`overlayPlugin` shades the selection + `timeSel.name`; 3D dims out-of-selection points), `pane.showEvents` (2D vertical lines per event kind, 3D/X-Y rings on nearest point) |
 | Timebar playhead auto-centers (clamped at 0/end) + hover skip buttons ⏮/⏭ to prev/next event or segment boundary | ✅ | `centerTimeView` in `clock.js` (throttled while playing, on every seek), `#playhead-zone` + `#skip-bar` in `timebar.js` (`prevMarker`/`nextMarker` over event times + segment boundaries) |
 | TIME row darker also in compact mode | ✅ | `#timeline.compact .tl-row.time` keeps the 18% accent tint (rule placed after the shared compact rule) |
@@ -39,7 +39,7 @@ Last updated: 2026-12-11. Statuses: ✅ done & browser-verified · 🟡 partial 
 |---|---|---|
 | OpenStreetMap base map (like the screenshot) | ✅ | `OpenStreetMapImageryProvider` (constructor API in Cesium 1.148), OSM/Bare pills, bare-ellipsoid fallback offline |
 | Additional map features: inclination/trajectory/profile overlays | ✅ | tracks + track data points, info layers (sun/humidity/wind/pressure/temperature), terrain with depth, graticule |
-| KSP-style 3D view options | ✅ | bottom-center Home/Top view/Orbit tabs + Labels/Traces/Points/Frames chips per globe pane |
+| KSP-style 3D view options | ✅ | bottom-center house **Iso** Home (true 45° / −35.264° free camera), Top view/Orbit tabs + Labels/Traces/Points/Frames chips per globe pane |
 | NED indicator, changeable standard on click | ✅ | click widget → NED / ENU / ECEF (persisted) |
 | Floating views over the globe; 3D view reclaims the freed space | ✅ | ⤢ button next to ✕ (draggable, resizable, docks back); `layoutGrid()` re-expands remaining panes (verified: globe 255→511 px wide when the plot floats) |
 | Per-part trace on/off | ✅ | part context menu + inspector "trace" checkbox |
@@ -53,7 +53,9 @@ Last updated: 2026-12-11. Statuses: ✅ done & browser-verified · 🟡 partial 
 |---|---|---|
 | Multiple curves on one 2D plot | ✅ | drop topics onto the same plot pane |
 | Combine with 2 y-axes | ✅ | different units → right axis `y1`; inspector can move curves between axes |
-| 3D plot from 3 numeric topics in drop order, green/blue/red axes, reject binary/text | ✅ | drop 3 numeric topics by default → 3D plot (drop order = axis 1 green, 2 blue, 3 red); shift-drop also works; binary ({0,1})/text/unknown topics rejected with a toast |
+| 3D plot from 3 numeric topics in drop order, green/blue/red axes, reject binary/text | ✅ | drop 3 numeric topics by default → 3D plot (drop order = X green, Y blue, Z red); shift-drop also works; binary ({0,1})/text/unknown topics rejected with a toast; matplotlib-style cube surrounds data with outer axes, nice ticks, names/units, and rotation-aware label thinning |
+| ParaView transfer-function color mapping | ✅ | `colormap.js` + `plotting_tool.js`: six presets, editable control points, RGB/HSV/Lab interpolation, log mapping, inversion, discrete colors, clamp/grow/manual ranges, below/above/NaN colors, scalar bars on 2D/3D plots, persistence |
+| Space Play/Pause and no plot-to-Earth header button | ✅ | `toolbar.js` ignores editable/focused controls and toggles the shared clock otherwise; `panes.js` headers retain only Float/Close (globe hides Float) |
 | Current-data point at the selected time in 2D and 3D plots | ✅ | 2D: per-curve dot at T on every curve (cursor plugin); 3D: red ring marker at current time |
 | Plot settings in the settings panel when a plot is selected | ✅ | click a plot/3D pane header → inspector shows curves (color, axis, remove), points toggle, or 3D axes (remove) |
 
@@ -62,9 +64,9 @@ Last updated: 2026-12-11. Statuses: ✅ done & browser-verified · 🟡 partial 
 |---|---|---|
 | Light theme, white right-side settings panel, grouped sections | ✅ | `#sidebar` on the right: Display / Traffic density / Recording / Pinned / Inspector |
 | Segmented pill buttons, blue primary actions | ✅ | theme/map/density pills, blue Play + "Reset cameras" |
-| Bottom-left profile plot, bottom-center view tabs | ✅ | floating alt-profile pane, Home/Top/Orbit tabs (cockpit overlay removed 2026-12-12) |
+| Bottom-left profile plot, bottom-center view tabs | ✅ | floating alt-profile pane, house Iso Home/Top/Orbit tabs (cockpit overlay removed 2026-12-12) |
 | Minimizable sidebar and timebar | ✅ | ⟨ button + rail; ▾ timebar button (compact) |
-| Wrapping top bar + compact bottom status bar | ✅ | menus + six-action SVG transport + rate/mode in the top bar; left-aligned T+/rate status and recording controls in a 28 px bottom bar |
+| Wrapping top bar + compact bottom status bar | ✅ | menus + six-action SVG transport + rate/mode in the top bar; Space Play/Pause; left-aligned T+/rate status, bright bag pill, square-on-reload and recording controls in a 28 px bottom bar |
 | Events as colored shapes (circle/square/triangle/…) customizable per sublevel, top-4 when collapsed, drag&drop to order | ✅ | one sublevel per event `kind`, 8 shapes + color picker (right-click), legend chips draggable, collapsed (or compact mode) shows top 4 only |
 
 ## UI refinements (2026-12-11 round 2)
@@ -98,4 +100,4 @@ Last updated: 2026-12-11. Statuses: ✅ done & browser-verified · 🟡 partial 
 ## Known limitations / open
 - 2D plots convert to 3D automatically at the 3rd numeric topic (per spec); more than 2 curves on a 2D plot is done by mixing non-numeric topics (e.g. position) — say the word if you want N-curve 2D plots instead.
 - OSM/terrain tiles need internet; the offline container falls back to the bare ellipsoid (by design).
-- 3D plot is a custom canvas renderer (drag rotate / wheel zoom), not WebGL.
+- 3D plot is a custom retained-scene Canvas2D renderer (drag rotate / wheel zoom / double-click reset), not WebGL; its SVG export uses the same projected vector scene.

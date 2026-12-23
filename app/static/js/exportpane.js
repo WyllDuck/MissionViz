@@ -1,7 +1,8 @@
-// Per-pane export from the settings inspector: PNG / JPG for any pane (globe,
-// 2D plot, 3D plot); CSV and SVG additionally for 2D and 3D plots.
-import { state, findTopic, topicKey, topicColor, topicUnitsStr, sampleIndexAt, cssVar } from "./state.js";
+// Per-pane export: PNG/JPG for any pane, CSV for plots, a 2D SVG for 2D plots,
+// and a true current-camera vector SVG for the custom 3D plot.
+import { state, findTopic, topicColor, sampleIndexAt } from "./state.js";
 import { plot3dPoints } from "./plotting_tools/plot3d/plot3d.js";
+import { sceneToSvg } from "./plotting_tools/scene.js";
 import { downloadFile } from "./tabs.js";
 
 function paneCanvas(p) {
@@ -91,13 +92,24 @@ function exportCsv(p) {
   downloadFile(`${(state.rec?.name || "missionviz")}-${p.type}.csv`, new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
 }
 
-// minimal SVG line/scatter chart from rows {cols, rows} (x = col 1 for xy/3d, else t)
+// Force one synchronous redraw, then serialize the exact retained scene used by
+// the canvas. Every vertex already includes the current 3D rotation, perspective
+// divide, and zoom; SVG contains absolute vector geometry, never a raster image
+// or a root 2D transform substituted for that projection.
+function exportPlot3dSvg(p) {
+  const scene = p._draw3d ? p._draw3d() : p._scene3d;
+  if (!scene) return;
+  const svg = sceneToSvg(scene);
+  downloadFile(`${(state.rec?.name || "missionviz")}-${p.type}.svg`, new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
+}
+
+// Minimal 2D SVG line/scatter chart from rows {cols, rows} (x = col 1 for XY, else t).
 function exportSvg(p) {
   const d = paneRows(p);
   if (!d || !d.rows.length) return;
   const isXY = p.mode === "xy";
   const W = 900, H = 560, m = { l: 64, r: 20, t: 34, b: 46 };
-  const xs = d.rows.map((r) => (isXY || p.type === "plot3d" ? r[1] : r[0]));
+  const xs = d.rows.map((r) => (isXY ? r[1] : r[0]));
   // per-series y columns: col 2..n
   const yCols = d.cols.slice(1).map((_, i) => d.rows.map((r) => r[i + 1]));
   let x0 = Math.min(...xs), x1 = Math.max(...xs);
@@ -111,7 +123,7 @@ function exportSvg(p) {
   const tick = (v) => (Math.abs(v) >= 1000 ? v.toExponential(2) : v.toPrecision(4));
   let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="sans-serif" font-size="11">`;
   s += `<rect width="${W}" height="${H}" fill="#ffffff"/>`;
-  s += `<text x="${W / 2}" y="20" text-anchor="middle" font-size="13" font-weight="bold">${esc((state.rec?.name || "") + " — " + p.type + (p.mode === "xy" ? " (X vs Y)" : ""))}</text>`;
+  s += `<text x="${W / 2}" y="20" text-anchor="middle" font-size="13" font-weight="bold">${esc((state.rec?.name || "") + " — " + p.type + (isXY ? " (X vs Y)" : ""))}</text>`;
   // axes
   s += `<line x1="${m.l}" y1="${m.t}" x2="${m.l}" y2="${H - m.b}" stroke="#999"/><line x1="${m.l}" y1="${H - m.b}" x2="${W - m.r}" y2="${H - m.b}" stroke="#999"/>`;
   for (let i = 0; i <= 5; i++) {
@@ -120,14 +132,14 @@ function exportSvg(p) {
     const yv = y0 + ((y1 - y0) * i) / 5;
     s += `<line x1="${m.l - 4}" y1="${Y(yv)}" x2="${m.l}" y2="${Y(yv)}" stroke="#999"/><text x="${m.l - 7}" y="${Y(yv) + 4}" text-anchor="end" fill="#666">${tick(yv)}</text>`;
   }
-  s += `<text x="${(W + m.l - m.r) / 2}" y="${H - 8}" text-anchor="middle" fill="#666">${esc(d.cols[isXY || p.type === "plot3d" ? 1 : 0])}</text>`;
+  s += `<text x="${(W + m.l - m.r) / 2}" y="${H - 8}" text-anchor="middle" fill="#666">${esc(d.cols[isXY ? 1 : 0])}</text>`;
   // polylines (one per y column)
-  const colors = p.type === "plot3d" ? ["#32d74b", "#448aff", "#ff5252"] : yCols.map((_, i) => {
+  const colors = yCols.map((_, i) => {
     const s0 = (p.series || [])[i];
     return s0 ? topicColor(s0.partId, s0.topicName) : "#2563eb";
   });
   yCols.forEach((col, ci) => {
-    const pts = d.rows.map((r, i) => `${X(isXY || p.type === "plot3d" ? r[1] : r[0]).toFixed(1)},${Y(r[ci + 1]).toFixed(1)}`).join(" ");
+    const pts = d.rows.map((r) => `${X(isXY ? r[1] : r[0]).toFixed(1)},${Y(r[ci + 1]).toFixed(1)}`).join(" ");
     s += `<polyline points="${pts}" fill="none" stroke="${colors[ci % colors.length]}" stroke-width="1.4" opacity="0.9"/>`;
     s += `<text x="${W - m.r}" y="${m.t + 14 + ci * 14}" text-anchor="end" fill="${colors[ci % colors.length]}">${esc(d.cols[ci + 1])}</text>`;
   });
@@ -138,6 +150,9 @@ function exportSvg(p) {
 export function exportPane(p, fmt) {
   if (fmt === "png" || fmt === "jpg") exportImage(p, fmt);
   else if (fmt === "csv") exportCsv(p);
-  else if (fmt === "svg") exportSvg(p);
+  else if (fmt === "svg") {
+    if (p.type === "plot3d") exportPlot3dSvg(p);
+    else exportSvg(p);
+  }
 }
-export { paneRows };
+export { paneRows, exportPlot3dSvg };

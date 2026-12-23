@@ -11,6 +11,7 @@ const state = {
   dragging: false, theme: "light", started: false,
   panes: [], cols: 1, rows: 1,
   master: null, tickHandler: null, fallbackClock: null, fallbackTimer: null, currentT: 0,
+  playing: true, // intended Play/Pause state, preserved across pane rebuilds and bag reloads
   selection: new Set(), follow: true,
   tView: { t0: 0, t1: 600 }, timeDrag: null, timeSel: null, selDrag: null,
   mode: localStorage.getItem("mviz-mode") || "loop", rate: 20,

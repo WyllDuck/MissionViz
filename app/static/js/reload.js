@@ -39,6 +39,10 @@ export async function reloadData() {
   for (const p of state.panes) {
     if (p.series) p.series = p.series.filter((s) => findTopic(s.partId, s.topicName));
     if (p.axes) p.axes = p.axes.filter((a) => findTopic(a.partId, a.topicName));
+    if (p.colorBy?.topic) {
+      const i = p.colorBy.topic.indexOf("|");
+      if (!findTopic(p.colorBy.topic.slice(0, i), p.colorBy.topic.slice(i + 1))) p.colorBy = null;
+    }
     if (p.mode === "xy" && p.xy &&
         (!findTopic(p.xy.x.partId, p.xy.x.topicName) || !findTopic(p.xy.y.partId, p.xy.y.topicName))) {
       p.mode = null;

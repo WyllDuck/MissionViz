@@ -105,7 +105,7 @@ For local development without the vendored web libraries, `index.html` can fall 
 
 ### 2.4 A first five-minute tour
 
-1. Press **Play** in the top-bar transport. Watch the playhead, pinned values, plots, and part markers move together.
+1. Press **Play** in the top-bar transport (or press **Space** outside a form control). Watch the playhead, pinned values, plots, and part markers move together. Press **Space** again to pause.
 2. Click a part name in the timeline to select/follow it. Shift-click additional parts to follow their average position.
 3. Drag one numeric topic onto a pane for a time plot. Drag a second topic onto the same plot for another curve.
 4. Select two topics with the circle indicators and drag the selection onto a pane for an X-vs-Y plot. Select three numeric topics for a 3D plot.
@@ -154,6 +154,7 @@ Camera settings are per globe pane. Select the pane header to open them in the i
 
 | Mode | What it does |
 |---|---|
+| **Free** | Leaves the camera independent of the selection and follow processing. Home and Top view use this mode so their framing is not immediately overridden. |
 | **Follow / orbit** | Tracks the selected object, or the explicit **follow** object, while allowing mouse orbiting around it. |
 | **Frame (`FRM`)** | Keeps the camera rigidly attached to the anchor's local **ENU** frame. |
 | **Attach (`ATC`)** | Keeps the camera rigidly attached to the anchor's **body frame** (`ENU ∘ TF`). If the vehicle pitches, rolls, or tumbles, the camera turns with it. |
@@ -166,7 +167,7 @@ Additional camera controls:
 - **Look at** (`camLookAt`) keeps the camera position on the anchor while aiming its orientation at a second object.
 - **Fixed rotation** (`camRot`) applies heading/pitch/roll offsets relative to the view direction. It can be used independently of follow and look-at.
 - Position and attitude sampling is clamped to a topic's `[t_start, t_end]`. A dead stage therefore remains followable at its last sample instead of disappearing when playback continues.
-- **Home / Top view / Orbit** and the **Labels / Traces / Points / Frames** chips provide quick per-pane view options.
+- The bottom-center **house / Iso** button frames all tracks from a true isometric direction (45° heading, −35.264° pitch) and enters **Free** camera mode. **Top view** and **Orbit** remain beside it, along with the **Labels / Traces / Points / Frames** chips.
 - **Reset cameras** returns globe cameras to a broad track view.
 
 Camera mode, anchor, look-at target, fixed rotation, pane options, and color-by settings are included in saved view-tab configuration and YAML export.
@@ -217,13 +218,23 @@ The pane inspector provides two selection modes:
 
 Other plot options include automatic or fixed X/Y/Y1 limits, event overlays, data-point visibility, and step rendering for sparse/`interp: "step"` or constant topics.
 
-### 4.4 Value-based colors
+### 4.4 Value-based colors (ParaView transfer functions)
 
-The shared **Color points by value** controls let you choose a numeric driver topic and a ParaView-style lookup table: `rainbow`, `grayscale`, `heat`, `coolwarm`, `viridis`, or `magma`. The range can follow the driver data automatically or use fixed minimum/maximum values. This coloring is available on 2D plots, 3D plots, and globe track points, and is saved in the pane configuration.
+The shared **Color mapping (ParaView)** inspector chooses a scalar driver topic and maps its values to point colors on 2D plots, 3D plots, and globe track points. It follows the transfer-function model in the [ParaView color-mapping reference](https://docs.paraview.org/en/latest/ReferenceManual/colorMapping.html):
+
+- **Presets:** Rainbow, Grayscale, Heat, Cool to Warm, Viridis, and Magma.
+- **Transfer-function control points:** edit colors and intermediate data values, add points in the largest gap, delete interior points, or reset the preset. End points define the range; rescaling adjusts the whole function.
+- **Interpolation:** RGB, HSV (shortest hue path), or CIE Lab.
+- **Mapping:** linear or positive-value log scale, optional inversion, and smooth or a fixed number of discrete colors.
+- **Range:** clamp to the driver data, grow without shrinking, or never rescale automatically and enter a manual minimum/maximum. **Rescale** restores the data range.
+- **Special values:** optional below-range, above-range, and NaN colors.
+- **Scalar bar:** 2D and 3D plots can show a vector gradient legend with the driver name, units, range ticks, and enabled special-value swatches. Enabling color mapping keeps points visible even when ordinary point display is off.
+
+The complete configuration, including custom control points, is saved in the pane's view-tab configuration and YAML export.
 
 ## 5. 3D plots
 
-**`Plot3DTool`** is a custom **2D-canvas renderer with a 3D projection**. It does not require WebGL and does not depend on Matplotlib. Its axis arrows, labels, tick markers, and value labels are Matplotlib-style, while rotation and zoom are implemented directly in `plot3d.js`.
+**`Plot3DTool`** is a custom **2D-canvas renderer with a retained 3D scene**. It does not require WebGL and does not depend on Matplotlib. A matplotlib-style cube surrounds the data: shaded back panes and grids, twelve cube edges, three emphasized boundary axes, nice tick values, and axis titles with topic names and units. Rotation and perspective projection are shared by the canvas and SVG export.
 
 ### 5.1 Building a 3D plot
 
@@ -247,9 +258,10 @@ A 3D axis must be a scalar topic with finite numeric samples and must not be bin
 
 - Points are sampled on the first axis topic's time grid; the other axes are sampled at those times.
 - A line connects points in time order, and scatter points are drawn with depth ordering.
-- The renderer draws a unit-cube framework, colored axis arrows, axis labels, and **minimum/middle/maximum tick markers with numeric labels**.
-- **Drag** to rotate; use the **mouse wheel** to zoom.
-- **Right-click** to remove one axis or clear all axes.
+- The renderer draws a cube **around** the data, not axes through its center. Emphasized X/Y/Z edges stay on the projected outer box as the camera moves; tick labels thin out on nearly edge-on axes to avoid collisions.
+- Axis titles include the topic name and units (including unit overrides), while the compact legend retains full `part/topic` paths.
+- **Drag** to rotate; use the **mouse wheel** to zoom; **double-click** to reset the view.
+- **Right-click** to reset the view, remove one axis, or clear all axes.
 - A red ring marks the point nearest the current master-clock time.
 - When events are enabled, the point nearest each event receives a colored ring and the **event name** is drawn beside it.
 - Selection **filter** mode removes out-of-period points. **Highlight** mode keeps all points and dims those outside the selected period; a segment name can be shown.
@@ -337,11 +349,12 @@ The left side of the TIME row contains the **filter topics…** search box and t
 | **Start / End** (outer transport buttons) | Jump to the selected period's bounds, or to the recording start/end when no period is selected |
 | **Previous / Next** beside Play | Jump to the previous/next event time or segment boundary |
 | **Play/Pause** | Start or pause the synchronized playback clock |
+| **Space** | Toggle Play/Pause when focus is outside inputs, selectors, buttons, links, and editable content; focused controls keep their native keyboard behavior |
 | **Loop** | Toggle Loop/Once; the Mode selector also provides Backwards playback |
 | Playhead `T+…s` pill | Shows the exact current time and stays clamped inside the lane |
 | **Rate / Mode** selectors in the top bar | Rates: 1×, 10×, 20×, 60×, 100×, 200×, 240×, 600×; modes: Loop/Once/Backwards |
 
-The transport and both selectors are in the **top bar**. The **28 px bottom status bar** keeps Playing/Paused, `T+…`, the current rate, and mode on the left, with theme and recording-reload controls on the right. While playing or seeking, the visible time window auto-centers on the playhead, clamped at the recording boundaries. If a period is selected, playback is clamped/looped inside that period. Selection also updates linked globe tracks, 2D/3D plots, event markers, topic dots, and lifetime-line highlighting.
+The transport and both selectors are in the **top bar**. The **28 px bottom status bar** keeps Playing/Paused, `T+…`, the current rate, and mode on the left, with theme and recording controls on the right. The bright bag pill reads **Bag current**, **Bag changed**, **Bag error**, or **Reloading**; its text ellipsizes on narrow screens and collapses to the status dot below 800 px. The reload arrow becomes a **square** while pressed and while a reload is running. Pause state survives pane rebuilds, settings changes, and bag reloads. While playing or seeking, the visible time window auto-centers on the playhead, clamped at the recording boundaries. If a period is selected, playback is clamped/looped inside that period. Selection also updates linked globe tracks, 2D/3D plots, event markers, topic dots, and lifetime-line highlighting.
 
 ### 6.6 Compact mode
 
@@ -389,7 +402,7 @@ Select a pane header and use the **Export** buttons in its inspector.
 | **PNG** | Globe, 2D plot, 3D plot | Captures the current canvas/frame |
 | **JPG** | Globe, 2D plot, 3D plot | JPEG has no alpha, so the image is composited onto white |
 | **CSV** | 2D and 3D plots | Exports plotted rows; multi-curve time plots sample other curves on the first curve's time grid |
-| **SVG** | 2D and 3D plots | Produces a lightweight vector line/scatter rendering; for 3D it is a simplified projection, not an interactive 3D scene |
+| **SVG** | 2D and 3D plots | 2D uses a lightweight vector line/scatter chart. 3D forces a redraw and serializes the **exact current camera view**—cube, grids, boundary ticks, labels, trajectory, points, events, current-time ring, and scalar bar—as absolute vector geometry, with no raster image or substitute 2D transform |
 | **YAML** | View tabs | Exports this tab or all tabs through the File menu |
 | **`.bag`** | Recording | File → Download recording (.bag) |
 
@@ -402,7 +415,7 @@ MissionViz supports a notebook/recompute workflow:
 1. A producer writes a new ROS1 `.bag` atomically (temporary file plus `os.replace`).
 2. `app/watcher.py` polls the active file's MD5, size, and mtime every two seconds.
 3. On a change, the server re-opens the bag, computes a diff, and broadcasts an SSE **`event: bag`** on `GET /api/watch`.
-4. The browser either reloads data automatically or marks the bottom status bar **⟳** button as stale.
+4. The browser either reloads data automatically or changes the bottom bag pill to **Bag changed** and adds a badge to **⟳**.
 
 The diff reports added/removed topics, per-topic old/new time ranges and message counts, duration, event count, and bag identity. With **auto-refresh** enabled (`mviz-autorefresh`), `reloadData()` fetches the new catalog and all series before swapping `state.rec`, then rebuilds the timeline, panels, and viewports **in place**. Pane layout, plots, selections, pins, theme, and HUD picks are preserved where their topics still exist; references to vanished topics are dropped. A toast summarizes the diff. With auto-refresh off, the ⟳ button receives a badge and you choose when to reload.
 

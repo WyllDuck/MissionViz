@@ -13,6 +13,7 @@ function applyTheme(name) {
   document.getElementById("btn-theme").title = name === "night" ? "Switch to day (light)" : "Switch to night (dark)";
   for (const p of globePanes()) applyThemeToViewer(p.viewer);
   refreshChartTheme();
+  for (const p of state.panes) if (p.type === "plot3d" && p._draw3d) p._draw3d();
   refreshThemePills();
 }
 

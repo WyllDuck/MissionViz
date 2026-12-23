@@ -2,7 +2,9 @@ import { state, findTopic, topicKey, topicColor, topicUnitsStr, sampleIndexAt, c
 import { seek } from '../../clock.js';
 import { showCtx } from '../../ctxmenu.js';
 import { renderViewports, closePane } from '../../panes.js';
-import { PlottingTool, colorForPane } from '../plotting_tool.js';
+import { PlottingTool, colorForPane, colorRangeOf, driverTitleOf } from '../plotting_tool.js';
+import { colorLegendPrimitives } from '../colormap.js';
+import { drawPrimitives } from '../scene.js';
 import { saveOverride } from '../../settings.js';
 const cursorPlugin = {
   id: "cursor",
@@ -150,6 +152,31 @@ const overlayPlugin = {
   },
 };
 
+// ParaView-style scalar bar, drawn in the reserved right margin. The same
+// primitive descriptors are used by the 3D canvas and vector SVG renderer.
+const colorbarPlugin = {
+  id: "colorbar",
+  afterDraw(chart) {
+    const pane = chart.$pane;
+    if (!pane?.colorBy || pane.colorBy.showLegend === false) return;
+    const W = chart.width, H = chart.height;
+    if (!W || !H) return;
+    const height = Math.max(64, Math.min(170, H - 150));
+    const primitives = colorLegendPrimitives({
+      x: W - 100,
+      y: (H - height) / 2 + 12,
+      width: 12,
+      height,
+      range: colorRangeOf(pane),
+      config: pane.colorBy,
+      title: driverTitleOf(pane),
+      textColor: cssVar("--dim", "#6b7280"),
+      borderColor: cssVar("--line", "#d8dce2"),
+    });
+    drawPrimitives(chart.ctx, primitives);
+  },
+};
+
 // apply pane.limits ({x:{auto,min,max}, y:{...}, y1:{...}}): fixed min/max when not auto
 function applyLimits(chart, pane) {
   const L = pane.limits || {};
@@ -200,7 +227,7 @@ function plotDatasets(pane) {
       borderColor: color,
       backgroundColor: color,
       borderWidth: 1.5,
-      pointRadius: pane.showPoints === false ? 0 : 2.5,
+      pointRadius: pane.showPoints === false && !pane.colorBy ? 0 : 2.5,
       pointHoverRadius: 5,
       tension: 0.1,
       stepped: false,
@@ -240,7 +267,7 @@ function plotDatasets(pane) {
       borderColor: color,
       backgroundColor: color,
       borderWidth: 1.5,
-      pointRadius: pane.showPoints === false ? 0 : 2.5, // data points visible in the plot
+      pointRadius: pane.showPoints === false && !pane.colorBy ? 0 : 2.5, // data points visible in the plot
       pointHoverRadius: 5,
       tension: 0.1,
       // sparse/step topics (sample only on change) render as a step line
@@ -280,6 +307,7 @@ function buildPlotInto(body, pane) {
       animation: false,
       responsive: true,
       maintainAspectRatio: false,
+      layout: { padding: { right: pane.colorBy && pane.colorBy.showLegend !== false ? 122 : 0 } },
       interaction: { mode: "index", intersect: false },
       plugins: { legend: { labels: { color: text, boxWidth: 12 } } },
       scales: {
@@ -316,10 +344,11 @@ function buildPlotInto(body, pane) {
         }
       },
     },
-    plugins: [cursorPlugin, overlayPlugin],
+    plugins: [cursorPlugin, overlayPlugin, colorbarPlugin],
   });
   pane.chart.$pane = pane;
   applyLimits(pane.chart, pane);
+  pane.chart.update("none");
   // right-click a curve → remove it / move it to the other y-axis
   canvas.addEventListener("contextmenu", (e) => {
     e.preventDefault();
@@ -518,4 +547,4 @@ export class Plot2DTool extends PlottingTool {
   }
 }
 
-export { cursorPlugin, plotDatasets, buildPlotInto, rebuildPlotData, refreshChartTheme };
+export { cursorPlugin, overlayPlugin, colorbarPlugin, plotDatasets, buildPlotInto, rebuildPlotData, refreshChartTheme };

@@ -7,8 +7,15 @@ const DEFAULT_MESSAGES = {
   checking: "Reloading data from the ROS bag…",
 };
 
-// The bottom bar is intentionally minimal: color is visible, while the full
-// freshness explanation is available in the tooltip/accessibility text.
+const STATUS_LABELS = {
+  current: "Bag current",
+  stale: "Bag changed",
+  error: "Bag error",
+  checking: "Reloading",
+};
+
+// The bottom bar keeps a compact label and bright status color; the full
+// freshness explanation remains available in the tooltip/accessibility text.
 export function setBagStatus(status, message = "") {
   state.bagStatus = status;
   state.bagStatusMessage = message || DEFAULT_MESSAGES[status] || DEFAULT_MESSAGES.error;
@@ -17,4 +24,6 @@ export function setBagStatus(status, message = "") {
   el.dataset.status = status;
   el.title = state.bagStatusMessage;
   el.setAttribute("aria-label", state.bagStatusMessage);
+  const label = el.querySelector(".status-label");
+  if (label) label.textContent = STATUS_LABELS[status] || STATUS_LABELS.error;
 }

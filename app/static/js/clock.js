@@ -58,7 +58,7 @@ function rewireClock() {
   const c = state.master.clock;
   applyClockConfig();
   c.currentTime = Cesium.JulianDate.addSeconds(state.epoch, state.currentT || 0, new Cesium.JulianDate());
-  c.shouldAnimate = true;
+  c.shouldAnimate = state.playing !== false;
   for (const p of globePanes()) if (p.viewer !== state.master) p.viewer.clock.shouldAnimate = false;
   state.tickHandler = (clock) => onTick(clock);
   c.onTick.addEventListener(state.tickHandler);
@@ -135,8 +135,8 @@ function updateHud(t) {
         `${clock.shouldAnimate ? "Playing" : "Paused"} · T+ ${t.toFixed(1)} s · ${Math.abs(clock.multiplier)}× · ${modeLabel}${win}${sel}`;
       const playButton = document.getElementById("btn-play");
       playButton.dataset.playing = String(clock.shouldAnimate);
-      playButton.title = clock.shouldAnimate ? "Pause" : "Play";
-      playButton.setAttribute("aria-label", clock.shouldAnimate ? "Pause" : "Play");
+      playButton.title = clock.shouldAnimate ? "Pause (Space)" : "Play (Space)";
+      playButton.setAttribute("aria-label", clock.shouldAnimate ? "Pause (Space)" : "Play (Space)");
     } catch (_) { /* master viewer being torn down */ }
   }
   // Keep the hidden exact-time input and editable selection bounds synchronized.

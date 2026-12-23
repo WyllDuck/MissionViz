@@ -5,7 +5,7 @@ import { PlottingTool, colorForPane } from '../plotting_tool.js';
 import { OVERPASS_URLS, overpassQuery, parseOverpassBuildings } from './osm.js';
 import { renderCanvasGlobe } from './canvas_globe.js';
 import { renderLeafletMap, destroyLeafletMap } from './leaflet_map.js';
-function frameAllTracks(viewer) {
+function trackCartesians() {
   const all = [];
   for (const part of state.rec.parts) {
     if (part.id === "earth") continue;
@@ -17,6 +17,11 @@ function frameAllTracks(viewer) {
       all.push(Cesium.Cartesian3.fromDegrees(s.lon[k], s.lat[k], s.alt[k]));
     }
   }
+  return all;
+}
+
+function frameAllTracks(viewer) {
+  const all = trackCartesians();
   if (!all.length) return;
   const cartos = all.map((p) => Cesium.Cartographic.fromCartesian(p));
   const west = Math.min(...cartos.map((c) => c.longitude));
@@ -31,6 +36,19 @@ function frameAllTracks(viewer) {
       Cesium.Math.toDegrees(north) + 2
     ),
   });
+}
+
+// True isometric home view: 45° heading and atan(1/sqrt(2)) pitch. A bounding
+// sphere avoids the dateline-spanning rectangle problem of lon/lat bounds.
+function frameIsometric(viewer) {
+  const orientation = new Cesium.HeadingPitchRange(Math.PI / 4, -Math.atan(1 / Math.sqrt(2)), 0);
+  const all = trackCartesians();
+  if (!all.length) {
+    viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(0, 0, 2.5e7), orientation });
+    return;
+  }
+  const sphere = Cesium.BoundingSphere.fromPoints(all);
+  viewer.camera.flyToBoundingSphere(sphere, { duration: 0, offset: orientation });
 }
 
 // axis-angle quaternion helper (w,x,y,z)
@@ -806,7 +824,8 @@ function cameraHtml(p) {
     parts.map((x) => `<option value="${x.id}" ${cur === x.id ? "selected" : ""}>${x.id}</option>`).join("");
   return (
     `<div class="prop-head">Camera</div>` +
-    `<div class="prop-row"><span class="k">mode</span><select id="cam-mode" title="orbit = follow the anchor (mouse can orbit) · frame = fixed to the object's ENU frame · attach = fixed to the object's body frame (camera turns with the object) · frozen = keep the current pose">` +
+    `<div class="prop-row"><span class="k">mode</span><select id="cam-mode" title="free = independent camera · orbit = follow the anchor · frame = fixed to ENU · attach = fixed to the body frame · frozen = keep the current pose">` +
+    `<option value="free" ${mode === "free" ? "selected" : ""}>free camera</option>` +
     `<option value="follow" ${mode === "follow" ? "selected" : ""}>orbit (follow)</option>` +
     `<option value="frame" ${mode === "frame" ? "selected" : ""}>fixed — ENU frame</option>` +
     `<option value="attach" ${mode === "attach" ? "selected" : ""}>fixed — body frame (turns with it)</option>` +
@@ -835,6 +854,7 @@ function wireCamera(el, p) {
       p.viewer.trackedEntity = undefined;
       p.viewer.camera.lookAtTransform(p.frozenFrame);
     }
+    if (p.camMode === "free") p.viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
     if (p.viewer.trackedEntity && p.camMode !== "follow") p.viewer.trackedEntity = undefined;
     sync();
     followNow();
@@ -902,4 +922,4 @@ export class MapViewTool extends PlottingTool {
   }
 }
 
-export { frameAllTracks, initGlobeInto, drawNED, addGraticule, setGraticule, applyBaseMapToPane, setBaseMap, setTerrain, loadBuildings, setBuildings, LAYER_STYLE, createOverlay, setInfoLayer, updateInfoLayers, applyThemeToViewer };
+export { frameAllTracks, frameIsometric, initGlobeInto, drawNED, addGraticule, setGraticule, applyBaseMapToPane, setBaseMap, setTerrain, loadBuildings, setBuildings, LAYER_STYLE, createOverlay, setInfoLayer, updateInfoLayers, applyThemeToViewer };

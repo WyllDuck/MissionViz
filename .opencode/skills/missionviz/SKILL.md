@@ -65,9 +65,12 @@ when dragging one of several selected topics — drop auto-plots: 1 = vs time, 2
 `pane.mode="xy"`, 3 = 3D plot). Topic rows have a `.tsel` circle for multi-selection
 (ctrl/shift = toggle/range, see `selectTopic` in `timebar.js`). The TIME row's left column is a
 topic filter (`#tl-search`). Pane inspector (click pane header): PNG/JPG/CSV/SVG export
-(`exportpane.js`), `selMode` filter/highlight, `showEvents`, axis limits (`pane.limits` /
+(`exportpane.js`; 3D SVG serializes the exact current retained scene), ParaView transfer-function
+color mapping, `selMode` filter/highlight, `showEvents`, axis limits (`pane.limits` /
 `pane.limits3`). Playhead auto-centers (`centerTimeView` in `clock.js`) and has hover ⏮/⏭ skip
-buttons (`prevMarker`/`nextMarker` in `timebar.js`).
+buttons (`prevMarker`/`nextMarker` in `timebar.js`). Space toggles Play/Pause outside editable
+controls. Three-axis plots use `plot3dmath.js` + `scene3d.js` + `scene.js`: cube boundary axes,
+topic names/units, and shared canvas/vector geometry — do not restore center axes or flat 3D SVG.
 
 ## 2. UI style guide (reference screenshot)
 
@@ -78,8 +81,8 @@ Professional mission-console look, **light theme by default** (dark toggle kept)
 - **Right-side settings/inspector panel** (not left): grouped sections with uppercase micro-headers
   (e.g. *Display*, *Traffic density*, *Inspector*), white background.
 - **Segmented pill buttons** for mutually exclusive choices (theme Light/Dark; base map
-  OSM/Terrain/Bare; density Normal/Busy/Very busy; view Home/Top view/Orbit) — active pill = blue.
-- **Bottom-center view tabs** on the 3D view (Home · Top view · Orbit camera presets), plus
+  OSM/Terrain/Bare; density Normal/Busy/Very busy; view Iso Home/Top view/Orbit) — active pill = blue.
+- **Bottom-center view tabs** on the 3D view (house **Iso Home** · Top view · Orbit camera presets), plus
   KSP-style option chips (labels, traces, points, frames).
 - **Bottom-left**: small floating profile plot (altitude vs time) hanging over the globe.
 - Base map = **OpenStreetMap** (`Cesium.OpenStreetMapImageryProvider`, token-free); terrain with

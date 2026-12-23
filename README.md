@@ -55,7 +55,7 @@ accent for primary actions.
   **Help**.
 - **Top toolbar**: transport (blue primary ▶ Play / ❚❚ Pause, Reset), rate,
   mode (Loop/Once/Backwards), editable T+ time and selection bounds, theme
-  toggle, status line.
+  toggle, status line. **Space** toggles Play/Pause outside editable controls.
 - **Right — settings panel** (minimizable via ⟨, re-open from the rail):
   Display pills, traffic density, recording info, **pinned topics** with live
   values, and an **editable inspector** for the selected part/topic (color,
@@ -68,17 +68,24 @@ accent for primary actions.
     wind, pressure, temperature). Parts render as cylinder+cone models
     (×100, oriented by their `TF` quaternion), markers, **traces with data
     points**, hover cross-highlight with the timeline. Camera tools
-    bottom-left (FIT/FRM/FRZ), **NED widget** in the corner, **bottom-center
-    view tabs** (Home / Top view / Orbit) plus KSP-style chips (Labels /
-    Traces / Points / Frames).
+    bottom-left (FIT/FRM/ATC/FRZ), **NED widget** in the corner, **bottom-center
+    view tabs** (house **Iso** home at 45° / −35.264°, Top view, Orbit) plus
+    KSP-style chips (Labels / Traces / Points / Frames).
   - **2D plot panes**: drop several topics onto one pane for **multi-curve
     plots**; curves with different units automatically go to a **second
     right-hand y-axis** (right-click a curve to remove it or move axes).
     Data points are shown; a red cursor marks the current time; click seeks.
   - **3D plot panes** (View menu, or shift-drop): drop **3 numeric topics in
     drop order** → 3D scatter/line; axes are colored green/blue/red in drop
-    order (NED-style triad); binary (0/1) and text topics are rejected with a
-    hint. Drag to rotate, wheel to zoom, right-click removes an axis.
+    order; binary (0/1) and text topics are rejected with a hint. A
+    matplotlib-style **cube surrounds the data**, with shaded panes/grids,
+    outer boundary axes, nice ticks, and topic names/units. Drag to rotate,
+    wheel to zoom, double-click to reset. SVG export serializes the exact
+    current projected view as vector geometry.
+  - **ParaView color mapping** on plots and globe track points: editable
+    transfer-function control points, RGB/HSV/Lab interpolation, linear/log
+    mapping, inversion, discrete colors, clamp/grow/manual ranges, special
+    below/above/NaN colors, and scalar-bar legends.
   - Plot/3D panes **float over the globe** (⤢ button next to ✕, draggable,
     press again to dock back). A floating **altitude profile** plot opens
     bottom-left by default.

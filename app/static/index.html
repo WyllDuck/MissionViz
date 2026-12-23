@@ -42,7 +42,7 @@
           <button id="btn-skip-prev" class="transport-icon" type="button" title="Skip to previous event / segment boundary" aria-label="Previous marker">
             <svg class="transport-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 5l11 7-11 7z" fill="currentColor"/><path d="M19 5v14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
           </button>
-          <button id="btn-play" class="btn-primary transport-icon transport-play" type="button" title="Play / pause" aria-label="Play / pause" data-playing="true">
+          <button id="btn-play" class="btn-primary transport-icon transport-play" type="button" title="Play / pause (Space)" aria-label="Play / pause (Space)" data-playing="true">
             <svg class="transport-svg icon-play" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
             <svg class="transport-svg icon-pause" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/></svg>
           </button>
@@ -153,8 +153,12 @@
         </button>
         <button id="bag-status" class="bottom-status" type="button" data-status="current" title="Displayed data matches the ROS bag" aria-live="polite">
           <span class="status-dot" aria-hidden="true"></span>
+          <span class="status-label">Bag current</span>
         </button>
-        <button id="btn-refresh" class="bottom-icon" type="button" title="Reimport the ROS bag from disk — keeps panes, plots, and selections" aria-label="Reload ROS bag">⟳</button>
+        <button id="btn-refresh" class="bottom-icon" type="button" title="Reimport the ROS bag from disk — keeps panes, plots, and selections" aria-label="Reload ROS bag" aria-busy="false">
+          <svg class="reload-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.1 8A7 7 0 0 1 18.5 6.5L20 8M4 16l1.5 1.5A7 7 0 0 0 17.9 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <svg class="reload-stop" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1.5" fill="currentColor"/></svg>
+        </button>
         <label class="bottom-auto" title="Automatically reload when the ROS bag changes on disk">
           <input type="checkbox" id="chk-autorefresh" aria-label="Automatically update from ROS bag" />
           <span>Auto</span>

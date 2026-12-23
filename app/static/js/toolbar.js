@@ -28,13 +28,24 @@ function applyMode() {
   syncModeControls();
 }
 
+function togglePlayback() {
+  if (!state.master?.clock) return;
+  state.playing = !state.master.clock.shouldAnimate;
+  state.master.clock.shouldAnimate = state.playing;
+  updateHud(state.currentT || 0);
+}
+
 function wireToolbar() {
   document.getElementById("btn-theme").addEventListener("click", () => applyTheme(state.theme === "light" ? "night" : "light"));
-  document.getElementById("btn-play").addEventListener("click", () => {
-    if (state.master) {
-      state.master.clock.shouldAnimate = !state.master.clock.shouldAnimate;
-      updateHud(state.currentT);
-    }
+  document.getElementById("btn-play").addEventListener("click", togglePlayback);
+  // Space is the playback shortcut everywhere except while editing a control.
+  // Focused buttons keep their native Space behavior for keyboard accessibility.
+  window.addEventListener("keydown", (e) => {
+    if (e.code !== "Space" || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.target?.closest?.("input, textarea, select, button, a, [contenteditable='true']")) return;
+    if (!state.master?.clock) return;
+    e.preventDefault();
+    togglePlayback();
   });
   // ⏮/⏭ with the play button: skip to the previous / next event or segment
   // boundary (enable/disable + tooltips are maintained in timebar updatePlayhead)
@@ -107,4 +118,4 @@ function wireFileInput() {
 }
 
 
-export { applyMode, wireToolbar, wireFileInput };
+export { applyMode, togglePlayback, wireToolbar, wireFileInput };
