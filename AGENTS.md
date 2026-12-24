@@ -3,7 +3,8 @@
 ## Agent & Git Workflow
 - Work by creating subagents based on tasks given.
 - Use git to commit, create branches, and manage changes.
-- Recompile the Docker image (`podman build -t missionviz-mvp .`) after UI or static changes so the website can be checked.
+- Recompile the Docker image after UI or static changes so the website can be checked (see Run/test/package: `docker build` + `docker run` here, rootless podman on machines without a docker daemon).
+- Check the running app in a real browser via the **browse** CLI / opencode MCP (Firefox WebDriver BiDi) — see the Browser checking section below.
 - Keep responses concise with no extra text.
 
 Open-source post-processing workbench for Earth-vehicle recordings:
@@ -315,8 +316,10 @@ explicit effective Light/Dark override and therefore leaves System mode.
   translation is used for TF-only frames. Link-kill events affect `edgeActive`, not measurement sampling.
 - Timeline wheel handler must return early over `.tl-label` so the list scrolls natively.
 - `localhost` is IPv6-flaky with pasta/podman port forwarding — use `http://127.0.0.1:8000`.
-- Docker daemon socket is root-only here → build/run with **rootless podman**
-  (`podman build -t missionviz-mvp .` / `podman run -d --name missionviz -p 8000:8000 localhost/missionviz-mvp`).
+- Container runtime: this machine has a working **docker** daemon (`docker build -t missionviz-mvp .` /
+  `docker run -d --name missionviz -p 8000:8000 missionviz-mvp`; `docker rm -f missionviz` before re-running).
+  Machines with only a rootless podman setup use `podman build -t missionviz-mvp .` /
+  `podman run -d --name missionviz -p 8000:8000 localhost/missionviz-mvp`. `podman` may be absent — check `which docker podman` first.
 - Cesium 1.148 removed several provider `fromUrl` statics AND the constructors of some providers:
   use `new OpenStreetMapImageryProvider({url})`, `new UrlTemplateImageryProvider({url})` for satellite
   tiles (Esri World Imagery tile URL; `ArcGISMapServerImageryProvider` is NOT a constructor anymore).
@@ -353,9 +356,34 @@ git submodule update --init examples             # fetch MissionViz-examples (de
 .venv/bin/python scripts/make_doc_images.py --out /tmp/mviz-images  # real offline captures
 .venv/bin/python scripts/compare_doc_images.py --candidate /tmp/mviz-images --output docs/images
 find app/static/js -name '*.js' | while read f; do node --check "$f"; done   # ES-module syntax check, recursive (CI does this)
-podman build -t missionviz-mvp . && podman run -d --name missionviz -p 8000:8000 localhost/missionviz-mvp
+docker build -t missionviz-mvp . && docker rm -f missionviz 2>/dev/null; docker run -d --name missionviz -p 8000:8000 missionviz-mvp
+# rootless podman alternative: podman build -t missionviz-mvp . && podman run -d --name missionviz -p 8000:8000 localhost/missionviz-mvp
 # plain docker on a normal machine: docker compose up --build
 ```
+
+### Browser checking (browse CLI / opencode MCP, Firefox WebDriver BiDi)
+
+The user's opencode setup (`~/.config/opencode/opencode.json`) runs the **browse** MCP server
+(`/home/one/.local/bin/browse mcp`), which gives agents control of the real browser; the same CLI can be
+called directly from bash. Firefox is driven through WebDriver BiDi:
+
+```bash
+browse status --json                     # relay + connected browsers
+browse firefox                           # connect Firefox (asks to --relaunch if it runs without remote control)
+browse firefox --headless                # dedicated headless profile (may conflict with a running snap Firefox)
+browse navigate http://127.0.0.1:8000    # opens a tab, prints its id
+browse snapshot --tab <id>               # compact page outline with element refs
+browse eval --tab <id> '<js>'            # run JS in the page, returns { value }
+browse screenshot --tab <id> --output /tmp/shot.png
+browse click <ref> --tab <id> · browse fill <ref> <text> --tab <id> · browse tabs
+```
+
+- `/home/one/.local/bin/browse` may not be on PATH — call it by absolute path.
+- **Ask the user before `browse firefox --relaunch`** (it restarts their Firefox; private windows don't come back).
+  `--dedicated` uses a separate profile and leaves their session alone.
+- Headless Chromium via Playwright (`.venv/bin/python` + `~/.cache/ms-playwright/chromium-*`) is the fallback
+  when Firefox/browse is unavailable; `node` is not installed locally (CI has it) — verify JS by importing
+  modules in a real browser page instead of `node --check`.
 
 ## Git / CI
 
