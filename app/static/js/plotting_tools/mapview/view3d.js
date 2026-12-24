@@ -164,6 +164,9 @@ function updateLabelOverlay(pane) {
     if (!occluder.isScaledSpacePointVisible(scaled)) continue; // behind the globe
     const win = Cesium.SceneTransforms.worldToWindowCoordinates(scene, it.pos);
     if (!win) continue;
+    // skip anchors projecting outside the pane: their boxes would clamp to the
+    // edge and pile up there instead of decluttering
+    if (win.x < -8 || win.x > W + 8 || win.y < -8 || win.y > H + 8) continue;
     const off = state.labelOff[it.key] || { dx: 16, dy: -16 };
     const w = textWidth(it.text, size) + padX * 2, h = size + padY * 2;
     boxes.push({

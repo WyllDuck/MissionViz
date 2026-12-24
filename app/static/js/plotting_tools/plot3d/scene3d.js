@@ -161,6 +161,9 @@ function addData(primitives, camera, points, options, theme, scene) {
         if (d < distance) { distance = d; best = p; }
       }
       if (!best) continue;
+      // skip events whose marker projects outside the canvas: their labels
+      // would clamp to the edge and pile up there
+      if (best.q.x < -8 || best.q.x > camera.width + 8 || best.q.y < -8 || best.q.y > camera.height + 8) continue;
       const color = event.color || theme.dim;
       // The marker is the shape chosen for this event kind in the timebar.
       primitives.push(...shapePrimitives(event.shape || "circle", best.q.x, best.q.y, 6.5, color, 1.4));
