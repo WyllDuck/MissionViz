@@ -280,6 +280,8 @@ modules consume one catalog/series model.
   Off-screen/occluded anchors are skipped. Event controls (master toggle + per-kind tree) live ONLY in
   each pane's "Events in this view" props section (`eventTreeHtml`/`wireEventTree`, per-pane `evSel`);
   toggles redraw in place via `refreshEventViews()` — never `renderViewports()` (would reset the camera).
+  Globe PNG/JPG exports composite these DOM overlays + the NED widget onto the WebGL capture
+  (`drawGlobeOverlays` in `exportpane.js`) — a bare canvas readback loses them.
 - **Side panel** (right, 380 px): recording info, pinned topics with live values, editable properties of
   the selected part/topic. Color/unit/pin overrides persist; `partVis` and trace toggles are
   session-only. Matrix tables, one-message text, and full-topic raw inspection have their own modules.

@@ -166,6 +166,21 @@ def test_png_jpg_export_still_exports_all_pane_types():
     assert 'if (fmt === "png" || fmt === "jpg") exportImage(p, fmt);' in export
 
 
+def test_globe_png_export_composites_dom_overlays():
+    """The WebGL canvas alone loses the HTML label overlay (vehicle tags,
+    located-event labels, arrows, diamonds) and the NED widget — the globe
+    PNG/JPG export must composite them onto the capture."""
+    export = read(JS / "exportpane.js")
+    body = fn_body(export, "exportImage")
+    hook = "drawGlobeOverlays(x, p, tmp)"
+    assert hook in body, "globe export no longer composites the DOM overlays"
+    # after the WebGL canvas is drawn, still inside the same synchronous turn
+    assert body.index("x.drawImage(c, 0, 0)") < body.index(hook) < body.index("finally")
+    overlays = fn_body(export, "drawGlobeOverlays")
+    for h in [".globe-labels", ".globe-label", "canvas.ned", "nedCanvas", "getComputedStyle", "fillText"]:
+        assert h in overlays, f"drawGlobeOverlays lost {h}"
+
+
 # ---------------- 3. SVG exports: transparent background ----------------
 
 def test_plot3d_svg_export_forces_light_scene_and_restores_same_turn():

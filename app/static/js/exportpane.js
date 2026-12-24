@@ -25,6 +25,89 @@ function paneCanvas(p) {
   return null;
 }
 
+// Composite the globe pane's DOM overlays onto the export canvas. The WebGL
+// canvas alone loses everything that lives outside it: the label overlay
+// (SVG arrows/diamonds/boxes + HTML label text — vehicle tags and located
+// event labels) and the NED widget. Tracks, track-point dots, models, TF
+// axes, graticule and info layers are Cesium entities and already in the
+// canvas. UI chrome (pane header, tool buttons, view-tab chips) and the
+// global draggable HUD are deliberately NOT part of the map export.
+function drawGlobeOverlays(ctx, p, base) {
+  const canvas = p.viewer?.canvas;
+  if (!canvas) return;
+  const camRect = canvas.getBoundingClientRect();
+  if (!camRect.width || !camRect.height) return;
+  const sx = base.width / camRect.width; // device-pixel scale of the capture
+  const sy = base.height / camRect.height;
+  // overlays may hang off .pane-body (labels) or .pane directly (NED widget)
+  const paneEl = canvas.closest(".pane") || canvas.parentElement;
+  if (!paneEl) return;
+  const overlay = paneEl.querySelector(".globe-labels");
+  if (overlay) {
+    const oRect = overlay.getBoundingClientRect();
+    const ox = (oRect.left - camRect.left) * sx;
+    const oy = (oRect.top - camRect.top) * sy;
+    // --- SVG geometry: arrows, diamond tips, label boxes ---
+    const svg = overlay.querySelector("svg");
+    if (svg) {
+      for (const el of svg.children) {
+        const pts = (el.getAttribute("points") || "")
+          .trim().split(/\s+/).filter(Boolean)
+          .map((pair) => pair.split(",").map(Number));
+        if (!pts.length || pts.some((q) => q.length < 2 || !isFinite(q[0]) || !isFinite(q[1]))) continue;
+        ctx.save();
+        const opAttr = el.getAttribute("opacity");
+        const baseAlpha = opAttr == null ? 1 : parseFloat(opAttr);
+        ctx.globalAlpha = baseAlpha;
+        ctx.beginPath();
+        ctx.moveTo(ox + pts[0][0] * sx, oy + pts[0][1] * sy);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(ox + pts[i][0] * sx, oy + pts[i][1] * sy);
+        if (el.tagName.toLowerCase() === "polygon") ctx.closePath();
+        const fill = el.getAttribute("fill");
+        if (fill && fill !== "none") {
+          const foAttr = el.getAttribute("fill-opacity");
+          ctx.globalAlpha = baseAlpha * (foAttr == null ? 1 : parseFloat(foAttr));
+          ctx.fillStyle = fill;
+          ctx.fill();
+          ctx.globalAlpha = baseAlpha;
+        }
+        const stroke = el.getAttribute("stroke");
+        if (stroke && stroke !== "none") {
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = (parseFloat(el.getAttribute("stroke-width") ?? "1") || 1) * sx;
+          ctx.lineJoin = "round";
+          ctx.lineCap = "round";
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+    // --- HTML label text (bold upright for objects, italic for events) ---
+    for (const div of overlay.querySelectorAll(".globe-label")) {
+      const r = div.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      const cs = getComputedStyle(div);
+      ctx.save();
+      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${parseFloat(cs.fontSize) * sy}px ${cs.fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = cs.color;
+      ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
+      ctx.shadowBlur = 1 * sx;
+      ctx.shadowOffsetY = 1 * sy;
+      ctx.fillText(div.textContent, (r.left + r.width / 2 - camRect.left) * sx, (r.top + r.height / 2 - camRect.top) * sy);
+      ctx.restore();
+    }
+  }
+  // --- NED widget canvas (bottom-left of the pane) ---
+  const ned = p.nedCanvas?.isConnected ? p.nedCanvas : paneEl.querySelector("canvas.ned");
+  if (ned) {
+    const r = ned.getBoundingClientRect();
+    if (r.width && r.height)
+      ctx.drawImage(ned, (r.left - camRect.left) * sx, (r.top - camRect.top) * sy, r.width * sx, r.height * sy);
+  }
+}
+
 // PNG/JPG exports always render with LIGHT-theme colors on a white background,
 // even while the UI is in night mode. The effective theme is switched to light
 // (the stored preference is NOT touched), the pane re-renders, and the pixels
@@ -67,6 +150,7 @@ function exportImage(p, fmt) {
     x.fillStyle = "#ffffff";
     x.fillRect(0, 0, tmp.width, tmp.height);
     x.drawImage(c, 0, 0);
+    if (p.type === "globe" && p.viewer) drawGlobeOverlays(x, p, tmp); // labels + NED
   } finally {
     if (sceneState) {
       const s = sceneState;
@@ -221,4 +305,4 @@ export function exportPane(p, fmt) {
     else exportSvg(p);
   }
 }
-export { paneRows, exportPlot3dSvg };
+export { paneRows, exportPlot3dSvg, drawGlobeOverlays };
