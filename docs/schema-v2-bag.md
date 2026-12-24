@@ -137,7 +137,7 @@ lists. The committed demo's `/mviz/vehicle/aero/Cd` and `aero/Cm` are labeled
 
 ```text
 /mviz/meta                      latched RecordingMeta (unchanged ROS definition)
-/mviz/events                    one Event per event (unchanged)
+/mviz/events                    one Event per event (optional location: position_kind + ephemeris/relative)
 /mviz/<part>/ephemeris          missionviz_msgs/EphemerisSample
 /mviz/<part>/relative_state     missionviz_msgs/RelativeState
 /mviz/<part>/<legacy topic>     NavSatFix / QuaternionStamped / Float64 / String
@@ -155,6 +155,27 @@ physical offsets make attached parent-child links visible. Existing
 fairing separation, and SECO. Relative measurements remain valid for frame
 pose reconstruction after a link is hidden; hiding a link does not erase the
 recorded measurement.
+
+### Event locations
+
+An event may carry a location, assigned as one of the two position messages
+(`missionviz_msgs/EphemerisSample` for an absolute Cartesian state, or
+`missionviz_msgs/RelativeState` for a local position in a TF reference frame):
+
+```text
+uint8 position_kind          # 0 = none, 1 = ephemeris, 2 = relative
+missionviz_msgs/EphemerisSample ephemeris
+missionviz_msgs/RelativeState relative
+```
+
+In the recording dict / `bagio.write_bag`, set `ev["position"]` to
+`{"type": "ephemeris", "position": [x,y,z], "frame": 1, ...}` or
+`{"type": "relative", "reference_id": ..., "position": [...], "orientation": [w,x,y,z], ...}`.
+The catalog (`GET /api/recording`) exposes it as `events[].position`; bags written
+before these fields existed still load (the reader falls back to the v1 Event
+definition on a size mismatch). The 3D view places located events (relative ones
+are resolved through the TF graph at the event time); the 3D plots and the globe
+event trees let you choose which events are visualized.
 
 Legacy `position` and `TF` topics remain in the demo as compatibility views for
 older plots, fallback renderers, and schema-1 consumers. New globe rendering

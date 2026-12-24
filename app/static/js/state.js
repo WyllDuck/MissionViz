@@ -1,6 +1,7 @@
 /* global Cesium */
 // shared state + small helpers used by every module
 import { isPositionTopic, positionTopic } from "./trajectory.js";
+import { eventKey, visibleEvents } from "./labelarrow.js";
 let paneSeq = 1;
 export function nextPaneId() { return paneSeq++; }
 const PALETTE = ["#ff9500", "#ff3b30", "#af52de", "#5e5ce6", "#32d74b", "#64d2ff"];
@@ -40,6 +41,11 @@ const state = {
   evOrder: JSON.parse(localStorage.getItem("mviz-evorder") || "[]"), // kind[]
   evStyle: JSON.parse(localStorage.getItem("mviz-evstyle") || "{}"), // kind -> {shape, color}
   evCollapsed: false,
+  // which events the 3D view / 3D plots visualize: null = all, else an array of
+  // eventKey values (the event tree's "visualize all" sets it back to null)
+  evSel: JSON.parse(localStorage.getItem("mviz-evsel") || "null"),
+  // dragged label offsets on the globe overlay: "part:<id>" / "ev:<key>" -> {dx, dy} px
+  labelOff: JSON.parse(localStorage.getItem("mviz-labeloff") || "{}"),
   nedMode: localStorage.getItem("mviz-ned") || "ned", // "ned" | "enu" | "ecef"
   selPane: null, // pane selected for the inspector (plot settings)
   hudTopics: JSON.parse(localStorage.getItem("mviz-hud") || "[]"), // topicKeys stacked in the HUD box
@@ -380,4 +386,11 @@ function partTFQuat(partId, t) {
 }
 
 
-export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, matrixSampleAt, matrixInline, globePanes, curTab, findPart, findTopic, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partTFQuat, isPositionTopic, positionTopic };
+export function saveEvSel() {
+  localStorage.setItem("mviz-evsel", JSON.stringify(state.evSel));
+}
+export function saveLabelOff() {
+  localStorage.setItem("mviz-labeloff", JSON.stringify(state.labelOff));
+}
+
+export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, matrixSampleAt, matrixInline, globePanes, curTab, findPart, findTopic, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partTFQuat, isPositionTopic, positionTopic, eventKey, visibleEvents };

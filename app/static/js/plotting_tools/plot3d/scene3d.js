@@ -4,6 +4,7 @@ import {
   cubeVertices, cubeEdges, pointOnEdge, createCamera, selectAxisEdges,
 } from "./plot3dmath.js";
 import { colorLegendPrimitives } from "../colormap.js";
+import { arrowPath, diamondPoints, shapePrimitives, textWidth, eventKey } from "../../labelarrow.js";
 
 export const AXIS3 = ["#32d74b", "#448aff", "#ff5252"];
 
@@ -130,7 +131,7 @@ function addAxes(primitives, camera, mins, maxs, labels, theme, right) {
   return selected;
 }
 
-function addData(primitives, camera, points, options, theme) {
+function addData(primitives, camera, points, options, theme, scene) {
   const projected = points.map((p) => ({ ...p, q: camera.project(p.v) }));
   if (projected.length > 1) {
     primitives.push({
@@ -150,6 +151,7 @@ function addData(primitives, camera, points, options, theme) {
     });
   }
   if (options.showEvents) {
+    const offs = options.eventLabelOff || {};
     for (const event of options.events || []) {
       let best = null, distance = Infinity;
       for (const p of projected) {
@@ -158,10 +160,25 @@ function addData(primitives, camera, points, options, theme) {
       }
       if (!best) continue;
       const color = event.color || theme.dim;
-      primitives.push({ type: "circle", cx: best.q.x, cy: best.q.y, r: 6.5, fill: "none", stroke: color, width: 1.4 });
-      primitives.push(textPrimitive(event.name || event.kind || "event", best.q.x + 9, best.q.y - 8, {
-        fill: color, size: 10, anchor: "start", right: options.labelRight,
+      // The marker is the shape chosen for this event kind in the timebar.
+      primitives.push(...shapePrimitives(event.shape || "circle", best.q.x, best.q.y, 6.5, color, 1.4));
+      // Movable label: translucent white text tied to the marker by an arrow
+      // made of H/V/45° segments with a diamond at the tip. The label offset
+      // is user-draggable (options.eventLabelOff, keyed by event).
+      const key = event.key || eventKey(event);
+      const off = offs[key] || { dx: 18, dy: -18 };
+      const text = event.name || event.kind || "event";
+      const size = 10.5;
+      const w = textWidth(text, size);
+      const right = options.labelRight ?? camera.width - 4;
+      const lx = Math.max(4, Math.min(Math.max(4, right - w), best.q.x + off.dx));
+      const ly = Math.max(size, Math.min(camera.height - 4, best.q.y + off.dy));
+      primitives.push({ type: "polyline", points: arrowPath(lx, ly, best.q.x, best.q.y), fill: "none", stroke: color, width: 1.1, opacity: 0.9 });
+      primitives.push({ type: "polygon", points: diamondPoints(best.q.x, best.q.y, 3.6), fill: color });
+      primitives.push(textPrimitive(text, lx, ly, {
+        fill: "#ffffff", opacity: 0.65, size, weight: 600, anchor: "start", baseline: "middle", right,
       }, camera.width, camera.height));
+      if (scene) scene.eventLabels.push({ key, text, x: lx, y: ly - size / 2, w, h: size, tipX: best.q.x, tipY: best.q.y, color });
     }
   }
   let current = null, distance = Infinity;
@@ -195,6 +212,7 @@ export function buildPlot3dScene(options) {
   const scene = {
     width: W, height: H, background: theme.panel,
     title: options.title || "MissionViz 3D plot", primitives: [],
+    eventLabels: [], // hit-test targets for draggable event labels (filled by addData)
   };
   const labels = options.labels || [];
   const legend = options.legend || labels;
@@ -216,7 +234,7 @@ export function buildPlot3dScene(options) {
     scene.limits = { mins, maxs };
     addCube(scene.primitives, camera, mins, maxs, theme);
     scene.axisEdges = addAxes(scene.primitives, camera, mins, maxs, labels, theme, labelRight);
-    scene.projectedPoints = addData(scene.primitives, camera, normalized, { ...options, labelRight }, theme);
+    scene.projectedPoints = addData(scene.primitives, camera, normalized, { ...options, labelRight }, theme, scene);
     if (colorLegend) {
       const height = Math.max(64, Math.min(170, H - 170));
       scene.primitives.push(...colorLegendPrimitives({

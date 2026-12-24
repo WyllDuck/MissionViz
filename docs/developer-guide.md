@@ -171,7 +171,7 @@ Schema-2 string metadata travels in the binary header's `string_columns` object 
 | `Model` | `kind` (`rocket`, `satellite`, `fairing`, `boat`, `building`, or empty), dimensions, `panel_span`, `deck_height`, `antenna`, `engines`, `fins`, `legs` |
 | `Segment` | `name`, `t_start`, `t_end`; intervals may overlap |
 | `TopicInfo` | full `topic`, `part_id`, relative `name`, `ros_type`, `units`, `frame`, `t_start`, `t_end`, `const`, `interp`, `max_points` |
-| `Event` | `header`, convenience `t`, `name`, `kind`, optional `payload_json` |
+| `Event` | `header`, convenience `t`, `name`, `kind`, optional `payload_json`, optional location: `position_kind` (0 none / 1 ephemeris / 2 relative) + `ephemeris` / `relative` fields — old v1 bags without these fields still load (fallback typestore) |
 | `EphemerisSample` | absolute `position`/`velocity`/`acceleration`, `frame`, `time_system`, `center_body`, `propagator`, `object_id` |
 | `RelativeState` | `reference_id`, `target_id`, `frame_type`, local `position`/`velocity`, relative `orientation`, `angular_velocity`, `covariance` |
 

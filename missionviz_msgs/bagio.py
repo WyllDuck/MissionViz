@@ -70,6 +70,62 @@ def meta_fields(rec) -> dict:
     }
 
 
+def _point3(v) -> dict:
+    return {"x": float(v[0]), "y": float(v[1]), "z": float(v[2])}
+
+
+def _quat(v) -> dict:
+    return {"w": float(v[0]), "x": float(v[1]), "y": float(v[2]), "z": float(v[3])}
+
+
+def event_fields(ev: dict) -> dict:
+    """missionviz_msgs/Event `fields` dict for one recording-dict event.
+
+    An optional `position` assigns the event's location as one of the two
+    position messages:
+      {"type": "ephemeris", "position": [x,y,z], "frame": 1, "time_system": 0,
+       "center_body": "EARTH", "frame_id": "ecef", ...}
+      {"type": "relative", "reference_id": ..., "target_id": ...,
+       "frame_type": 1, "position": [x,y,z], "orientation": [w,x,y,z], ...}
+    Missing nested fields get type defaults via build_msg.
+    """
+    fields = {"t": float(ev["t"]), "name": ev["name"], "kind": ev.get("kind", ""),
+              "payload_json": json.dumps(ev.get("payload", {})),
+              "position_kind": 0, "ephemeris": {}, "relative": {}}
+    pos = ev.get("position")
+    if not pos:
+        return fields
+    if pos.get("type") == "ephemeris":
+        fields["position_kind"] = 1
+        fields["ephemeris"] = {
+            "header": {"frame_id": pos.get("frame_id", "")},
+            "position": _point3(pos["position"]),
+            "velocity": _point3(pos.get("velocity", (0.0, 0.0, 0.0))),
+            "acceleration": _point3(pos.get("acceleration", (0.0, 0.0, 0.0))),
+            "frame": int(pos.get("frame", 1)),
+            "time_system": int(pos.get("time_system", 0)),
+            "center_body": pos.get("center_body", "EARTH"),
+            "propagator": pos.get("propagator", ""),
+            "object_id": pos.get("object_id", ""),
+        }
+    elif pos.get("type") == "relative":
+        fields["position_kind"] = 2
+        fields["relative"] = {
+            "header": {"frame_id": pos.get("frame_id", "")},
+            "reference_id": pos.get("reference_id", ""),
+            "target_id": pos.get("target_id", ""),
+            "frame_type": int(pos.get("frame_type", 1)),
+            "position": [float(v) for v in pos["position"]],
+            "velocity": [float(v) for v in pos.get("velocity", (0.0, 0.0, 0.0))],
+            "orientation": _quat(pos.get("orientation", (1.0, 0.0, 0.0, 0.0))),
+            "angular_velocity": [float(v) for v in pos.get("angular_velocity", (0.0, 0.0, 0.0))],
+            "covariance": [float(v) for v in pos.get("covariance", [0.0] * 36)],
+        }
+    else:
+        raise ValueError(f"event position type must be 'ephemeris' or 'relative', got {pos.get('type')!r}")
+    return fields
+
+
 def write_bag(path, rec: dict, typestore=None, compression: str = "lz4") -> Path:
     """Write the recording dict `rec` to `path` as a ROS1 .bag. Returns the path.
 
@@ -82,8 +138,7 @@ def write_bag(path, rec: dict, typestore=None, compression: str = "lz4") -> Path
                    fields=meta_fields(rec))
         for ev in rec.get("events", []):
             bag.append(EVENTS_TOPIC, float(ev["t"]), msg_type="missionviz_msgs/Event",
-                       fields={"t": float(ev["t"]), "name": ev["name"], "kind": ev.get("kind", ""),
-                               "payload_json": json.dumps(ev.get("payload", {}))})
+                       fields=event_fields(ev))
         for part in rec["parts"]:
             for topic in part.get("topics", []):
                 series = {k: v for k, v in topic["series"].items() if k != "t"}

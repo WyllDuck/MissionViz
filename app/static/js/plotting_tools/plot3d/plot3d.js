@@ -1,4 +1,4 @@
-import { state, findTopic, sampleScalar, cssVar, topicKey, topicUnitsStr } from '../../state.js';
+import { state, findTopic, sampleScalar, cssVar, topicKey, topicUnitsStr, eventKey, visibleEvents } from '../../state.js';
 import { showCtx } from '../../ctxmenu.js';
 import { renderViewports } from '../../panes.js';
 import { PlottingTool, colorForPane, colorRangeOf, driverTitleOf } from '../plotting_tool.js';
@@ -43,13 +43,42 @@ function buildPlot3dInto(body, pane) {
 
   // Pointer capture keeps drag rotation inside this canvas and avoids the old
   // leaked window-level mouse listeners on every pane rebuild.
-  let drag = null;
+  let drag = null;      // rotation drag
+  let labelDrag = null; // event-label drag {id, key, x, y, orig:{dx,dy}}
+  // Hit-test the draggable event labels recorded by the last scene build.
+  const hitLabel = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left, y = e.clientY - rect.top;
+    const labels = pane._scene3d?.eventLabels || [];
+    for (let i = labels.length - 1; i >= 0; i--) {
+      const L = labels[i];
+      if (x >= L.x - 3 && x <= L.x + L.w + 3 && y >= L.y - 3 && y <= L.y + L.h + 3) return L;
+    }
+    return null;
+  };
   canvas.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, rx: pane._rot.rx, ry: pane._rot.ry };
+    const L = hitLabel(e);
+    if (L) {
+      const off = pane.evLabelOff?.[L.key] || { dx: 18, dy: -18 };
+      labelDrag = { id: e.pointerId, key: L.key, x: e.clientX, y: e.clientY, orig: { ...off } };
+    } else {
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, rx: pane._rot.rx, ry: pane._rot.ry };
+    }
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener("pointermove", (e) => {
+    if (labelDrag && e.pointerId === labelDrag.id) {
+      if (!pane._canvas3) return;
+      pane.evLabelOff = pane.evLabelOff || {};
+      // dragging the label moves the text; the H/V/45° arrow re-anchors to it
+      pane.evLabelOff[labelDrag.key] = {
+        dx: labelDrag.orig.dx + (e.clientX - labelDrag.x),
+        dy: labelDrag.orig.dy + (e.clientY - labelDrag.y),
+      };
+      draw();
+      return;
+    }
     if (!drag || e.pointerId !== drag.id || !pane._canvas3) return;
     pane._rot = clampRotation({
       ...pane._rot,
@@ -59,6 +88,10 @@ function buildPlot3dInto(body, pane) {
     draw();
   });
   const endDrag = (e) => {
+    if (labelDrag && e.pointerId === labelDrag.id) {
+      labelDrag = null;
+      import('../../tabs.js').then((m) => m.saveTabs()); // persist label offsets in the view config
+    }
     if (!drag || e.pointerId !== drag.id) return;
     drag = null;
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
@@ -70,18 +103,26 @@ function buildPlot3dInto(body, pane) {
     pane._rot = clampRotation({ ...pane._rot, s: pane._rot.s * (e.deltaY > 0 ? 0.9 : 1.1) });
     draw();
   }, { passive: false });
-  canvas.addEventListener("dblclick", () => {
+  canvas.addEventListener("dblclick", (e) => {
+    const L = hitLabel(e);
+    if (L) { // double-click a label: reset its dragged offset
+      if (pane.evLabelOff) delete pane.evLabelOff[L.key];
+      import('../../tabs.js').then((m) => m.saveTabs());
+      draw();
+      return;
+    }
     pane._rot = { ...DEFAULT_ROT3 };
     draw();
   });
   canvas.addEventListener("contextmenu", (e) => {
     e.preventDefault();
-    const items = [{ info: true, head: true, label: "3D plot — X green · Y blue · Z red; drag rotate · wheel zoom · double-click reset" }];
+    const items = [{ info: true, head: true, label: "3D plot — X green · Y blue · Z red; drag rotate · wheel zoom · double-click reset · drag event labels to move them" }];
     (pane.axes || []).forEach((a, i) =>
       items.push({ label: `Remove axis ${i + 1}: ${a.partId}/${a.topicName}`, action: () => { pane.axes.splice(i, 1); renderViewports(); } })
     );
     items.push(
       { label: "Reset 3D view", action: () => { pane._rot = { ...DEFAULT_ROT3 }; draw(); } },
+      { label: "Reset event label positions", action: () => { pane.evLabelOff = {}; import('../../tabs.js').then((m) => m.saveTabs()); draw(); } },
       { sep: true },
       { label: "Clear all axes", action: () => { pane.axes = []; renderViewports(); } }
     );
@@ -134,7 +175,15 @@ function drawPlot3d(pane) {
     highlight: pane.selMode === "highlight" && !!state.timeSel,
     timeSel: state.timeSel,
     showEvents: pane.showEvents,
-    events: (state.rec?.events || []).map((ev) => ({ ...ev, color: state.evStyle[ev.kind]?.color || "#888888" })),
+    eventLabelOff: pane.evLabelOff || (pane.evLabelOff = {}),
+    // only the events selected in the event tree; each carries its timebar
+    // shape + color and a stable key for the draggable label offset
+    events: visibleEvents(state.rec?.events || [], state.evSel).map((ev) => ({
+      ...ev,
+      key: eventKey(ev),
+      color: state.evStyle[ev.kind]?.color || "#888888",
+      shape: state.evStyle[ev.kind]?.shape || "circle",
+    })),
     colorBy,
     title: `${state.rec?.name || "MissionViz"} — 3D plot`,
     theme: {
@@ -207,7 +256,8 @@ function renderPlot3DProps(el, p) {
       .join("") +
     new PlottingTool(p).viewOptionsHtml(p) +
     limitsHtml3D(p) +
-    `<div class="hint">Matplotlib-style cube axes include topic names and units. Drag to rotate, wheel to zoom, double-click to reset. SVG export serializes the current projected view as vector geometry.</div>`;
+    new PlottingTool(p).eventTreeHtml() +
+    `<div class="hint">Matplotlib-style cube axes include topic names and units. Drag to rotate, wheel to zoom, double-click to reset. Drag an event label to move it (its arrow follows); double-click the label to reset. SVG export serializes the current projected view as vector geometry.</div>`;
   el.querySelectorAll("[data-rm]").forEach((b) =>
     b.addEventListener("click", () => {
       p.axes.splice(+b.dataset.rm, 1);
@@ -216,6 +266,7 @@ function renderPlot3DProps(el, p) {
   );
   new PlottingTool(p).wireViewOptions(el, p);
   wireLimits3D(el, p);
+  new PlottingTool(p).wireEventTree(el);
 }
 
 export class Plot3DTool extends PlottingTool {

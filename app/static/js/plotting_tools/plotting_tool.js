@@ -3,7 +3,7 @@
 // options, and ParaView-style scalar color mapping. This module must stay acyclic
 // at eval time: panes.js and exportpane.js are loaded lazily inside handlers.
 import * as api from "../api.js";
-import { state, findTopic, sampleScalar, topicKey, topicUnitsStr } from "../state.js";
+import { state, findTopic, sampleScalar, topicKey, topicUnitsStr, shapeSVG, eventKey, saveEvSel } from "../state.js";
 import {
   LUT_NAMES, LUT_LABELS, LUTS, INTERPOLATION_SPACES,
   normalizeControlPoints, normalizeFraction, valueFromFraction,
@@ -284,6 +284,94 @@ export class PlottingTool {
   colorRange(p) { return colorRangeOf(p); }
   colorFor(p, t) { return colorForPane(p, t); }
   driverTitle(p) { return driverTitleOf(p); }
+
+  // ---- event selection tree: every event grouped by its timebar kind -------
+  // "visualize all" sits at the top; folders toggle a whole kind, leaves toggle
+  // single events. state.evSel (null = all) is shared by the globe and the 3D
+  // plots and persisted in mviz-evsel.
+  eventTreeHtml() {
+    const rec = state.rec;
+    if (!rec || !rec.events?.length) return "";
+    const set = state.evSel == null ? null : new Set(state.evSel);
+    const allKeys = rec.events.map(eventKey);
+    const allOn = set == null || set.size >= allKeys.length;
+    const kindSet = [...new Set(rec.events.map((e) => e.kind || "event"))];
+    const kinds = [
+      ...state.evOrder.filter((k) => kindSet.includes(k)),
+      ...kindSet.filter((k) => !state.evOrder.includes(k)),
+    ];
+    let h =
+      `<div class="prop-head">Events in this view</div>` +
+      `<div class="ev-tree">` +
+      `<label class="chk ev-tree-all" title="show every event in this view"><input type="checkbox" id="evt-all" ${allOn ? "checked" : ""}> visualize all</label>`;
+    for (const k of kinds) {
+      const evs = rec.events.filter((e) => (e.kind || "event") === k);
+      const keys = evs.map(eventKey);
+      const n = set ? keys.filter((key) => set.has(key)).length : keys.length;
+      const st = state.evStyle[k] || {};
+      const color = st.color || "#888888";
+      h +=
+        `<div class="ev-folder">` +
+        `<label class="chk ev-folder-head" title="toggle every '${esc(k)}' event">` +
+        `<input type="checkbox" data-ev-kind="${esc(k)}" ${n === keys.length ? "checked" : ""}>` +
+        `<span class="swatch" style="background:${esc(color)}"></span>${shapeSVG(st.shape || "circle", color, 11)}<span class="ev-kind">${esc(k)}</span></label>` +
+        `<div class="ev-kids">` +
+        evs.map((ev) => {
+          const key = eventKey(ev);
+          const on = set == null || set.has(key);
+          return `<label class="chk ev-leaf" title="${esc(ev.name)} @ T+${Number(ev.t).toFixed(1)}s${ev.position ? " — located event" : ""}">` +
+            `<input type="checkbox" data-ev-key="${esc(key)}" ${on ? "checked" : ""}>` +
+            `<span class="ev-name">${esc(ev.name)}</span><span class="dim">T+${Number(ev.t).toFixed(1)}s</span>` +
+            `${ev.position ? '<span class="ev-loc" title="located event (shown on the 3D view)">◎</span>' : ""}</label>`;
+        }).join("") +
+        `</div></div>`;
+    }
+    h += `</div><div class="hint">Events are grouped by their timebar kind (folder). Uncheck events to hide them in this view; “visualize all” at the top restores every event. Drag the labels in the 3D plot to declutter them.</div>`;
+    return h;
+  }
+
+  wireEventTree(el) {
+    const rec = state.rec;
+    if (!rec?.events?.length) return;
+    const syncBoxes = () => {
+      const set = state.evSel == null ? null : new Set(state.evSel);
+      el.querySelectorAll("[data-ev-key]").forEach((b) => {
+        b.checked = set == null || set.has(b.dataset.evKey);
+      });
+      el.querySelectorAll("[data-ev-kind]").forEach((b) => {
+        const keys = rec.events.filter((e) => (e.kind || "event") === b.dataset.evKind).map(eventKey);
+        const n = set ? keys.filter((key) => set.has(key)).length : keys.length;
+        b.checked = n === keys.length;
+        b.indeterminate = n > 0 && n < keys.length;
+      });
+      const all = el.querySelector("#evt-all");
+      if (all) {
+        const n = set ? set.size : rec.events.length;
+        all.checked = n >= rec.events.length;
+        all.indeterminate = n > 0 && n < rec.events.length;
+      }
+    };
+    const apply = () => {
+      const boxes = [...el.querySelectorAll("[data-ev-key]")];
+      const sel = new Set(boxes.filter((b) => b.checked).map((b) => b.dataset.evKey));
+      state.evSel = sel.size === rec.events.length ? null : [...sel];
+      saveEvSel();
+      rerender(); // rebuild globe overlays + plots with the new event subset
+    };
+    el.querySelectorAll("[data-ev-key]").forEach((b) => b.addEventListener("change", apply));
+    el.querySelectorAll("[data-ev-kind]").forEach((b) => b.addEventListener("change", () => {
+      const k = b.dataset.evKind;
+      el.querySelectorAll("[data-ev-key]").forEach((x) => {
+        if (x.dataset.evKey.startsWith(k + "|")) x.checked = b.checked;
+      });
+      apply();
+    }));
+    el.querySelector("#evt-all")?.addEventListener("change", (e) => {
+      el.querySelectorAll("[data-ev-key]").forEach((x) => { x.checked = e.target.checked; });
+      apply();
+    });
+    syncBoxes();
+  }
 
   wireViewOptions(el, p) {
     el.querySelectorAll("[data-exp]").forEach((b) =>

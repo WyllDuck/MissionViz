@@ -96,7 +96,7 @@ read/written with the pure-Python `rosbags` library — no ROS install):
 ```
 /mviz/meta                 missionviz_msgs/RecordingMeta  (LATCHED catalog: name, epoch,
                            duration_s, parts[], segments[], topics[] TopicInfo)
-/mviz/events               one missionviz_msgs/Event per event {header.stamp, t, name, kind, payload_json}
+/mviz/events               one missionviz_msgs/Event per event {header.stamp, t, name, kind, payload_json, position_kind, ephemeris, relative} — optional location as EphemerisSample (absolute) or RelativeState (TF frame); v1 bags without the fields still load
 /mviz/<part>/<topic>        typed series:
                            ephemeris       → missionviz_msgs/EphemerisSample (absolute Cartesian state, schema 2)
                            relative_state  → missionviz_msgs/RelativeState (local parent-child/TF state, schema 2)
@@ -278,7 +278,7 @@ modules consume one catalog/series model.
 ### localStorage keys
 `mviz-theme` (`system`/`light`/`night`), `mviz-mode`, `mviz-pins`, `mviz-props`, `mviz-collapsed`,
 `mviz-layers`, `mviz-basemap`, `mviz-buildings`, `mviz-compact`, `mviz-density`, `mviz-sidebar`,
-`mviz-search`, `mviz-evorder`, `mviz-evstyle`, `mviz-evkind`, `mviz-ned`, `mviz-autorefresh`,
+`mviz-search`, `mviz-evorder`, `mviz-evstyle`, `mviz-evkind`, `mviz-evsel`, `mviz-labeloff`, `mviz-ned`, `mviz-autorefresh`,
 `mviz-tf-tree`, `mviz-tf-axis`, `mviz-tf-link-width`, `mviz-tabs`, `mviz-hud`, `mviz-hudpos`, and
 `mviz-hudmin`. View tabs/YAML config v2 also carry per-tab
 `compactPeriods` ({id,name,t0,t1,width,collapsed}) and raw-topic identities, never fetched raw text.

@@ -1,4 +1,5 @@
-import { state, MODEL_SCALE, TERRAIN_URL, partColor, enuAxes, cssVar, findTopic, showHint, globePanes, sampleScalar, positionTopic, findPart, sampleIndexAt, partTFQuat } from '../../state.js';
+import { state, MODEL_SCALE, TERRAIN_URL, partColor, enuAxes, cssVar, findTopic, showHint, globePanes, sampleScalar, positionTopic, findPart, sampleIndexAt, partTFQuat, eventKey, visibleEvents, saveLabelOff } from '../../state.js';
+import { arrowPath, diamondPoints, textWidth } from '../../labelarrow.js';
 import { buildTFTree } from './tf_tree.js';
 import { applyEntityVisibility, setHoverPart, wireHover, selectionPoints, avgOf, anchorPos, followNow } from '../../selection.js';
 import { refreshMapPills } from '../../settings.js';
@@ -34,6 +35,155 @@ function positionIndexAt(topic, t) {
   if (!arr.length) return -1;
   const tc = Math.max(topic.t_start ?? arr[0], Math.min(topic.t_end ?? arr[arr.length - 1], t));
   return sampleIndexAt(topic, tc);
+}
+
+const SVGNS = "http://www.w3.org/2000/svg";
+
+// World position of a located event. The location is carried in the bag as one
+// of the two position messages: an EphemerisSample (absolute Cartesian, with
+// frame conversion) or a RelativeState (local to a TF reference frame, resolved
+// through the pane's TF graph at the event time; "earth" = ECEF origin).
+function eventCartesian(pane, ev) {
+  const p = ev && ev.position;
+  if (!p) return null;
+  if (p.type === "ephemeris") {
+    let c = new Cesium.Cartesian3(p.position[0], p.position[1], p.position[2]);
+    const frame = Number(p.frame ?? 1);
+    if (frame !== 1) {
+      const jd = Cesium.JulianDate.addSeconds(state.epoch, ev.t, new Cesium.JulianDate());
+      const convert = frame === 0
+        ? Cesium.Transforms.computeIcrfToFixedMatrix
+        : frame === 2 ? Cesium.Transforms.computeTemeToFixedMatrix : null;
+      if (convert) c = Cesium.Matrix3.multiplyByVector(convert.call(Cesium.Transforms, jd), c, new Cesium.Cartesian3());
+    }
+    return c;
+  }
+  if (p.type === "relative") {
+    let base, q;
+    if (p.reference_id === "earth") {
+      base = Cesium.Cartesian3.ZERO;
+      q = new Cesium.Quaternion(1, 0, 0, 0);
+    } else {
+      const pose = pane.tfModel?.sample(p.reference_id, ev.t);
+      if (!pose) return null;
+      base = tfCartesian(pose.position);
+      q = tfQuaternion(pose.orientation);
+    }
+    const R = Cesium.Matrix3.fromQuaternion(q, new Cesium.Matrix3());
+    const local = new Cesium.Cartesian3(p.position[0], p.position[1], p.position[2]);
+    return Cesium.Cartesian3.add(base, Cesium.Matrix3.multiplyByVector(R, local, new Cesium.Cartesian3()), new Cesium.Cartesian3());
+  }
+  return null;
+}
+
+// Dragging a label updates its persisted pixel offset; the arrow re-anchors.
+function wireLabelDrag(pane, div, key) {
+  div.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX, startY = e.clientY;
+    const orig = { ...(state.labelOff[key] || { dx: 16, dy: -16 }) };
+    const move = (ev2) => {
+      state.labelOff[key] = { dx: orig.dx + (ev2.clientX - startX), dy: orig.dy + (ev2.clientY - startY) };
+      updateLabelOverlay(pane);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      saveLabelOff();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  });
+  div.addEventListener("dblclick", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    delete state.labelOff[key];
+    saveLabelOff();
+    updateLabelOverlay(pane);
+  });
+}
+
+// Rebuild the HTML label overlay of one globe pane: crisp vehicle tags and
+// located+selected event labels. Each label is translucent white text tied to
+// its world anchor by an arrow of H/V/45° segments with a diamond at the tip.
+function updateLabelOverlay(pane) {
+  const overlay = pane.labelOverlay;
+  if (!overlay || !pane.viewer || pane.viewer.isDestroyed()) return;
+  const viewer = pane.viewer;
+  const W = overlay.clientWidth, H = overlay.clientHeight;
+  if (!W || !H) return;
+  const svg = overlay.firstChild;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.replaceChildren();
+  overlay.querySelectorAll(".globe-label").forEach((n) => n.remove());
+  const scene = viewer.scene, cam = viewer.camera;
+  const occluder = new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84, cam.positionWC);
+  const now = viewer.clock.currentTime;
+  const items = [];
+  // vehicle tags (HTML text — the Cesium label texture pixelates when zoomed)
+  if (pane.opts?.labels ?? true) {
+    for (const part of state.rec.parts) {
+      if (part.id === "earth") continue;
+      if (!(state.partVis[part.id] ?? true)) continue;
+      const prop = state.partProps[part.id];
+      const pos = prop && prop.getValue(now);
+      if (!pos) continue;
+      items.push({
+        key: "part:" + part.id, text: part.label || part.id, pos, color: partColor(part.id),
+        title: `${part.label || part.id} — drag to move the label, double-click to reset`,
+      });
+    }
+  }
+  // located events picked in the event tree (colors = timebar kind colors)
+  if (pane.showEvents) {
+    for (const ev of visibleEvents(state.rec.events || [], state.evSel)) {
+      if (!ev.position) continue;
+      const pos = eventCartesian(pane, ev);
+      if (!pos) continue;
+      const st = state.evStyle[ev.kind] || {};
+      items.push({
+        key: "ev:" + eventKey(ev), text: ev.name, pos, color: st.color || "#888888",
+        title: `${ev.name} @ T+${Number(ev.t).toFixed(1)}s (${ev.kind || "event"}) — drag to move the label, double-click to reset`,
+      });
+    }
+  }
+  for (const it of items) {
+    // occlusion test takes the point in ellipsoid-scaled space
+    const scaled = Cesium.Cartesian3.multiplyComponents(it.pos, Cesium.Ellipsoid.WGS84.oneOverRadii, new Cesium.Cartesian3());
+    if (!occluder.isScaledSpacePointVisible(scaled)) continue; // behind the globe
+    const win = Cesium.SceneTransforms.worldToWindowCoordinates(scene, it.pos);
+    if (!win) continue;
+    const off = state.labelOff[it.key] || { dx: 16, dy: -16 };
+    const size = 12, pad = 4;
+    const w = textWidth(it.text, size) + pad * 2, h = size + 4;
+    const lx = Math.max(2, Math.min(W - w - 2, win.x + off.dx));
+    const ly = Math.max(2, Math.min(H - h - 2, win.y + off.dy));
+    // arrow from the label's facing edge to the anchor point
+    const ax = off.dx >= 0 ? lx + 1 : lx + w - 1;
+    const ay = ly + h / 2;
+    const poly = document.createElementNS(SVGNS, "polyline");
+    poly.setAttribute("points", arrowPath(ax, ay, win.x, win.y).map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" "));
+    poly.setAttribute("fill", "none");
+    poly.setAttribute("stroke", it.color);
+    poly.setAttribute("stroke-width", "1.2");
+    poly.setAttribute("stroke-linejoin", "round");
+    poly.setAttribute("opacity", "0.9");
+    svg.appendChild(poly);
+    const dia = document.createElementNS(SVGNS, "polygon");
+    dia.setAttribute("points", diamondPoints(win.x, win.y, 4).map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" "));
+    dia.setAttribute("fill", it.color);
+    svg.appendChild(dia);
+    const div = document.createElement("div");
+    div.className = "globe-label";
+    div.textContent = it.text;
+    div.title = it.title;
+    div.style.left = `${lx}px`;
+    div.style.top = `${ly}px`;
+    wireLabelDrag(pane, div, it.key);
+    overlay.appendChild(div);
+  }
 }
 
 // Injected into the pure TF graph. Positions are ECEF metres and orientations
@@ -570,17 +720,12 @@ function initGlobeView(container, pane) {
       pts.push(pt);
     }
     pane.trackPts[part.id] = pts;
+    // No Cesium label here: it renders through a canvas texture atlas and
+    // pixelates when zoomed. The crisp HTML overlay (updateLabelOverlay)
+    // draws the vehicle tag instead.
     const marker = viewer.entities.add({
       position: prop,
       point: { pixelSize: 9, color, outlineColor: Cesium.Color.WHITE, outlineWidth: 2 },
-      label: {
-        text: part.id,
-        font: "bold 12px sans-serif",
-        pixelOffset: new Cesium.Cartesian2(0, -16),
-        fillColor: Cesium.Color.WHITE,
-        showBackground: true,
-        backgroundColor: new Cesium.Color(0, 0, 0, 0.5),
-      },
     });
 
     // ---- 3D model, by kind (rocket / fairing / satellite / boat / building) ----
@@ -676,8 +821,22 @@ function initGlobeView(container, pane) {
   applyBaseMapToPane(pane, true); // base map (OSM / satellite) when online
   if (state.buildingsOn) setBuildings(true); // re-attach to the new pane
   frameAllTracks(viewer);
+  // HTML label overlay: crisp vehicle tags + located event labels, draggable,
+  // each tied to its anchor by a H/V/45° arrow with a diamond at the tip.
+  const labelOverlay = document.createElement("div");
+  labelOverlay.className = "globe-labels";
+  const labelSvg = document.createElementNS(SVGNS, "svg");
+  labelSvg.setAttribute("class", "globe-label-arrows");
+  labelOverlay.appendChild(labelSvg);
+  container.appendChild(labelOverlay);
+  pane.labelOverlay = labelOverlay;
+  pane._labelCamHandler = () => updateLabelOverlay(pane);
+  viewer.camera.changed.addEventListener(pane._labelCamHandler);
+  viewer.camera.percentageChanged = 0.01; // fire on small camera moves too
+  updateLabelOverlay(pane);
   const doResize = () => {
     if (viewer.cesiumWidget) viewer.cesiumWidget.resize();
+    updateLabelOverlay(pane);
   };
   pane._ro = new ResizeObserver(doResize);
   pane._ro.observe(container);
@@ -1182,9 +1341,13 @@ export class MapViewTool extends PlottingTool {
       `<div class="prop-head">3D view</div>` +
       cameraHtml(p) +
       new PlottingTool(p).viewOptionsHtml(p) +
+      `<div class="prop-head">Events</div>` +
+      `<div class="prop-row"><span class="k">show events</span><input type="checkbox" id="pp-events" ${p.showEvents ? "checked" : ""} title="draw the selected located events (markers + movable labels) on the globe"></div>` +
+      new PlottingTool(p).eventTreeHtml() +
       `<div class="prop-row"><span class="k">camera</span><button class="mini" id="mv-reset-cam" title="reset all cameras">Reset cameras</button></div>`;
     wireCamera(el, p);
     new PlottingTool(p).wireViewOptions(el, p);
+    new PlottingTool(p).wireEventTree(el);
     el.querySelector("#mv-reset-cam").addEventListener("click", () => {
       globePanes().forEach((g) => {
         g.viewer.trackedEntity = undefined;
@@ -1198,4 +1361,4 @@ export class MapViewTool extends PlottingTool {
   }
 }
 
-export { frameAllTracks, frameIsometric, initGlobeInto, drawNED, addGraticule, setGraticule, applyBaseMapToPane, setBaseMap, setTerrain, loadBuildings, setBuildings, LAYER_STYLE, createOverlay, setInfoLayer, updateInfoLayers, applyThemeToViewer };
+export { frameAllTracks, frameIsometric, initGlobeInto, drawNED, addGraticule, setGraticule, applyBaseMapToPane, setBaseMap, setTerrain, loadBuildings, setBuildings, LAYER_STYLE, createOverlay, setInfoLayer, updateInfoLayers, applyThemeToViewer, updateLabelOverlay, eventCartesian };

@@ -1,5 +1,5 @@
 import { state, globePanes, findTopic, topicKey, topicValueAt, topicValueLines } from './state.js';
-import { updateInfoLayers, drawNED } from './plotting_tools/mapview/view3d.js';
+import { updateInfoLayers, drawNED, updateLabelOverlay } from './plotting_tools/mapview/view3d.js';
 import { updatePinnedValues, toggleSidebar } from './settings.js';
 import { followTick, followNow } from './selection.js';
 import { updatePlayhead, setTView } from './timebar.js';
@@ -95,7 +95,10 @@ function onTick(clock) {
     centerTimeView();
   }
   for (const p of globePanes()) if (p.viewer !== state.master) p.viewer.clock.currentTime = clock.currentTime;
-  for (const p of globePanes()) if (p.nedCanvas) drawNED(p);
+  for (const p of globePanes()) {
+    if (p.nedCanvas) drawNED(p);
+    updateLabelOverlay(p); // keep the HTML vehicle/event labels glued to their anchors
+  }
   updateInfoLayers();
   updateHud(t);
 

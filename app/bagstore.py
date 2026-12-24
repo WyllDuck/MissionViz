@@ -29,6 +29,19 @@ from missionviz_msgs.bagio import (  # noqa: E402
 )
 from missionviz_msgs.types import get_typestore  # noqa: E402
 from missionviz_msgs.matrix import MATRIX_ROS_TYPE, matrix_from_message  # noqa: E402
+from rosbags.serde import SerdeError  # noqa: E402
+
+# Lazily built typestore with the pre-location Event definition, used to read
+# bags written before Event gained position_kind/ephemeris/relative (rosbags
+# raises SerdeError on the ROS1 size mismatch otherwise).
+_LEGACY_TS = None
+
+
+def _legacy_typestore():
+    global _LEGACY_TS
+    if _LEGACY_TS is None:
+        _LEGACY_TS = get_typestore(event_v1=True)
+    return _LEGACY_TS
 
 # Column layout per ROS1 message type (rosbags normalizes names to pkg/msg/Type,
 # so we denormalize to the ROS1 spelling used here).  New complex types keep
@@ -63,6 +76,34 @@ COLUMNS = {
 
 MODEL_FIELDS = ("kind", "body_length", "body_radius", "nose_length", "width", "depth",
                 "height", "panel_span", "deck_height", "antenna", "engines", "fins", "legs")
+
+# Event.position_kind values (see missionviz_msgs/msg/Event.msg)
+POSITION_EPHEMERIS = 1
+POSITION_RELATIVE = 2
+
+
+def _event_position(m) -> dict | None:
+    """Catalog `position` dict for an Event message, or None when unlocated."""
+    kind = int(getattr(m, "position_kind", 0) or 0)
+    if kind == POSITION_EPHEMERIS:
+        e = m.ephemeris
+        return {
+            "type": "ephemeris",
+            "position": [float(e.position.x), float(e.position.y), float(e.position.z)],
+            "frame": int(e.frame), "time_system": int(e.time_system),
+            "center_body": e.center_body, "frame_id": e.header.frame_id,
+        }
+    if kind == POSITION_RELATIVE:
+        r = m.relative
+        q = r.orientation
+        return {
+            "type": "relative",
+            "reference_id": r.reference_id, "target_id": r.target_id,
+            "frame_type": int(r.frame_type),
+            "position": [float(v) for v in r.position],
+            "orientation": [float(q.w), float(q.x), float(q.y), float(q.z)],
+        }
+    return None
 
 
 class BagRecording:
@@ -103,10 +144,17 @@ class BagRecording:
             with self.lock:
                 msgs = list(self.reader.messages(connections=[conn]))
             for _, _, raw in msgs:
-                m = self.ts.deserialize_ros1(raw, conn.msgtype)
+                try:
+                    m = self.ts.deserialize_ros1(raw, conn.msgtype)
+                except SerdeError:
+                    # v1 bag: Event without the optional location fields.
+                    m = _legacy_typestore().deserialize_ros1(raw, conn.msgtype)
                 ev = {"t": float(m.t), "name": m.name, "kind": m.kind}
                 if m.payload_json:
                     ev["payload"] = json.loads(m.payload_json)
+                pos = _event_position(m)
+                if pos is not None:
+                    ev["position"] = pos
                 out.append(ev)
         out.sort(key=lambda e: e["t"])
         return out

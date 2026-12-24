@@ -254,6 +254,44 @@ def test_text_and_event_envelopes():
         assert {"name", "t_start", "t_end"} <= set(s) and s["t_start"] < s["t_end"]
 
 
+def test_event_positions_in_catalog(tmp_path):
+    # events may carry a location as one of the two position messages
+    # (EphemerisSample = absolute, RelativeState = TF-relative)
+    from missionviz_msgs.bagio import write_bag
+    from app.bagstore import BagRecording
+    mini = _mini_rec("mini-pos")
+    mini["events"] = [
+        {"t": 1.0, "name": "plain", "kind": "imported"},
+        {"t": 2.0, "name": "eph", "kind": "derived",
+         "position": {"type": "ephemeris", "position": [1.0, 2.0, 3.0], "frame": 1,
+                      "center_body": "EARTH", "frame_id": "ecef"}},
+        {"t": 3.0, "name": "rel", "kind": "imported",
+         "position": {"type": "relative", "reference_id": "v", "target_id": "bay", "frame_type": 1,
+                      "position": [0.0, 0.0, 6.0], "orientation": [1.0, 0.0, 0.0, 0.0]}},
+    ]
+    rec = BagRecording(write_bag(tmp_path / "pos.bag", mini))
+    evs = {e["name"]: e for e in rec.events}
+    assert "position" not in evs["plain"]
+    assert evs["eph"]["position"] == {"type": "ephemeris", "position": [1.0, 2.0, 3.0],
+                                        "frame": 1, "time_system": 0,
+                                        "center_body": "EARTH", "frame_id": "ecef"}
+    assert evs["rel"]["position"]["type"] == "relative"
+    assert evs["rel"]["position"]["reference_id"] == "v"
+    assert evs["rel"]["position"]["position"] == [0.0, 0.0, 6.0]
+    assert evs["rel"]["position"]["orientation"] == [1.0, 0.0, 0.0, 0.0]
+
+
+def test_event_positions_v1_bag_still_loads(tmp_path):
+    # bags written before Event.msg gained the location fields must keep loading
+    from missionviz_msgs.bagio import write_bag
+    from missionviz_msgs.types import get_typestore
+    from app.bagstore import BagRecording
+    bag = write_bag(tmp_path / "old.bag", _mini_rec("old"), typestore=get_typestore(event_v1=True))
+    rec = BagRecording(bag)
+    assert rec.events[0]["name"] == "test-event"
+    assert "position" not in rec.events[0]
+
+
 def test_watch_sse_endpoint():
     with client.stream("GET", "/api/watch") as r:
         assert r.status_code == 200

@@ -62,6 +62,11 @@ function renderViewports() {
       p._handler = null;
     }
     if (p.viewer) {
+      if (p._labelCamHandler) {
+        try { p.viewer.camera.changed.removeEventListener(p._labelCamHandler); } catch (_) {}
+        p._labelCamHandler = null;
+      }
+      p.labelOverlay = null;
       try { p.viewer.trackedEntity = undefined; } catch (_) {}
       try { p.viewer.destroy(); } catch (_) {}
       p.viewer = null;
