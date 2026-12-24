@@ -4,8 +4,10 @@ exports, server routes, bag/rosbags packaging, Dockerfile, CI workflow.
 See docs/requirements.md for the human-readable checklist these encode.
 """
 
+import json
 import re
 from pathlib import Path
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "app" / "static"
@@ -215,6 +217,33 @@ def test_plot_features():
     assert "export function convexHull" in math and "export function axisTicks" in math
     view3d = read(JS / "plotting_tools" / "mapview" / "view3d.js")
     assert "preserveDrawingBuffer: true" in view3d  # PNG/JPG export of the globe
+
+
+def test_info_layer_overlay_uses_centered_primitive():
+    """Earth-center info shells must use a renderable explicit-center primitive."""
+    view3d = read(JS / "plotting_tools" / "mapview" / "view3d.js")
+    create = view3d.split("function createOverlay", 1)[1].split("function setInfoLayer", 1)[0]
+    assert "new Cesium.EllipsoidPrimitive" in create
+    assert "center: Cesium.Cartesian3.ZERO" in create
+    assert "scene.primitives.add" in create
+    assert "radii: new Cesium.Cartesian3" in create
+    assert "material.uniforms.color" in view3d
+    assert "overlayEnts" not in view3d
+    assert "function paneOverlays" in view3d and "p.overlayViewer !== p.viewer" in view3d
+    assert "primitive.isDestroyed()" in view3d
+    panes = read(JS / "panes.js")
+    assert "p.overlayPrimitives = {}" in panes and "p.overlayViewer = null" in panes
+    assert "const initializedPanes = new Set()" in panes
+    assert "for (const p of teardownPanes)" in panes and "initializedPanes.add(p)" in panes
+
+
+def test_graticule_offset_prevents_surface_z_fighting():
+    """Surface grid lines need a small synchronous offset above the ellipsoid."""
+    view3d = read(JS / "plotting_tools" / "mapview" / "view3d.js")
+    graticule = view3d.split("function addGraticule", 1)[1].split("function setGraticule", 1)[0]
+    assert "GRATICULE_ALTITUDE_M = 100" in view3d
+    assert "fromDegrees(lon, lat, GRATICULE_ALTITUDE_M)" in graticule
+    assert "clamped: true" not in graticule  # async ground geometry can miss the capture
 
 
 def test_plot3d_svg_is_current_vector_scene():
@@ -549,33 +578,201 @@ def test_dockerfile_and_ci():
     assert "branches: [master, main]" in ci  # auto-run on push
 
 
+DOC_GUIDE_PAGES = {
+    "getting-started.md", "recordings-watch.md", "workspace-selection.md",
+    "globe-cameras.md", "plot-2d.md", "plot-3d.md", "color-mapping.md",
+    "timeline-playback.md", "data-inspection.md", "tabs-layouts-preferences.md",
+    "themes-exports.md", "troubleshooting.md",
+}
+
+
+def doc_image_manifest():
+    path = ROOT / "scripts" / "doc_images_manifest.json"
+    data = json.loads(path.read_text())
+    assert isinstance(data.get("shots"), list) and data["shots"], "manifest needs a non-empty shots list"
+    return data["shots"]
+
+
+def markdown_files():
+    return [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
+
+
+def markdown_without_fences(text: str) -> str:
+    text = re.sub(r"```.*?```", "", text, flags=re.S)
+    return re.sub(r"~~~.*?~~~", "", text, flags=re.S)
+
+
+def markdown_prose(text: str) -> str:
+    """Remove code examples so code such as `[p.type](p)` is not a doc link."""
+    return re.sub(r"`+[^`\n]*`+", "", markdown_without_fences(text))
+
+
+def markdown_targets(source: Path):
+    """Yield (raw target, path part, anchor) for local inline Markdown links/images."""
+    text = markdown_prose(source.read_text())
+    for match in re.finditer(r"!?\[[^\]]*\]\(([^)]+)\)", text):
+        raw = match.group(1).strip()
+        if raw.startswith("<") and ">" in raw:
+            raw = raw[1:raw.index(">")]
+        else:
+            raw = raw.split()[0] if raw.split() else ""
+        if not raw or raw.startswith(("http://", "https://", "mailto:", "data:")):
+            continue
+        path_part, separator, anchor = raw.partition("#")
+        yield raw, unquote(path_part), unquote(anchor) if separator else ""
+
+
+def github_slug(text: str) -> str:
+    text = re.sub(r"<[^>]+>", "", text).strip().lower()
+    text = re.sub(r"[^\w\- ]", "", text, flags=re.UNICODE)
+    return text.replace(" ", "-")
+
+
+def markdown_anchors(path: Path):
+    # GitHub keeps inline-code text in heading slugs; only fenced examples are ignored.
+    text = markdown_without_fences(path.read_text())
+    anchors = set(re.findall(r"<a\s+id=[\"']([^\"']+)[\"']", text))
+    counts = {}
+    for line in text.splitlines():
+        match = re.match(r"^#{1,6}\s+(.+?)\s*#*\s*$", line)
+        if not match:
+            continue
+        slug = github_slug(match.group(1))
+        count = counts.get(slug, 0)
+        counts[slug] = count + 1
+        anchors.add(slug if count == 0 else f"{slug}-{count}")
+    return anchors
+
+
+def test_complete_user_guide_structure():
+    assert (ROOT / "docs" / "README.md").is_file()
+    wiki = ROOT / "docs" / "wiki"
+    assert DOC_GUIDE_PAGES <= {p.name for p in wiki.glob("*.md")}
+    for stable in ["README.md", "trajectory.md", "tf-tree.md", "compact-time.md"]:
+        assert (wiki / stable).is_file(), f"stable wiki path missing: {stable}"
+    index = read(wiki / "README.md")
+    for page in DOC_GUIDE_PAGES:
+        assert f"]({page})" in index, f"wiki index does not link {page}"
+
+
+def test_documentation_relative_links_and_anchors():
+    files = markdown_files()
+    anchors = {path: markdown_anchors(path) for path in files}
+    broken = []
+    for source in files:
+        for raw, path_part, anchor in markdown_targets(source):
+            target = source if not path_part else (source.parent / path_part).resolve()
+            try:
+                target.relative_to(ROOT)
+            except ValueError:
+                broken.append(f"{source.relative_to(ROOT)}: outside repository: {raw}")
+                continue
+            if not target.exists():
+                broken.append(f"{source.relative_to(ROOT)}: missing file: {raw}")
+                continue
+            if anchor and target.suffix == ".md":
+                if target not in anchors:
+                    anchors[target] = markdown_anchors(target)
+                if anchor not in anchors[target]:
+                    broken.append(f"{source.relative_to(ROOT)}: missing anchor: {raw}")
+    assert not broken, "broken documentation links:\n" + "\n".join(broken)
+
+
+def test_legacy_user_guide_anchors_remain():
+    guide = read(ROOT / "docs" / "user-guide.md")
+    required = {
+        "1-introduction", "2-getting-started", "3-earth-and-3d-globe-view",
+        "4-2d-multi-curve-plots", "5-3d-plots", "6-timeline-and-timebar",
+        "7-inspector-and-side-panel", "74-matrix-constants-and-raw-ros-inspection",
+        "8-export-view-configs-and-watch-mode", "81-exporting",
+        "82-automated-disk-reloading-watch-mode", "9-system-images-and-ui-screenshots",
+        "10-troubleshooting-and-preferences",
+    }
+    assert required <= markdown_anchors(ROOT / "docs" / "user-guide.md")
+    assert "wiki/data-inspection.md" in guide
+
+
 def test_doc_images_automation():
-    """Docs screenshots are recomputed from the real UI on every push."""
+    """Every docs image has a deterministic real-UI setup and a manifest entry."""
     script = read(ROOT / "scripts" / "make_doc_images.py")
-    shots = read(JS / "docshots.js")
+    compare = read(ROOT / "scripts" / "compare_doc_images.py")
+    shots_source = read(JS / "docshots.js")
     main = read(JS / "main.js")
     workflow = read(ROOT / ".github" / "workflows" / "doc-images.yml")
     pins = read(ROOT / "scripts" / "requirements-docimages.txt")
-    guide = read(ROOT / "docs" / "user-guide.md")
+    gitignore = read(ROOT / ".gitignore")
 
     assert "playwright==" in pins  # pinned package also pins the Chromium build
+    assert "Pillow==" in pins and "MAX_GLOBE_CHANNEL_DELTA = 2" in compare
+    assert "python scripts/compare_doc_images.py" in workflow  # no byte-noise auto-commits
+    assert "tests/test_doc_image_compare.py" in workflow
+    for vendored in ("app/static/cesium/\n", "app/static/chartjs/\n", "app/static/leaflet/\n",
+                     "app/static/.mviz-weblibs.json\n"):
+        assert vendored in gitignore, f"vendored libraries must stay untracked: {vendored.strip()}"
     assert 'from "./docshots.js"' in main
     assert "docShots: { setup: setupDocShot }" in main
     assert "window.MV.docShots.setup" in script
-    assert "shouldAnimate = false" in shots  # captures never advance during settling
-    assert "route.abort()" in script  # external tiles/terrain/Overpass stay deterministic
+    assert "shouldAnimate = false" in shots_source  # captures never advance during settling
+    assert "route.abort()" in script  # every external request stays deterministic/offline
+    assert "def ensure_weblibs()" in script and "CDN_HOSTS" not in script
+    assert "def weblibs_current()" in script and "def replace_weblib_dirs(" in script
+    assert 'env["MVIZ_BAG"] = str(DEMO_BAG)' in script and 'env["MVIZ_WATCH"] = "0"' in script
+    assert "meta.get(\"bag\") != DEMO_BAG.name" in script  # verify the actual opened recording
+    assert "actions/setup-node@v4" in workflow  # first run vendors pinned browser libraries
+    assert "p.viewer.render()" in script  # full entity/data-source render, not a stale scene
+    assert "p.viewer.useDefaultRenderLoop = false" in script  # no later frame during capture
+    assert "raise_for_page_errors()" in script  # browser exceptions fail the shot
+    assert "skipped {name}: real Cesium viewer unavailable" in script
+    assert "--disable-lcd-text" in script  # no intermittent subpixel font fringes
+    assert "doc_images_manifest.json" in script
 
-    filenames = {
-        "overview": "ui-overview.png",
-        "plot2d": "ui-plot2d-pane.png",
-        "timeline": "ui-timeline.png",
-        "plot3d": "ui-plot3d-pane.png",
+    shots = doc_image_manifest()
+    assert len(shots) >= 24, "the comprehensive guide needs a substantial real-image set"
+    names = [shot["name"] for shot in shots]
+    files = [shot["file"] for shot in shots]
+    assert len(names) == len(set(names)), "duplicate doc-shot names"
+    assert len(files) == len(set(files)), "duplicate doc-image filenames"
+    required_origins = {
+        "overview": "ui-overview.png", "plot2d": "ui-plot2d-pane.png",
+        "timeline": "ui-timeline.png", "plot3d": "ui-plot3d-pane.png",
     }
-    for name, filename in filenames.items():
-        assert f"async {name}()" in shots
-        assert filename in script
-        assert f"images/{filename}" in guide
-        assert (ROOT / "docs" / "images" / filename).exists()
+    by_name = {shot["name"]: shot for shot in shots}
+    for name, filename in required_origins.items():
+        assert by_name.get(name, {}).get("file") == filename, f"unstable original shot: {name}"
+    assert by_name["camera-props"]["requiresGlobe"]  # camera controls need a real viewer
+    assert by_name["ned-menu"]["requiresGlobe"]
+    assert not by_name["raw-topic"]["requiresGlobe"]
+
+    for shot in shots:
+        assert isinstance(shot["width"], int) and shot["width"] > 0
+        assert isinstance(shot["height"], int) and shot["height"] > 0
+        assert shot["theme"] in {"light", "night"}
+        assert isinstance(shot["requiresGlobe"], bool)
+        capture = shot["capture"]
+        assert capture == "page" or capture.startswith(("pane:", "selector:"))
+        if capture == "page" and shot["name"] != "raw-topic":  # raw text replaces the globe
+            assert shot["requiresGlobe"], f"page capture includes the globe but does not await it: {shot['name']}"
+        assert re.search(rf"[\"']?{re.escape(shot['name'])}[\"']?\s*[:(]", shots_source), \
+            f"docshots.js has no setup for {shot['name']}"
+        image = ROOT / "docs" / "images" / shot["file"]
+        assert image.is_file() and image.stat().st_size > 0, f"missing capture: {image}"
+        assert image.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), f"not a PNG: {image}"
+
+    referenced = set()
+    for source in markdown_files():
+        for _raw, path_part, _anchor in markdown_targets(source):
+            if not path_part:
+                continue
+            target = (source.parent / path_part).resolve()
+            try:
+                relative = target.relative_to(ROOT / "docs" / "images")
+            except ValueError:
+                continue
+            referenced.add(relative.as_posix())
+    assert set(files) <= referenced, f"unreferenced guide images: {sorted(set(files) - referenced)}"
+    on_disk = {p.relative_to(ROOT / "docs" / "images").as_posix()
+               for p in (ROOT / "docs" / "images").rglob("*.png")}
+    assert on_disk <= set(files), f"images absent from manifest: {sorted(on_disk - set(files))}"
 
     assert "branches: [master, main]" in workflow
     assert "python scripts/make_doc_images.py" in workflow

@@ -12,6 +12,9 @@ import { setInspector, renderProperties } from './settings.js';
 // pane type -> tool class: each tool (in plotting_tools/<type>/) owns its
 // rendering AND its settings UI; this module only dispatches
 const TOOLS = { plot: Plot2DTool, plot3d: Plot3DTool, globe: MapViewTool, raw: RawTopicTool };
+// Every pane ever rendered, including objects replaced in-place and inactive
+// tabs. state.panes alone cannot tear those down after it is re-pointed/spliced.
+const initializedPanes = new Set();
 import { rewireClock } from './clock.js';
 import { showCtx } from './ctxmenu.js';
 import { saveTabs } from './tabs.js';
@@ -31,6 +34,8 @@ function makeProfilePane() {
 }
 
 function renderViewports() {
+  const teardownPanes = new Set(initializedPanes);
+  for (const p of state.panes) teardownPanes.add(p);
   try {
     if (state.master?.clock) state.playing = state.master.clock.shouldAnimate;
   } catch (_) { /* an already-destroyed master clock must not block teardown */ }
@@ -42,7 +47,7 @@ function renderViewports() {
   state.master = null;
   state.tickHandler = null;
   state.partProps = {};
-  for (const p of state.panes) {
+  for (const p of teardownPanes) {
     if (p._ro) p._ro.disconnect();
     if (p._ro3) p._ro3.disconnect();
     if (p._onResize) window.removeEventListener("resize", p._onResize);
@@ -61,11 +66,15 @@ function renderViewports() {
       try { p.viewer.destroy(); } catch (_) {}
       p.viewer = null;
     }
+    // Info-layer primitives are owned by the destroyed viewer, not by the pane.
+    p.overlayPrimitives = {};
+    p.overlayViewer = null;
     if (p.chart) {
       p.chart.destroy();
       p.chart = null;
     }
   }
+  initializedPanes.clear();
 
   const vp = document.getElementById("viewports");
   layoutGrid();
@@ -111,6 +120,7 @@ function renderViewports() {
   }
 
   for (const p of state.panes) {
+    initializedPanes.add(p);
     const el = document.createElement("div");
     el.className = "pane";
     el.innerHTML =

@@ -1,19 +1,15 @@
 # Earth-View TF Tree
 
+[Docs home](../README.md) › [Wiki index](README.md) › **Earth-view TF tree**
+
 This guide explains the RViz-style **TF tree overlay** on the MissionViz Cesium
 globe: coordinate-frame axes, parent-child links, how the underlying frame
 graph is built from `RelativeState` messages, and what to check when nothing
 appears. For the message fields themselves, see the
 [trajectory guide](trajectory.md) and the normative
-[schema-v2-bag.md](../schema-v2-bag.md).
-
-> **Verification status:** exercised in headless Firefox through WebDriver
-> BiDi against the Docker/dev app. The schema-2 catalog loaded 10 parts and 63
-> topics, including 9 ephemeris and 6 relative-state series. Enabling the
-> overlay created 81 TF-axis entities and 12 link entities; disabling it hid
-> all 93 without console errors. The dateline-safe all-track camera fit was
-> also checked by direct WebGL canvas readback (headless full-page screenshots
-> can omit the WebGL compositor layer).
+[schema-v2-bag.md](../schema-v2-bag.md). For the globe-side tour — base maps,
+tracks, models, camera modes, and the NED/ENU/ECEF widget — see
+[Globe and cameras](globe-cameras.md).
 
 ## Contents
 
@@ -54,12 +50,21 @@ The same master switch is reachable from three places, and they stay in sync:
 |---|---|---|
 | **General → Display → TF tree (axes + links)** checkbox | Right settings panel (Settings → General settings) | Persisted **master** switch for the whole app. |
 | **View → TF tree (axes + green links)** menu item | Top menu bar | Same persisted master switch. |
-| **Frames** chip | Bottom-center chip row of each globe pane (beside Labels / Traces / Points) | **Per-pane secondary filter.** The pane only shows frames when the master switch is on *and* this chip is active. Clicking it can also turn the master switch on. |
+| **Frames** chip | Bottom-center chip row of each globe pane (beside Labels / Traces / Points) | **Per-pane secondary filter.** The pane only shows frames when the master switch is on *and* this chip is active. Clicking it while the master switch is off turns the master switch on (and syncs General, View, and every pane chip). |
 
-The relationship is: **master switch AND per-pane chip AND part visibility**
-must all allow a frame before it is drawn. The General/View switch is the
-persisted master control; the Frames chip lets you hide the overlay in one
-pane without affecting others.
+The exact visibility rule is a three-part AND — **master switch AND per-pane
+chip AND part visibility**:
+
+- a **frame** is drawn only when the master switch is on, the pane's Frames
+  chip is active, **and** its part's show-on-globe checkbox (timeline part row)
+  is checked;
+- a **link** is drawn only when the master switch is on, the pane's Frames
+  chip is active, **and both endpoint parts** are visible.
+
+The master switch and the axis/link dimensions default to off / 100 m / 4 px;
+the per-pane Frames chip defaults to active, so turning the master switch on is
+enough to see the overlay in every globe pane. The Frames chip lets you hide
+the overlay in one pane without affecting others.
 
 ## 3. Controls at a glance
 
@@ -72,6 +77,13 @@ pane without affecting others.
 | Link width (px) | General → Display, next to the checkbox | Width of the green link core in pixels (default 4, minimum 1); the glow scales with it. |
 | Part show-on-globe checkbox | Each part row in the timeline | Hides the part's frames and links along with the rest of its globe entities. |
 
+![Settings panel Display section showing the TF tree (axes + links) master checkbox with the TF display axes-length and link-width fields, and the globe pane chip row with the Frames chip beside Labels, Traces, and Points](../images/ui-overview.png)
+
+*The master switch and its dimension fields live in the Settings panel's
+Display section (right); the per-pane **Frames** chip sits in each globe
+pane's bottom-center chip row. Automated captures block external imagery and
+terrain, so the globe uses the Bare ellipsoid.*
+
 ## 4. Persisted settings
 
 Three browser `localStorage` keys remember your preferences across sessions:
@@ -83,9 +95,16 @@ Three browser `localStorage` keys remember your preferences across sessions:
 | `mviz-tf-link-width` | Link core width in pixels. | `4` |
 
 These are browser-local UI preferences — they do not modify the recording.
-Clearing site data resets them.
+Clearing site data resets them. Note that **part visibility** (the timeline
+show-on-globe checkboxes) and per-part **trace toggles** are session-only:
+they are not persisted and reset on reload — only the three keys above survive.
 
 ## 5. What you see: axes and links
+
+![Cesium globe with the TF tree overlay enabled, showing RGB frame axes with labels and green parent-child links on the demo vehicle](../images/ui-globe-tf.png)
+
+*The overlay on the demo recording: per-frame RGB axes with origin labels and
+the green parent-child links drawn between frame origins.*
 
 ### Frame axes
 
@@ -118,13 +137,19 @@ frames have resolvable, non-coincident positions.
 
 ## 6. How the frame graph is built
 
-The overlay is driven by a pure TF graph module (`tf_tree.js`) with these
-semantics:
+The overlay is driven by a pure TF graph module
+(`app/static/js/plotting_tools/mapview/tf_tree.js`, node-tested in CI) with
+these semantics:
 
 - **Nodes** come from the recording's parts (each part is a potential frame).
 - **Edges come only from `RelativeState` topics** — one directed edge per
   topic. `reference_id` is the parent frame, `target_id` is the child frame.
   The static `Part.parent` metadata is **not** used for transform math.
+- **The overlay exists only when the graph has relative data:** if no
+  `RelativeState` edge carries a usable sample, no TF axes or links are built
+  at all — even with the master switch on. Legacy recordings whose only
+  attitude data is `QuaternionStamped` TF topics still orient their models,
+  but they do not get the tree overlay.
 - **Absolute ephemeris preference with NavSatFix fallback:** each node's
   absolute pose is resolved by preferring its `EphemerisSample` topic and
   falling back to the legacy `position_lla` (NavSatFix) topic. This absolute
@@ -215,7 +240,8 @@ when the recording has relative-state data, the attach mode samples the
 anchor's pose through the graph (schema-2 poses are already absolute ECEF
 orientations, so they are not composed with ENU a second time). Legacy
 recordings without relative-state topics retain the older ENU∘TF path. This
-keeps the camera, the axes, and the links consistent with each other.
+keeps the camera, the axes, and the links consistent with each other. See
+[Globe and cameras](globe-cameras.md) for all camera modes.
 
 ## 11. Demo offsets and fade
 
@@ -239,13 +265,13 @@ they remain valid before *and* after the link kill.
 ## 12. Fallback renderer limitation
 
 The TF tree overlay is built by the **Cesium** globe renderer only. When
-WebGL is unavailable and MissionViz falls back to the **Leaflet tiled map** or
-the **2D canvas globe**, those renderers still show recorded tracks and current
-part positions (preferring ephemeris topics with NavSatFix fallback), but they
-**do not draw TF axes or parent-child links**. If a pane says
-**Map (fallback)** or **2D globe (fallback)**, the TF tree will not appear
-there even when the master switch is on — check the browser's WebGL /
-graphics-acceleration settings.
+WebGL is unavailable and MissionViz falls back to the **Leaflet tiled map**
+("Map (fallback)") or the **2D canvas globe** ("2D globe (fallback)"), those
+renderers still show recorded tracks and current part positions (preferring
+ephemeris topics with NavSatFix fallback), but they **do not draw TF axes or
+parent-child links**. If a pane says **Map (fallback)** or **2D globe
+(fallback)**, the TF tree will not appear there even when the master switch is
+on — check the browser's WebGL / graphics-acceleration settings.
 
 ## 13. Troubleshooting
 
@@ -253,12 +279,18 @@ graphics-acceleration settings.
 |---|---|
 | **Nothing visible at whole-Earth zoom** | The default axis length (100 m) and link widths are tiny at whole-Earth scale. Zoom into a vehicle, or increase **Axis length (m)** in General → Display. |
 | Still nothing after zooming in | Check all three gates: the **master switch** (General → Display or View menu), the pane's **Frames chip**, and each **part's show-on-globe checkbox** in the timeline. |
+| Master switch on, but no overlay anywhere | The recording has no usable `RelativeState` edge — the overlay is only built for schema-2 relative-state data. Legacy `QuaternionStamped` TF topics orient models but do not create tree frames or links. |
 | Axes visible but no green links | Check **link activity**: the current time must be inside the edge's topic window and the child's lifetime, and before any `frame_edges_killed` time (152/200/520 s in the demo). Links also require both endpoint parts to be visible and non-coincident. |
 | A specific frame is missing | TF-only frames need a parent with absolute ephemeris and a usable `RelativeState` edge; check `reference_id`/`target_id` in the topic (see the [trajectory guide](trajectory.md#6-object-reference-and-target-ids)). |
 | Overlay appears in one pane but not another | The **Frames chip** is per-pane; verify it is active in the pane where the overlay is missing. |
 | Pane says Map (fallback) / 2D globe (fallback) | The fallback renderers do not draw the TF overlay; enable WebGL/graphics acceleration and reload. |
 | Settings reset after clearing browser data | `mviz-tf-tree` / `mviz-tf-axis` / `mviz-tf-link-width` are browser-local; clearing site data restores defaults. |
 
-For the message-level detail behind the graph, see the
-[trajectory guide](trajectory.md); for the normative format, see
+For symptom-based fixes across the whole application, see
+[Troubleshooting](troubleshooting.md). For the message-level detail behind the
+graph, see the [trajectory guide](trajectory.md); for the normative format, see
 [schema-v2-bag.md](../schema-v2-bag.md).
+
+---
+
+[← Trajectory messages](trajectory.md) · [Wiki index](README.md) · [Next: Compact timeline & time UX →](compact-time.md)

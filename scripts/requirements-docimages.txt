@@ -3,3 +3,4 @@
 # (and therefore the docs images) stable across machines and CI runs.
 # Upgrade deliberately: bump here, reinstall, and let CI recommit the images.
 playwright==1.66.1
+Pillow==12.1.1  # pixel-aware doc-image comparison (filters only tiny WebGL noise)

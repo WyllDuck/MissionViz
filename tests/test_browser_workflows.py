@@ -399,3 +399,71 @@ def test_exports_are_light_and_svg_is_transparent(page):
     light = export_file(page, "globe", "png")
     assert night == light
     assert png_corner(page, night) == [255, 255, 255, 255]
+
+
+def test_viewer_teardown_covers_rebuild_replacement_and_tab_switch(page):
+    result = page.evaluate("""async () => {
+      const key = 'earth|sun/elevation_deg';
+      const view = await import('/static/js/plotting_tools/mapview/view3d.js');
+      const panes = await import('/static/js/panes.js');
+      const tabs = await import('/static/js/tabs.js');
+      window.MV.seek(480.2);
+      view.setInfoLayer(key, true);
+      const before = state.panes.find((p) => p.type === 'globe');
+      const oldViewer = before.viewer;
+      const oldPrimitive = before.overlayPrimitives[key];
+
+      panes.renderViewports();
+      const after = state.panes.find((p) => p.type === 'globe');
+      view.updateInfoLayers();
+      const primitive = after.overlayPrimitives?.[key];
+      const color = primitive?.material?.uniforms?.color;
+      const out = {
+        newViewer: after.viewer !== oldViewer,
+        oldDestroyed: oldViewer.isDestroyed(),
+        viewerKeyed: after.overlayViewer === after.viewer,
+        freshPrimitive: !!primitive && primitive !== oldPrimitive && !primitive.isDestroyed(),
+        inNewScene: !!primitive && after.viewer.scene.primitives.contains(primitive),
+        alpha: color?.alpha ?? 0,
+      };
+      view.setInfoLayer(key, false);
+      out.removed = !after.overlayPrimitives?.[key] &&
+        !after.viewer.scene.primitives.contains(primitive);
+
+      // docshots and drop/replace workflows splice in new objects BEFORE render.
+      view.setInfoLayer(key, true);
+      const replacedViewer = after.viewer;
+      const replacement = {id: 987654, type: 'globe'};
+      state.panes.splice(0, state.panes.length, replacement);
+      panes.renderViewports();
+      out.replacementDestroyed = replacedViewer.isDestroyed() && after.viewer === null;
+      out.replacementLive = !!replacement.viewer && !replacement.viewer.isDestroyed();
+      out.replacementOverlay = replacement.overlayViewer === replacement.viewer &&
+        !!replacement.overlayPrimitives?.[key];
+
+      // Tab switching re-points state.panes before render; the old tab must still
+      // be torn down through the initialized-pane registry.
+      const previousTab = state.activeTab;
+      const tabViewer = replacement.viewer;
+      tabs.addTab();
+      out.tabSwitchDestroyed = tabViewer.isDestroyed() && replacement.viewer === null;
+      out.emptyTab = state.activeTab === previousTab + 1 && state.panes.length === 0;
+      tabs.switchTab(previousTab);
+      const restored = state.panes.find((p) => p.type === 'globe');
+      out.tabRestoreLive = !!restored?.viewer && restored.viewer !== tabViewer &&
+        !restored.viewer.isDestroyed();
+      out.tabRestoreOverlay = restored?.overlayViewer === restored?.viewer &&
+        !!restored?.overlayPrimitives?.[key];
+      view.setInfoLayer(key, false);
+      return out;
+    }""")
+    pause(page)
+    assert result["newViewer"] and result["oldDestroyed"]
+    assert result["viewerKeyed"] and result["freshPrimitive"] and result["inNewScene"]
+    assert result["alpha"] > 0, result
+    assert result["removed"], result
+    for key in (
+        "replacementDestroyed", "replacementLive", "replacementOverlay",
+        "tabSwitchDestroyed", "emptyTab", "tabRestoreLive", "tabRestoreOverlay",
+    ):
+        assert result[key], (key, result)

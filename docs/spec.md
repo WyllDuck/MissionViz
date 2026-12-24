@@ -1,5 +1,14 @@
 # MissionViz (working title) — Product Spec v0
 
+> **HISTORICAL — v0 design document, superseded.** This is the original pre-implementation
+> product spec, kept unchanged for decision history. It describes the v0 vision (HDF5
+> storage, React/Plotly frontend, WebSocket protocol, FELIN/OpenMDAO importers, analysis
+> library) and does **not** describe the current application (ROS1 `.bag` storage,
+> FastAPI + browser ES modules, HTTP/SSE API). For current behavior see the
+> [Documentation home](README.md) and [Developer Guide](developer-guide.md); for current
+> implementation status see [feature-status.md](feature-status.md) and the
+> [requirements matrix](requirements.md).
+>
 > Refined from the original EarthViz concept doc. Decisions marked **[LOCKED]** are
 > settled; **[OPEN]** items still need a decision before public launch.
 

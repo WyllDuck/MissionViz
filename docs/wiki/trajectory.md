@@ -1,12 +1,15 @@
 # Trajectory Messages — Schema 2.0-bag
 
-This guide explains the two trajectory message types introduced by recording
-schema **2.0-bag**: the absolute `missionviz_msgs/EphemerisSample` and the
-relative `missionviz_msgs/RelativeState`. It is a user- and producer-focused
-companion to the normative format reference — for the exact on-disk definitions
-and envelope contract, see **[schema-v2-bag.md](../schema-v2-bag.md)** (and
+[Docs home](../README.md) › [Wiki index](README.md) › **Trajectory messages**
+
+This guide explains the two trajectory message types of recording schema
+**2.0-bag**: the absolute `missionviz_msgs/EphemerisSample` and the relative
+`missionviz_msgs/RelativeState`. It is a user- and producer-focused companion
+to the normative format reference — for the exact on-disk definitions and
+envelope contract, see **[schema-v2-bag.md](../schema-v2-bag.md)** (and
 [schema-v1-bag.md](../schema-v1-bag.md) for the legacy topics that remain
-supported).
+supported). For the recording-side tour — parts, topics, segments, events, and
+open/reload/watch — see [Recordings and watch mode](recordings-watch.md).
 
 ## Contents
 
@@ -107,6 +110,16 @@ string object_id              # object/frame identifier, normally the Part.id
 - MissionViz uses the **bag timestamp** for windowing and the **recording
   epoch** for browser time; `header.stamp` must agree with the bag timestamp
   (see [§5](#5-header-stamps-versus-bag-time)).
+
+![Main console with the Cesium globe and a floating 2D plot titled vehicle/ephemeris:alt showing the altitude curve derived from the vehicle's EphemerisSample series](../images/ui-overview.png)
+
+*The demo recording in the real application. The floating plot shows
+`vehicle/ephemeris:alt (m)` — the geodetic altitude compatibility channel the
+browser derives from the vehicle's `EphemerisSample` series (see
+[§13](#13-browser-series-shapes)) — next to the globe track it anchors.
+Automated captures block external imagery and terrain, so the globe uses the
+Bare ellipsoid. For the globe-side tour (tracks, models, layers, camera modes),
+see [Globe and cameras](globe-cameras.md).*
 
 ## 3. Relative state — `RelativeState`
 
@@ -293,7 +306,8 @@ uint32 LE header_length | JSON header | raw little-endian float64 columns
 ```
 
 `string_columns` contains **one value per delivered sample** (the example above
-is abbreviated). Numeric columns are:
+is abbreviated — so is the `columns` list, which in practice carries every
+numeric column listed below). Numeric columns are:
 
 - **EphemerisSample:** `t, x, y, z, vx, vy, vz, ax, ay, az, frame, time_system`;
   strings `frame_id, center_body, propagator, object_id`.
@@ -319,9 +333,10 @@ browser series shapes in [§13](#13-browser-series-shapes) trustworthy.
   envelopes remain version 1 and byte/ETag compatible. The browser refuses
   envelopes with a wire version newer than it understands (> 2) instead of
   mis-decoding them.
-- **ETags include the topic, ROS type, and wire version**, so an immutable
-  cached response can never be reused by an incompatible decoder. Responses
-  also carry `Cache-Control: immutable`; a new bag produces a new ETag.
+- **Complex-type ETags include the wire version, ROS type, and topic**, so an
+  immutable cached response can never be reused by an incompatible decoder;
+  legacy ETags keep their original shape. Responses also carry
+  `Cache-Control: immutable`; a new bag produces a new ETag.
 
 ## 13. Browser series shapes
 
@@ -372,12 +387,21 @@ Notes:
 - Schema-1 recordings and topics (`NavSatFix` position, `QuaternionStamped`
   TF, `Float64`, `String`) remain fully supported; see
   [schema-v1-bag.md](../schema-v1-bag.md).
-- New globe rendering **prefers `ephemeris` when available and falls back to
-  `position_lla`** (NavSatFix). Legacy `position` and `TF` topics can remain in
-  a schema-2 bag as compatibility views for older plots, fallback renderers,
-  and schema-1 consumers.
+- Globe rendering resolves each part's position topic by **preferring its
+  `EphemerisSample` (`ephemeris`) topic and falling back to the legacy
+  `position_lla` (NavSatFix) topic** — per part, so a schema-2 bag can mix
+  both. Legacy `position` and `TF` topics can remain in a schema-2 bag as
+  compatibility views for older plots, fallback renderers, and schema-1
+  consumers.
 - The catalog's `schema_version` is derived from topic types, so existing
   metadata definitions and old bag MD5s do not change.
+
+![Dual-axis 2D plot of the legacy vehicle/position:alt channel in metres on the left axis and vehicle/speed in metres per second on the right axis](../images/ui-plot2d-pane.png)
+
+*Legacy topics stay plottable alongside schema-2 data: this dual-axis plot
+shows the legacy `vehicle/position:alt` (NavSatFix) channel and
+`vehicle/speed`, with white current-time markers on each curve. See
+[2D plots](plot-2d.md) for curve, axis, and cursor controls.*
 
 ## 16. Producer example
 
@@ -409,27 +433,45 @@ Scalar metadata is broadcast across the series. Numeric vector inputs have one
 row per sample; quaternion rows are `[w,x,y,z]`. The bag is published
 atomically on context exit, so watchers never read a half-written recording.
 
+> **Note on the `frame` keyword:** for `EphemerisSample`, `frame` is the
+> **numeric frame enum** (`0`/`1`/`2`) and `frame_id` is the header string; a
+> non-numeric string passed as `frame` is accepted only as legacy header
+> shorthand and leaves the numeric enum at `0` (ICRF). For `RelativeState`,
+> `frame` is the header `frame_id` shorthand and `frame_type` is the numeric
+> enum. The example above uses each keyword in its unambiguous form.
+
 ## 17. Consumer example
 
 ```js
-// Browser-side: series are already reshaped by api.js.
+// Browser-side: series are already reshaped by api.js (loadSeries/loadAllSeries).
 const ephem = topic.series;          // an "ephemeris" topic
 for (let i = 0; i < ephem.t.length; i++) {
-  const p = ephem.position[i];       // [x,y,z] metres in frame ephem.frame[i]
+  const p = ephem.position[i];       // [x,y,z] metres, frame coded by ephem.frame[i]
   const v = ephem.velocity[i];       // [x,y,z] m/s
-  const lla = [ephem.lat[i], ephem.lon[i], ephem.alt[i]]; // derived compatibility
+  const lla = [ephem.lat[i], ephem.lon[i], ephem.alt[i]]; // derived compatibility components
 }
 
 const rel = topic.series;            // a "relative_state" topic
-const parent = rel.reference_id[i];  // e.g. "vehicle"
-const child  = rel.target_id[i];     // e.g. "booster"
-const q      = rel.orientation[i];   // [w,x,y,z]
-// Reconstruct the child world pose (BODY frame):
-//   qChild = qParent * qRel ;  pChild = pParent + rotate(qParent, pRel)
+for (let i = 0; i < rel.t.length; i++) {
+  const parent = rel.reference_id[i]; // e.g. "vehicle"
+  const child  = rel.target_id[i];    // e.g. "booster"
+  const q      = rel.orientation[i];  // [w,x,y,z]
+  const pRel   = rel.position[i];     // [x,y,z] metres in the local frame
+  // Reconstruct the child world pose (BODY frame):
+  //   qChild = qParent * qRel ;  pChild = pParent + rotate(qParent, pRel)
+}
 ```
 
-For the full graph semantics (interpolation, lifetime clamping, link hiding),
-see the [TF tree guide](tf-tree.md).
+To inspect the raw ROS messages behind any series in the UI — every
+undecimated message and nested field — see
+[Matrix and ROS inspection](data-inspection.md). For the full graph semantics
+(interpolation, lifetime clamping, link hiding), see the
+[TF tree guide](tf-tree.md).
+
+![Raw topic inspector showing the vehicle/ephemeris topic with every recorded EphemerisSample message and its nested fields](../images/ui-raw-topic.png)
+
+*The raw-topic capture shows `vehicle/ephemeris`: every recorded
+`EphemerisSample` message with all nested fields, undecimated.*
 
 ## 18. Troubleshooting
 
@@ -443,5 +485,11 @@ see the [TF tree guide](tf-tree.md).
 | Browser rejects a topic response | The envelope `wire_version` is newer than the browser supports (> 2); update the webapp or re-export with an older wire version. |
 | Old recording shows `schema_version: "1.0-bag"` | Expected: no `EphemerisSample`/`RelativeState` topics are present. Legacy topics still work everywhere. |
 
-For the normative field, column, and envelope definitions, continue with
+For symptom-based fixes across the whole application, see
+[Troubleshooting](troubleshooting.md). For the normative field, column, and
+envelope definitions, continue with
 **[schema-v2-bag.md](../schema-v2-bag.md)**.
+
+---
+
+[← Wiki index](README.md) · [Next: Earth-view TF tree →](tf-tree.md)

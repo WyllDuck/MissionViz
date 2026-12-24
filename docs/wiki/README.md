@@ -1,128 +1,63 @@
 # MissionViz Wiki
 
-Welcome to the MissionViz wiki — task-focused guides that complement the main
-project documentation. Each page here zooms in on one feature area and explains
-it from a user's perspective: what it does, where the controls live, how the
-data flows, and what to check when something looks wrong.
+The MissionViz wiki is the complete, task-focused **user guide**. It is versioned with the application in the main repository, so the documentation and the code you are running stay together. Start with the [User Guide landing page](../user-guide.md) if you want a short tour first.
 
-## Wiki index
+MissionViz is a **post-processing workbench for Earth-vehicle recordings**: one ROS1 `.bag` file → FastAPI server → linked browser views. It does not simulate vehicles, consume live streams, or send commands.
 
-| Page | What it covers |
+## Complete user-guide index
+
+The pages are ordered as a practical learning path. Every page links back here and to related tasks.
+
+| # | Page | Audience and coverage |
+|---|---|---|
+| 1 | [Getting started](getting-started.md) | New users and evaluators: Docker/Podman/local startup, online versus offline operation, the demo recording, and a first tour. |
+| 2 | [Recordings and watch mode](recordings-watch.md) | Recording reviewers and notebook users: parts/topics/segments/events, legacy and schema-2 data, matrix topics, open/download, manual reload, and atomic SSE watch updates. |
+| 3 | [Workspace and selection](workspace-selection.md) | All users: menus, first-run versus new empty tabs, split/float/dock/resize, inspector targets, pins/HUD, part/topic selection, and overrides. |
+| 4 | [Globe and cameras](globe-cameras.md) | Trajectory, attitude, and assembly reviewers: base maps, terrain, buildings, tracks/models, info layers, TF overlays, NED/ENU/ECEF, and Follow/FRM/ATC/FRZ/FIT. |
+| 5 | [2D plots](plot-2d.md) | Telemetry reviewers: the canonical drop rules, multi-curve and dual-axis plots, X-vs-Y, cursors/current-time markers, limits, events, and selection modes. |
+| 6 | [3D plots](plot-3d.md) | Phase-space reviewers: ordered green/blue/red axes, validation, the matplotlib-style cube, labels/units/ticks, interaction, events, and exact-current-view SVG. |
+| 7 | [Color mapping](color-mapping.md) | Users comparing scalar values: ParaView-style presets and control points, RGB/HSV/Lab interpolation, linear/log mapping, ranges, special values, and scalar bars. |
+| 8 | [Timeline and playback](timeline-playback.md) | All users: sticky rows, segments/events, search, density/crowding, Excel-style topic selection, single-message selection, transport, compact mode, and compact periods. |
+| 9 | [Matrix and ROS inspection](data-inspection.md) | Users inspecting non-scalar or undecimated data: labeled matrices, full-topic raw tabs, Refresh/Download, exactly one selected message, full/partial copy, and reload behavior. |
+| 10 | [Tabs, layouts, and preferences](tabs-layouts-preferences.md) | Users building reusable workspaces: view tabs, floating/docked layouts, config-v2 YAML, local storage, and session-only state. |
+| 11 | [Themes and exports](themes-exports.md) | Users sharing analyses: System/Light/Dark, PNG/JPG/CSV/SVG/TXT/YAML/BAG, exact export fidelity, transparency, and theme restoration. |
+| 12 | [Troubleshooting](troubleshooting.md) | All users: startup, network/WebGL, plot rejection, reload/watch, TF, compact playback, raw-tab/message reloads, themes, exports, and preference reset. |
+
+## Deep dives
+
+These existing pages remain at stable URLs for readers who want the model and edge cases behind a task:
+
+| Deep dive | When to read it |
 |---|---|
-| [Trajectory messages (schema 2.0-bag)](trajectory.md) | The absolute `missionviz_msgs/EphemerisSample` and relative `missionviz_msgs/RelativeState` messages: fields, units, frames, quaternion order, wire format, and producer/consumer examples. |
-| [Earth-view TF tree](tf-tree.md) | The RViz-style TF overlay on the Cesium globe: RGB frame axes, glowing parent-child links, the `RelativeState` graph, link hiding at separation events, and troubleshooting. |
-| [Compact timeline & time UX](compact-time.md) | The timeline usability batch: bottom-bar selection counter, density control, dot aggregation, gentler zoom, event-kind drag handles, and compact periods. |
+| [Trajectory messages](trajectory.md) | Absolute `EphemerisSample` and relative `RelativeState` messages, coordinate frames, units, quaternion order, lifetimes, and producer/consumer examples. |
+| [Earth-view TF tree](tf-tree.md) | The RViz-style globe overlay: RGB axes, glowing green links, graph construction, kill edges, camera attachment, and troubleshooting. |
+| [Compact timeline and time UX](compact-time.md) | Compact-period gestures and piecewise time mapping, crowd aggregation, gentler zoom, event drag handles, persistence, and playback behavior. |
 
 ## Core project documentation
 
-These guides live one level up, in [`docs/`](../user-guide.md), and remain the
-authoritative references:
-
 | Document | Purpose |
 |---|---|
-| [User Guide](../user-guide.md) | End-to-end tour of the MissionViz webapp: globe, plots, timeline, inspector, export, and preferences. |
-| [Developer Guide](../developer-guide.md) | Architecture, HTTP API, binary wire protocol, frontend modules, testing, and CI. |
-| [Schema 2.0-bag](../schema-v2-bag.md) | Normative recording-format reference for `EphemerisSample` and `RelativeState` (fields, columns, envelopes). |
-| [Schema 1.0-bag (legacy)](../schema-v1-bag.md) | Legacy topic and envelope reference; still fully supported. |
+| [Documentation home](../README.md) | Audience-based index for every guide and reference. |
+| [User Guide landing page](../user-guide.md) | Short introduction, quick start, learning paths, original figures, and legacy-anchor map. |
+| [Developer Guide](../developer-guide.md) | Architecture, HTTP API, binary wire protocol, frontend modules, testing, CI, and documentation-image automation. |
+| [Schema 2.0-bag](../schema-v2-bag.md) | Normative current recording format, including trajectory, relative-state, matrix, and raw-inspection data. |
+| [Schema 1.0-bag](../schema-v1-bag.md) | Legacy topic and envelope reference; legacy recordings remain supported. |
+| [Requirements](../requirements.md) | Maintainer verification matrix, not a user tutorial. |
+| [Feature status](../feature-status.md) | Maintainer implementation status and known limitations. |
 
-## New additions
+## Documentation images
 
-The current MissionViz batch adds three tightly related capabilities. They share
-one idea: **absolute ephemerides anchor every object on the globe, and relative
-state messages describe how objects are attached to each other locally.**
+The guide uses real captures of the FastAPI application in headless Chromium, not mock canvases or manually edited pictures. The stable original figures are:
 
-### 1. Schema 2.0-bag trajectory messages — [trajectory.md](trajectory.md)
+- [`docs/images/ui-overview.png`](../images/ui-overview.png)
+- [`docs/images/ui-plot2d-pane.png`](../images/ui-plot2d-pane.png)
+- [`docs/images/ui-timeline.png`](../images/ui-timeline.png)
+- [`docs/images/ui-plot3d-pane.png`](../images/ui-plot3d-pane.png)
 
-Recordings can now carry two new message types alongside all legacy topics:
+The task pages add captures for transport, workspace layouts, globe layers/TF/color/cameras/NED, 2D/3D plots and properties, timeline selection/messages/compact periods/events, matrix/raw inspection, themes, exports, tabs, recording status, and pins/HUD.
 
-- **`missionviz_msgs/EphemerisSample`** — one absolute, time-tagged state sample
-  (position/velocity/acceleration in ICRF, ECEF, or TEME; UTC, TAI, or GPS time
-  tagging). This is the globe's source of truth for where an object is.
-- **`missionviz_msgs/RelativeState`** — one local Cartesian state sample
-  anchored to a reference object's absolute ephemeris (RIC or body frame,
-  relative position/velocity/orientation/angular velocity, optional 6×6
-  covariance). This is the robotics/TF layer: it locates a child frame relative
-  to its parent without replacing the parent's absolute track.
+Routine captures block external OSM/Esri/terrain/Overpass requests and use fixed application state for reproducibility. Network-dependent imagery is therefore intentionally not part of the automated set. The [Developer Guide](../developer-guide.md#65-automated-documentation-images) explains the manifest, local regeneration, and the Doc images workflow; the workflow runs on `master`/`main` pushes and manual dispatch, then auto-commits changed images with `[skip ci]`.
 
-The [trajectory guide](trajectory.md) explains every field and unit, the
-`[w,x,y,z]` browser versus `[x,y,z,w]` ROS quaternion order, the binary +
-`string_columns` wire format, decimation alignment, wire versioning/ETags, and
-includes copy-paste producer and consumer examples. For the normative format
-reference, see [schema-v2-bag.md](../schema-v2-bag.md).
+## Contribution rule
 
-### 2. Earth-view TF tree — [tf-tree.md](tf-tree.md)
-
-The Cesium globe can now draw an RViz-style coordinate-frame overlay:
-
-- **RGB axes** (X red, Y green, Z blue) with arrowheads and labels at every
-  frame origin, plus the frame name.
-- **Bright green parent-child links** (a solid core with a soft glow) drawn
-  from active `RelativeState` edges.
-- A **graph built from `reference_id`/`target_id`** in the messages — not from
-  the static `Part.parent` metadata — so TF-only frames such as the demo's
-  `electronics_bay` are reconstructed through their parent even with no
-  absolute topic of their own.
-- **Link hiding at separation events** (`frame_edges_killed` payloads): links
-  disappear at staging, fairing separation, and SECO while the recorded
-  relative measurements remain valid for pose reconstruction.
-- Master switch, axis length, and link width persisted in browser storage, with
-  a per-pane **Frames** chip as a secondary filter.
-
-The [TF tree guide](tf-tree.md) walks through the controls, the graph
-semantics, interpolation and lifetime behavior, the ATC camera's use of the
-same graph, and a troubleshooting checklist.
-
-### 3. Compact timeline & time UX — [compact-time.md](compact-time.md)
-
-The bottom timeline received a usability batch:
-
-- The **selected-topic X/Y counter** moves to the bottom status bar (left-most).
-- The **traffic-density control** moves to the bottom bar's right side with
-  Normal / Busy / Very busy pills (persisted as `mviz-density`).
-- **Crowded topic dots** automatically aggregate into a thicker, non-interactive
-  bar; per-dot values return when you zoom in.
-- **Gentler Ctrl+wheel / Ctrl+drag** time-window zoom.
-- **Easier event-kind reordering** via a dedicated, generous drag handle, while
-  click actions (color/shape) and the persisted `mviz-evorder` order are
-  preserved.
-- **Compact periods**: collapse a selected time period to a fixed-width mapped
-  span (and expand/remove it) directly from the timeline, with the compact state
-  persisted in the view-tab / YAML visualization configuration.
-
-The [compact timeline guide](compact-time.md) documents each change, the exact
-compact-period gestures, and what persists where.
-
-### 4. Matrix constants, raw ROS inspection & theme/export — [User Guide §7.4](../user-guide.md#74-matrix-constants-and-raw-ros-inspection)
-
-The latest inspection batch adds:
-
-- Standard `std_msgs/Float64MultiArray` matrix constants with optional labeled
-  rows/columns, live matrix tables, and the demo's 3×3 `vehicle/aero/Cd` example.
-- **Inspect topic** raw tabs containing every undecimated ROS message and nested
-  field, with Refresh and Download .txt actions.
-- Exactly one timeline message selected at a time, shown as copyable plain text
-  in Settings with full-message and native partial-selection copying.
-- **System/Light/Dark** theme preferences, plus light PNG/JPG exports on white
-  and transparent light-geometry SVG exports regardless of the UI theme.
-
-The [User Guide section](../user-guide.md#74-matrix-constants-and-raw-ros-inspection)
-walks through the controls. Normative storage and route details are in
-[schema-v2-bag.md](../schema-v2-bag.md#matrix-constants-std_msgsfloat64multiarray)
-and the [Developer Guide](../developer-guide.md#3-server-and-api-reference).
-
-## How these pages relate to the main docs
-
-- The [User Guide](../user-guide.md) remains the starting point for new users;
-  this wiki goes deeper on the new batch.
-- The [Developer Guide](../developer-guide.md) covers implementation and API
-  contracts; the wiki pages here stay user-focused and link out when normative
-  detail matters.
-- [schema-v2-bag.md](../schema-v2-bag.md) is the normative reference for the
-  recording format; [trajectory.md](trajectory.md) is the friendly,
-  example-driven companion.
-
-> **Status note:** the trajectory, TF, compact-timeline, YAML round-trip, and
-> dateline-safe camera-fit paths were exercised in headless Firefox through
-> WebDriver BiDi. Pure map/parser/graph suites also run in CI; any environment
-> limitation (such as headless WebGL compositing or external tile availability)
-> is called out on the relevant page rather than hidden.
+Edit these ordinary Markdown files and their capture definitions in the main repository. Do not create a separate wiki checkout or a competing documentation site. User behavior belongs in the task pages; normative wire formats belong in the schema documents; implementation and verification ownership belong in the Developer Guide and requirements matrix.

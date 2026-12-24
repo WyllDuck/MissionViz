@@ -80,6 +80,11 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 │                   ├── tf_tree.js    # pure TF graph/quaternion/lifetime/link math
 │                   ├── leaflet_map.js# tiled-map fallback when WebGL is unavailable
 │                   └── canvas_globe.js# interactive 2D canvas-globe fallback
+├── scripts/
+│   ├── make_doc_images.py            # pinned-demo, offline real-Chromium capture driver
+│   ├── compare_doc_images.py         # exact UI / narrow WebGL-tolerance image comparison
+│   ├── doc_images_manifest.json      # authoritative shot inventory
+│   └── requirements-docimages.txt    # pinned Playwright/Chromium + Pillow
 ├── tests/
 │   ├── test_api.py                   # FastAPI TestClient and bag/wire/reload tests
 │   ├── test_ui_contract.py           # source/DOM/CSS/export/route/packaging contracts
@@ -87,7 +92,8 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 │   ├── test_matrix_raw_frontend.py   # matrix/raw frontend and CI contracts
 │   ├── test_theme_export.py          # system theme and light/transparent export contracts
 │   ├── test_timebar_regressions.py   # timeline wiring plus Node-suite runner
-│   ├── test_browser_workflows.py     # five real-Chromium end-to-end workflows
+│   ├── test_browser_workflows.py     # six real-Chromium end-to-end workflows
+│   ├── test_doc_image_compare.py     # pixel-comparator thresholds (doc-images job)
 │   ├── colormap.test.mjs             # node transfer-function/range/legend tests
 │   ├── buildings.test.mjs            # node Overpass helper tests
 │   ├── frontend_units.test.mjs       # node timeutil/cammath/yaml tests
@@ -102,14 +108,15 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 │   ├── test_trajectory_api.py        # exact messages/writer/reader/wire/legacy tests
 │   └── test_demo_trajectory.py       # committed demo catalog/offset/metadata tests
 └── docs/                             # regular Markdown guides and reference docs
-    ├── user-guide.md                 # end-user workflows and UI screenshots
+    ├── README.md                     # documentation home / audience index
+    ├── user-guide.md                 # stable landing page, quick start, legacy anchors
     ├── developer-guide.md            # architecture, API, data model, and CI
-    ├── images/                       # UI captures referenced by the user guide; auto-recomputed by CI
-    ├── spec.md / schema-v2-bag.md / schema-v1-bag.md  # specification + current/legacy recording formats
+    ├── images/                       # real UI captures referenced across the guide; CI-recomputed
+    ├── schema-v2-bag.md / schema-v1-bag.md            # current/legacy recording formats
     ├── requirements.md               # requirements-to-test mapping
-    ├── wiki/                         # trajectory, TF-tree, and compact-time deep guides
+    ├── wiki/                         # 12 task pages + trajectory/TF/compact-time deep dives
     ├── feature-status.md             # implemented features and known limitations
-    └── repo-skeleton.md              # original repository skeleton
+    ├── spec.md / repo-skeleton.md    # clearly labeled historical v0 design records
 ```
 
 ### 1.1 Request and rendering lifecycle
@@ -401,7 +408,7 @@ data: {"type":"bag", ...}
 
 `state.panes` is always the **active tab's array**. Tab switching re-points that reference; modules should mutate the array in place rather than replacing it casually. Topic identity in selection/pin/override structures is generally `partId|topicName`, while the recording path is `/mviz/<part>/<topic>`.
 
-Browser preferences are persisted under `mviz-*` keys, including `mviz-tabs`, `mviz-pins`, `mviz-props`, `mviz-mode`, `mviz-theme`, `mviz-basemap`, `mviz-buildings`, `mviz-layers`, `mviz-compact`, `mviz-density`, `mviz-search`, `mviz-evorder`, `mviz-evstyle`, `mviz-ned`, `mviz-autorefresh`, and HUD keys. These are browser-local UI preferences, not changes to the recording.
+Browser preferences are persisted under `mviz-*` keys, including `mviz-tabs`, `mviz-pins`, `mviz-props`, `mviz-mode`, `mviz-theme`, `mviz-basemap`, `mviz-buildings`, `mviz-layers`, `mviz-compact`, `mviz-density`, `mviz-search`, `mviz-evorder`, `mviz-evstyle`, `mviz-ned`, `mviz-autorefresh`, and HUD keys. These are browser-local UI preferences, not changes to the recording. Persistence is not universal: `partVis` and trace toggles are session-only; rate, graticule/terrain, timeline visibility, event collapse, HUD expansion, current selections/time, and 3D rotation/zoom are not generally persisted; manual floating move/resize has caveats. The bottom theme toggle pins an explicit effective Light/Dark choice and leaves System mode.
 
 ### 4.3 Pane lifecycle and drag-and-drop
 
@@ -442,7 +449,7 @@ The module must remain **acyclic at evaluation time** because subclasses execute
 
 ### 4.5 Renderers
 
-**MapViewTool / Cesium.** `view3d.js` creates a `Cesium.Viewer` with built-in widgets disabled, `baseLayer: false`, and `preserveDrawingBuffer: true` for image export. It builds sampled position properties, track polylines, track points, markers/labels, primitive models, and TF arrows. Base maps use Cesium 1.148 constructor APIs: `new OpenStreetMapImageryProvider({url})` and `new UrlTemplateImageryProvider({url})`; older `fromUrl` statics are not used. Terrain uses `ArcGISTiledElevationTerrainProvider.fromUrl(TERRAIN_URL)` with `EllipsoidTerrainProvider` fallback. `frameAllTracks()` clears tracked/anchor transforms and fits a world-space `BoundingSphere`, never a lon/lat rectangle, so dateline-crossing recordings cannot produce a degenerate near-surface camera.
+**MapViewTool / Cesium.** `view3d.js` creates a `Cesium.Viewer` with built-in widgets disabled, `baseLayer: false`, and `preserveDrawingBuffer: true` for image export. It builds sampled position properties, track polylines, track points, markers/labels, primitive models, and TF arrows. Base maps use Cesium 1.148 constructor APIs: `new OpenStreetMapImageryProvider({url})` and `new UrlTemplateImageryProvider({url})`; older `fromUrl` statics are not used. Terrain uses `ArcGISTiledElevationTerrainProvider.fromUrl(TERRAIN_URL)` with `EllipsoidTerrainProvider` fallback. `frameAllTracks()` clears tracked/anchor transforms and fits a world-space `BoundingSphere`, never a lon/lat rectangle, so dateline-crossing recordings cannot produce a degenerate near-surface camera. Graticules use a synchronous 100 m altitude offset to avoid ellipsoid z-fighting without asynchronous ground-geometry readiness. Globe capture/export calls full `viewer.render()` rather than bare `scene.render()`, keeping entity and data-source state current before canvas readback. `renderViewports()` tears down an `initializedPanes` registry so replaced panes and inactive tabs cannot leave viewers or render loops running offscreen.
 
 The globe initialization is wrapped in a fallback chain: Cesium → `renderLeafletMap()` → `renderCanvasGlobe()` → explanatory unavailable UI. This keeps the non-WebGL application functional. `leaflet_map.js` draws tiled base layers, tracks, and current markers; `canvas_globe.js` projects a sphere onto a 2D canvas and supports drag rotation, wheel zoom, and double-click reset.
 
@@ -466,7 +473,7 @@ OSM buildings are intentionally **not** `CesiumOSMBuildings` (which needs an ion
 
 `camAttach`, `camLookAt`, and `camRot` add an explicit anchor, a second look-at target, and fixed heading/pitch/roll offsets. Rigid offsets are captured as **vectors** relative to the anchor using `camera.positionWC`, then stored across loop wraps. Pure `cammath.js` converts between local `(x=east,y=north,z=up)` and heading/pitch/range and clamps engagement range. Home resets any anchor transform to `Matrix4.IDENTITY`, enters `free`, and uses `frameIsometric()` with a track bounding sphere and a 45° / −35.264° local view direction. `frameAllTracks()` uses the same dateline-safe bounding-sphere principle for a top-down fit. `frameGlobe()` uses a nonzero destination such as `Cartesian3.fromDegrees(0, 0, 2.5e7)`; setting the destination to `Cartesian3.ZERO` can break Cesium camera-changed handling.
 
-The NED widget uses the camera `viewMatrix` rotation, not a projection of the camera position. TF arrows and model orientation use the composed ENU/body quaternion; quaternion series are always read through `series.q`.
+The NED widget uses the camera `viewMatrix` rotation, not a projection of the camera position; clicking it opens an NED/ENU/ECEF chooser menu rather than cycling directly. TF arrows and model orientation use the composed ENU/body quaternion; quaternion series are always read through `series.q`.
 
 ### 4.7 Timeline, inspector, tabs, and reload
 
@@ -474,15 +481,15 @@ The NED widget uses the camera `viewMatrix` rotation, not a projection of the ca
 
 Clicking an individual topic dot calls `selectMessage()` and replaces the single global `state.messageSel`; it does not add to the topic multi-selection used for plotting. `messageinspect.js` fetches that exact sample through `api.js`, shows deterministic full ROS text in a read-only textarea, and supports full-message copy or native partial selection. Request sequence checks and `messageSelMatches()` prevent stale responses/highlights. Listener generations created with `AbortController` prevent duplicate timeline handlers after in-place reloads. The playhead uses shared `playheadFraction()`/`clampPlayheadX()` geometry and stays glued to the timeline's visible scroll viewport.
 
-The selected-topic counter is the bottom bar's left-most item and density pills are on its right. Dot stride is computed from visible-window samples and lane width; adjacent retained samples closer than 8 px become non-interactive crowd bars, while zooming restores individual hoverable dots. Ctrl+wheel uses a bounded exponential zoom and Ctrl+drag commits once from a frozen starting view. Event kinds reorder only through their dedicated `.ev-drag-handle`.
+The selected-topic counter is the bottom bar's left-most item and density pills are on its right. Dot stride is computed from visible-window loaded/retained samples and lane width; adjacent retained samples closer than 8 px become non-interactive crowd bars, while zooming restores individual clickable dots. Dots have no value-hover tooltip: clicking one inspects exactly one ROS message. Ctrl+wheel uses a bounded exponential zoom and Ctrl+drag commits once from a frozen starting view. Event kinds reorder only through their dedicated `.ev-drag-handle`.
 
-Compact periods are implemented by pure `timeline_map.js`: records are clamped/sorted/merged, ordinary gaps share remaining width, compact spans retain internal linear time mapping, and `timeToX()`/`xToTime()` invert the same segments used by every row, selection, playhead, and mouse gesture. Requested widths total at most 60% of the lane unless compact records cover the full recording. The map cache key includes lane width, `tView`, and the active tab's compact-record signature, preventing stale geometry after tab switches or reloads. Axis labels are suppressed in compact zones and pixel-spaced elsewhere. Left-click opens Compact/Expand/Remove actions without arming `timeSel` or changing clock bounds; right-click toggles `collapsed` while retaining the record. Playback auto-centering freezes around compact geometry rather than jumping, while explicit seeks may still recenter intentionally.
+Compact periods are implemented by pure `timeline_map.js`: records are clamped/sorted/merged, ordinary gaps share remaining width, compact spans retain internal linear time mapping, and `timeToX()`/`xToTime()` invert the same segments used by every row, selection, playhead, and mouse gesture. Requested widths total at most 60% of the lane unless compact records cover the full recording. The map cache key includes lane width, `tView`, and the active tab's compact-record signature, preventing stale geometry after tab switches or reloads. Axis labels are suppressed in compact zones and pixel-spaced elsewhere. Left-click opens Compact/Expand/Remove actions without arming `timeSel` or changing clock bounds; right-click toggles `collapsed` while retaining the record. During compact-geometry playback the clock and playhead continue; only automatic recentering of the visible time window is suppressed around active compact spans, with no delayed catch-up jump. Explicit seeks may still recenter intentionally. This is distinct from pause, FRZ camera freeze, and TF/lifetime clamping.
 
 `settings.js` only switches on `state.inspector.kind` and delegates to `general.js`, `tabs.js`, `timebar.js`, `messageinspect.js`, or `pane.tool.props()`. This prevents the settings panel from becoming a second copy of every feature's UI. Choosing any non-message target clears the single-message selection. Topic props include **Inspect topic**, which lazily imports `topicinspect.js` to open or reuse a named raw tab; matrix props use `matrixview.js` for the labeled table.
 
 `tabs.js` serializes pane fields including `type`, `series`, `axes`, `xy`, `mode`, `floating`, `fpos`, `opts`, `camMode`, `camAttach`, `camLookAt`, `camRot`, `showPoints`, `selMode`, `showEvents`, `limits`, `limits3`, `colorBy`, and `rawTopic`, plus per-tab `compactPeriods` (`id/name/t0/t1/width/collapsed`). Raw tabs serialize only the topic identity, never fetched text or response metadata. Hydration drops references to topics that no longer exist and clamps compact bounds to the recording. `yaml.js` is a small pure serializer/parser for the MissionViz subset (nested maps/lists, scalars, flow collections, and clear malformed-input errors); it is not a general YAML library. Config version 2 round-trips compact state and raw-topic references through both `mviz-tabs` and File → Open/Save view config.
 
-`reload.js` fetches the new catalog and **all new series before** assigning `state.rec`, avoiding half-loaded clock ticks. It then clamps time state, removes vanished selections/pins/HUD picks/pane references, rebuilds the sidebar/timeline/viewports, reapplies terrain and clock configuration, seeks to the clamped current time, and saves the reconciled tabs. A selected message survives only if its topic and exact sample still exist. Raw panes whose topics vanished are removed; surviving raw panes have their runtime text cleared and request sequence incremented so stale fetches cannot render. Compact-map caches are invalidated before rebuilding. `watch.js` chooses between automatic reload and a stale badge based on `state.autoRefresh`.
+`reload.js` fetches the new catalog and **all new series before** assigning `state.rec`, avoiding half-loaded clock ticks. It then clamps time state, removes vanished selections/pins/HUD picks/pane references, rebuilds the sidebar/timeline/viewports, reapplies terrain and clock configuration, seeks to the clamped current time, and saves the reconciled tabs. A selected message survives only if its topic and exact timestamp are still present in the reloaded, potentially decimated **browser series** (the survival check is not a fresh raw-bag lookup). Raw panes whose topics vanished are removed; surviving raw panes have their runtime text cleared and request sequence incremented so stale fetches cannot render. Compact-map caches are invalidated before rebuilding. `watch.js` chooses between automatic reload and a stale badge based on `state.autoRefresh`.
 
 ## 5. Testing and CI
 
@@ -509,7 +516,7 @@ done
 .venv/bin/python -m pytest -q -m browser tests/test_browser_workflows.py
 ```
 
-`app/static/js/package.json` contains `{"type":"module"}`, allowing `node --check` to parse the files as ESM. The pure helper modules must remain import-free with respect to DOM/Cesium so the Node suites can execute them directly. `pytest.ini` registers the `browser` marker. `test_browser_workflows.py` uses `pytest.importorskip("playwright")`; ordinary Python jobs without Playwright report a skip, while the dedicated CI browser job installs the pinned dependency and Chromium and runs all five workflows explicitly.
+`app/static/js/package.json` contains `{"type":"module"}`, allowing `node --check` to parse the files as ESM. The pure helper modules must remain import-free with respect to DOM/Cesium so the Node suites can execute them directly. `pytest.ini` registers the `browser` marker. `test_browser_workflows.py` uses `pytest.importorskip("playwright")`; ordinary Python jobs without Playwright report a skip, while the dedicated CI browser job installs the pinned dependency and Chromium and runs all six workflows explicitly.
 
 ### 5.2 What the suites cover
 
@@ -532,7 +539,8 @@ done
 | `tests/timebar_regressions.test.mjs` | Per-tab cache signatures, click/seek ordering, finite targets, forward/backward compact freeze without delayed jumps, wall-clock throttle, playhead/lifetime geometry, and exactly-one message selection/cleanup |
 | `tests/theme_export.test.mjs` | Transparent SVG scene geometry and light-theme primitive generation without a raster substitute |
 | `tests/yaml_roundtrip.test.mjs` | Nested config-v2/compact-period/raw-topic round trips, scalar types, comments/flow collections, empty documents, and malformed YAML errors |
-| `tests/test_browser_workflows.py` | Five real-Chromium workflows: live System theme, compact playhead/lifetime/scroll/transport, actual forward/backward playback and compact freeze, matrix/raw-tab persistence and single-message clipboard, and byte-identical light exports with transparent SVG/white PNG |
+| `tests/test_browser_workflows.py` | Six real-Chromium workflows: live System theme, compact playhead/lifetime/scroll/transport, actual forward/backward playback with compact auto-recenter suppression (the clock continues), matrix/raw-tab persistence and single-message clipboard, byte-identical light exports with transparent SVG/white PNG, and viewer/overlay teardown across rebuilds, pane replacement, and tab switches |
+| `tests/test_doc_image_compare.py` | Exact non-globe comparison, identical images, sparse one-level WebGL noise tolerance, and rejection of large or widespread globe changes (run by the Doc images workflow) |
 
 The pytest UI contract tests are **source and packaging contract checks**. The separate browser marker suite exercises the real application in Chromium, including Cesium/WebGL, layout, scrolling, clock behavior, clipboard, downloads, and byte-level export comparisons; it is required in CI rather than left as a manual-only check.
 
@@ -554,7 +562,8 @@ Workflow permissions are `contents: read`, `packages: write`, and `actions: read
 ### 6.1 Routine workflows
 
 ```bash
-# Fetch the demo generator, regenerate the recording, then restart the server
+# Fetch the demo generator and regenerate the recording atomically.
+# Use the bottom ⟳/auto-refresh for the active file; restart for MVIZ_BAG/startup changes.
 git submodule update --init examples
 .venv/bin/python examples/make_bag.py
 .venv/bin/uvicorn app.main:app --port 8000
@@ -591,26 +600,36 @@ When changing the bag schema or catalog, update `missionviz_msgs/msg/*.msg`, `ty
 3. Register the pane type in `TOOLS` in `panes.js` and define its drop/serialization behavior in `panes.js`/`tabs.js` as needed.
 4. Route any backend access through `api.js`; add pure calculations to an import-free helper when they can be node-tested.
 5. Add or update API/UI contract tests and the relevant Node suite; run the complete local check commands above.
-6. Document the user workflow in `docs/user-guide.md` and the implementation contract here.
+6. Document the user workflow in the relevant `docs/wiki/` task page, update the wiki/landing indexes when adding a page, and record the implementation contract here.
 
 ### 6.4 Documentation layout
 
-The README links to both guides as ordinary files in the main repository. `docs/user-guide.md` and `docs/developer-guide.md` are versioned with the code, and `docs/images/` contains the screenshots referenced by the user guide. No submodule or separate documentation checkout is required; edit these files and commit them with the related code changes.
+The README links to the guides as ordinary files in the main repository. `docs/README.md` is the audience-based documentation home; `docs/user-guide.md` is the stable user-guide landing page and preserves anchors published by the older monolithic guide. `docs/wiki/README.md` indexes twelve task-focused user pages plus the stable `trajectory.md`, `tf-tree.md`, and `compact-time.md` deep dives. `docs/developer-guide.md` remains the canonical implementation/API/test reference. `docs/spec.md` and `docs/repo-skeleton.md` are historical v0 design records, not current behavior.
+
+All documentation and `docs/images/` are versioned with the code. No submodule, separate wiki checkout, or documentation build step is required; edit these files and commit them with the related code changes. Relative links, anchors, manifest entries, and image references are checked by `tests/test_ui_contract.py`.
 
 ### 6.5 Automated documentation images
 
-`scripts/make_doc_images.py` regenerates every figure in user-guide section 9 from the real webapp. It starts the FastAPI server on the committed demo recording, opens headless Chromium through Playwright, and calls the deterministic states in `app/static/js/docshots.js` via `window.MV.docShots.setup(name)`. Those states fix the pane layout, playback time, light theme, and camera; they also pause every clock so the capture cannot advance while rendering settles. `main.js` only imports and exposes this hook.
+`scripts/make_doc_images.py` regenerates the manifest-defined guide image set from the real webapp. `scripts/doc_images_manifest.json` is the single shot inventory: each entry defines the setup name, stable filename, viewport, light/night theme, capture target (`page`, `pane:<type>`, or `selector:<css>`), whether a real Cesium globe is required, and optional readiness/settle overrides. The original four names and files—`overview`, `plot2d`, `timeline`, and `plot3d`—remain stable while the task pages use the additional captures.
 
-The driver blocks external requests (OSM/Esri tiles, ArcGIS terrain, and Overpass), except for the pinned Cesium/Chart.js/Leaflet CDN fallbacks used by development checkouts without vendored libraries. This keeps the captures reproducible and makes the overview show the real Cesium globe on the Bare ellipsoid. `scripts/requirements-docimages.txt` pins Playwright, which also pins the Chromium build; upgrade that pin deliberately and let CI recommit the resulting images.
+The driver starts FastAPI with `MVIZ_BAG` forced to the committed demo and `MVIZ_WATCH=0`, then verifies `/api/meta` opened that exact bag; a developer's alternate-bag environment cannot change a capture run. It opens headless Chromium through Playwright and calls the fixed states in `app/static/js/docshots.js` via `window.MV.docShots.setup(name)`. Those states fix pane layouts, inspectors, selections, playback times, themes, and cameras; they pause every clock and await asynchronous work so a capture cannot advance while rendering settles. Each shot uses an isolated browser context; one shared Chromium process reduces software-WebGL variation, while local vendored assets avoid repeated CDN startup work.
 
-Run locally from the repository root:
+After the readiness/settle waits, the driver stops each viewer's continuous render loop (`useDefaultRenderLoop = false`) and forces one final synchronous `viewer.render()` for every live viewer, so no later frame can replace the capture. Unlike a bare scene render, the full Viewer render updates entity/data-source state before presenting the frame. Chromium runs with `--disable-lcd-text`, so grayscale font antialiasing cannot introduce intermittent RGB fringe pixels. Any uncaught page error fails the shot and removes its partial PNG.
+
+`requiresGlobe` marks setups or captures that need a real Cesium viewer, including globe-dependent inspector UI. `--allow-fallback` skips those shots explicitly when WebGL is unavailable instead of waiting for controls that cannot exist; plot/selector/raw-text shots that do not need a globe remain WebGL-independent. The final log reports captured and skipped counts, and skipped outputs are explicitly reported as not regenerated (existing files are not mistaken for fresh captures). `main.js` only imports and exposes the setup hook.
+
+Before starting the server, `ensure_weblibs()` requires a version stamp and a complete required asset set (including Cesium workers/assets and Leaflet images). If the stamp, versions, or files are wrong or missing, Node 22/npm installs the exact `cesium@1.148.1`, `chart.js@4.6.3`, and `leaflet@1.9.4` packages into a temporary directory. The driver stages complete `cesium`, `chartjs`, and `leaflet` trees, replaces the gitignored targets by rename with rollback rather than merging stale files, and writes the stamp last. CI installs Node 22 for this one-time step. Every browser request outside the local FastAPI origin is then aborted—including CDN fallbacks, OSM/Esri tiles, ArcGIS terrain, and Overpass—so isolated browsers cannot stall on repeated CDN downloads and network imagery is never silently replaced with mocks. `scripts/requirements-docimages.txt` pins Playwright/Chromium and Pillow; upgrade those pins deliberately and let CI recommit the resulting images.
+
+Run locally from the repository root (Node 22/npm is needed only for the first vendoring run):
 
 ```bash
 python -m pip install -r scripts/requirements-docimages.txt
 python -m playwright install chromium
-python scripts/make_doc_images.py                 # all four figures into docs/images/
-python scripts/make_doc_images.py --shots overview,plot2d
-python scripts/make_doc_images.py --out /tmp/mviz-images  # optional dry-run location
+python scripts/make_doc_images.py --out /tmp/mviz-images   # every manifest shot
+python scripts/compare_doc_images.py --candidate /tmp/mviz-images --output docs/images
+python scripts/compare_doc_images.py --candidate /tmp/mviz-images --check  # report only
+# Direct partial regeneration without the comparison step:
+python scripts/make_doc_images.py --shots overview,plot2d,matrix-table
 ```
 
-`.github/workflows/doc-images.yml` runs the same command on every push to `master`/`main` (and on manual dispatch). Runs are serialized per branch; if any image changes, the workflow commits `docs/images/` back with `[skip ci]`, which prevents an infinite CI loop. The workflow needs `contents: write`, and the branch must allow the GitHub Actions token to push. Do not edit the PNGs manually: change the UI or the state definitions in `docshots.js`, then regenerate locally or let CI do it. Local and CI captures can differ by a few pixels because of system fonts; the CI-generated images are the reference. `test_doc_images_automation` in `tests/test_ui_contract.py` checks the script/hook/workflow wiring and stable image paths.
+`.github/workflows/doc-images.yml` runs the comparator unit tests and the same capture/comparison pipeline on every push to `master`/`main` and on manual dispatch. `compare_doc_images.py` requires exact pixels for non-globe UI; for globe captures it tolerates only channel deltas ≤2 with a conservative changed-pixel upper bound ≤0.5%. Meaningful changes and missing originals are copied into `docs/images`, while tiny renderer-only variations keep the existing real capture; missing candidates fail the comparison. Runs are serialized per branch, and significant image changes are committed back with `[skip ci]`, which prevents an infinite CI loop. The workflow needs `contents: write`, and the branch must allow the GitHub Actions token to push. Do not edit the PNGs manually: change the UI or the state definitions in `docshots.js`/manifest, then regenerate locally or let CI do it. Local and CI captures can still differ by a few pixels because of system fonts and software-WebGL rasterization; the CI-generated images are the reference. `test_doc_images_automation` checks the script/hook/workflow wiring, stable original paths, manifest uniqueness, real PNG files, and image references; separate tests cover links, anchors, required pages, legacy anchors, and comparator thresholds.

@@ -1,8 +1,9 @@
 name: Doc images
 
-# Recompute docs/images/ from the real webapp after every code push. This is a
-# separate workflow so it can have its own write permission and a per-branch
-# concurrency group without changing the test/image workflow's permissions.
+# Recompute the manifest-defined docs/images/ set from the real webapp after
+# every push to master/main (and on manual dispatch). This separate workflow has
+# its own write permission and per-branch concurrency group, leaving the test /
+# image workflow's permissions unchanged.
 on:
   push:
     branches: [master, main]
@@ -28,6 +29,10 @@ jobs:
         with:
           python-version: "3.14"
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22" # first capture vendors the pinned web libraries
+
       - name: Install server and pinned Playwright dependencies
         run: |
           python -m pip install --upgrade pip
@@ -37,8 +42,16 @@ jobs:
       - name: Install headless Chromium
         run: python -m playwright install --with-deps chromium
 
+      - name: Test pixel-aware image comparison
+        run: python -m pytest -q tests/test_doc_image_compare.py
+
       - name: Recompute docs/images from the real UI
-        run: python scripts/make_doc_images.py
+        # Shot inventory: scripts/doc_images_manifest.json; setups: app/static/js/docshots.js
+        # Vendor pinned libraries, block external requests, then filter only tiny WebGL noise.
+        run: |
+          rm -rf /tmp/mviz-doc-images
+          python scripts/make_doc_images.py --out /tmp/mviz-doc-images
+          python scripts/compare_doc_images.py --candidate /tmp/mviz-doc-images --output docs/images
 
       - name: Auto-commit changed images ([skip ci] stops the loop)
         shell: bash

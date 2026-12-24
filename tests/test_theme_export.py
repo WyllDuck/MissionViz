@@ -159,7 +159,7 @@ def test_png_jpg_export_forces_light_and_restores_same_turn():
 def test_png_jpg_export_still_exports_all_pane_types():
     export = read(JS / "exportpane.js")
     canvas = fn_body(export, "paneCanvas")
-    for hook in ["p.viewer.scene.render()", "p.chart.canvas", "p._canvas3"]:
+    for hook in ["p.viewer.render()", "p.chart.canvas", "p._canvas3"]:
         assert hook in canvas, f"paneCanvas lost {hook}"
     # the 2D fallback globe is re-rendered synchronously with the export theme
     assert "p._canvasGlobeDraw?.()" in canvas

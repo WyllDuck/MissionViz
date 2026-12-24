@@ -762,6 +762,7 @@ function drawNED(pane) {
 }
 
 // layers
+const GRATICULE_ALTITUDE_M = 100; // small synchronous offset that prevents surface z-fighting
 function addGraticule(viewer, pane) {
   pane._grat = [];
   const mk = (positions) => {
@@ -771,12 +772,12 @@ function addGraticule(viewer, pane) {
   };
   for (let lon = -180; lon < 180; lon += 15) {
     const pts = [];
-    for (let lat = -90; lat <= 90; lat += 2) pts.push(Cesium.Cartesian3.fromDegrees(lon, lat));
+    for (let lat = -90; lat <= 90; lat += 2) pts.push(Cesium.Cartesian3.fromDegrees(lon, lat, GRATICULE_ALTITUDE_M));
     mk(pts);
   }
   for (let lat = -75; lat <= 75; lat += 15) {
     const pts = [];
-    for (let lon = -180; lon <= 180; lon += 2) pts.push(Cesium.Cartesian3.fromDegrees(lon, lat));
+    for (let lon = -180; lon <= 180; lon += 2) pts.push(Cesium.Cartesian3.fromDegrees(lon, lat, GRATICULE_ALTITUDE_M));
     mk(pts);
   }
 }
@@ -988,27 +989,46 @@ const LAYER_STYLE = {
   "earth|atmosphere/temperature": { color: [255, 90, 60], alpha: (v) => 0.35 * Math.max(0, v - 285) / 10 },
 };
 
+// Primitive collections belong to one viewer. Pane objects survive viewport
+// rebuilds, so never reuse a primitive map across different viewer instances.
+function paneOverlays(p) {
+  if (p.overlayViewer !== p.viewer) {
+    p.overlayViewer = p.viewer;
+    p.overlayPrimitives = {};
+  }
+  return p.overlayPrimitives;
+}
+
 function createOverlay(p, key) {
-  p.overlayEnts = p.overlayEnts || {};
-  if (p.overlayEnts[key]) return;
+  if (!p.viewer || p.viewer.isDestroyed()) return;
+  const overlays = paneOverlays(p);
+  const existing = overlays[key];
+  if (existing && !existing.isDestroyed()) return;
   const r = Cesium.Ellipsoid.WGS84.radii;
-  p.overlayEnts[key] = p.viewer.entities.add({
-    ellipsoid: {
-      radii: new Cesium.Cartesian3(r.x * 1.002, r.y * 1.002, r.z * 1.002),
-      material: new Cesium.ColorMaterialProperty(Cesium.Color.BLACK.withAlpha(0)),
-      outline: false,
-    },
+  // Entity ellipsoids at Earth center do not render reliably because their
+  // local frame is undefined. EllipsoidPrimitive takes an explicit center and
+  // model transform, so the whole-Earth shell renders at Cartesian3.ZERO.
+  const material = Cesium.Material.fromType("Color", {
+    color: Cesium.Color.BLACK.withAlpha(0),
   });
+  overlays[key] = p.viewer.scene.primitives.add(new Cesium.EllipsoidPrimitive({
+    center: Cesium.Cartesian3.ZERO,
+    radii: new Cesium.Cartesian3(r.x * 1.002, r.y * 1.002, r.z * 1.002),
+    material,
+  }));
 }
 
 function setInfoLayer(key, on) {
   state.infoLayers[key] = on;
   localStorage.setItem("mviz-layers", JSON.stringify(state.infoLayers));
   for (const p of globePanes()) {
+    const overlays = paneOverlays(p);
     if (on) createOverlay(p, key);
-    else if (p.overlayEnts?.[key]) {
-      p.viewer.entities.remove(p.overlayEnts[key]);
-      delete p.overlayEnts[key];
+    else if (overlays[key]) {
+      if (!p.viewer.isDestroyed() && !overlays[key].isDestroyed()) {
+        p.viewer.scene.primitives.remove(overlays[key]);
+      }
+      delete overlays[key];
     }
   }
   updateInfoLayers();
@@ -1017,8 +1037,10 @@ function setInfoLayer(key, on) {
 function updateInfoLayers() {
   const t = state.currentT || 0;
   for (const p of globePanes()) {
-    for (const key in p.overlayEnts || {}) {
-      if (!state.infoLayers[key]) continue;
+    const overlays = paneOverlays(p);
+    for (const key in overlays) {
+      const primitive = overlays[key];
+      if (p.viewer.isDestroyed() || primitive.isDestroyed() || !state.infoLayers[key]) continue;
       const [partId, name] = key.split("|");
       const topic = findTopic(partId, name);
       const style = LAYER_STYLE[key];
@@ -1033,8 +1055,8 @@ function updateInfoLayers() {
       const i = Math.abs(arr[lo] - t) <= Math.abs(arr[hi] - t) ? lo : hi;
       const v = s.v[i];
       const [r, g, b] = style.color;
-      p.overlayEnts[key].ellipsoid.material = new Cesium.ColorMaterialProperty(
-        new Cesium.Color(r / 255, g / 255, b / 255, Math.max(0, Math.min(0.8, style.alpha(v))))
+      primitive.material.uniforms.color = new Cesium.Color(
+        r / 255, g / 255, b / 255, Math.max(0, Math.min(0.8, style.alpha(v)))
       );
     }
   }

@@ -1,245 +1,134 @@
-# MissionViz MVP (working title; see `docs/` for the full spec)
+# MissionViz
 
-> **📚 Project Documentation:**
-> - [User Guide](docs/user-guide.md) — Comprehensive guide explaining all features, 3D globe, 2D/3D plots, timeline, and workflows.
-> - [Developer Guide](docs/developer-guide.md) — Deep technical dive into architecture, server APIs, data model, rosbags, and testing/CI.
+MissionViz is an open-source **post-processing workbench for Earth-vehicle recordings**. It turns one ROS1 `.bag` file into an interactive web application with a CesiumJS Earth view, linked 2D/3D plots, a parts/topics timeline, events, matrix/raw-message inspection, and synchronized playback.
 
-Smallest useful demo of the EarthViz/MissionViz idea: **one data file with an
-invented multipart launch recording → Python server → webapp** with a 3D globe
-(CesiumJS, plain ellipsoid: no terrain, no imagery, no token), a left
-parts/topics tree, and a bottom timeline (segments, event markers, per-topic
-lifetime bars, draggable playhead).
-
-The invented scenario: stage-1 booster burn → MECO-1 → staging (booster
-separates, flies ballistic, impacts at T+481 s) → stage-2 burn with fairing
-separation at T+200 s (both halves fall back, impact at T+432 s) → MECO-2 →
-kick-stage burn → SECO at T+520 s → coast. The schema-2 demo has 10 parts
-(incl. Earth), 63 topics, and 13 events, including absolute ephemerides and
-relative TF transforms.
-
-## Run in a container (self-contained, offline-capable at runtime)
-
-```bash
-docker compose up --build        # or: docker build -t missionviz-mvp . && docker run -p 8000:8000 missionviz-mvp
-# with rootless podman instead:  podman build -t missionviz-mvp . && podman run -p 8000:8000 missionviz-mvp
-# open http://localhost:8000
+```text
+one recording → FastAPI server → browser ES modules → linked views
 ```
 
-The image vendors CesiumJS and Chart.js (installed from npm at image build
-time), so the running app needs no internet and no Cesium ion token.
-
-## Run locally
-
-```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-git submodule update --init examples      # fetch the demo generator
-python examples/make_bag.py               # regenerate data/recordings/invented-ascent-multipart.bag
-uvicorn app.main:app --port 8000         # open http://localhost:8000
-```
-
-Without the vendored web libs, `index.html` falls back to the pinned
-Cesium/Chart.js CDN (needs internet once).
-
-## Webapp
-
-Professional console UI matching the reference design: **System theme by
-default** (follows the OS live; explicit Light/Dark choices are persisted),
-**right-side settings panel** with grouped sections (Display: theme/map pills,
-terrain, graticule, TF tree controls, blue primary "Reset cameras"), system
-sans-serif, flat panels, 1 px borders, blue accent for primary actions.
-
-- **Menu bar**: **File** (Open recording… via .bag upload, Reload, Download .bag),
-  **Edit**, **View** (splits, zooms, follow, layers, OSM/bare base map, new 3D
-  plot pane, settings panel, compact timebar, reset cameras), **Settings**,
-  **Help**.
-- **Top toolbar**: transport (blue primary ▶ Play / ❚❚ Pause, Reset), rate,
-  mode (Loop/Once/Backwards), editable T+ time and selection bounds, theme
-  toggle, status line. **Space** toggles Play/Pause outside editable controls.
-- **Right — settings panel** (minimizable via ⟨, re-open from the rail):
-  Display/TF controls, recording info, **pinned topics** with live
-  values, and an **editable inspector** for the selected part/topic (color,
-  units, visibility, trace on globe, pin — persisted in localStorage). Matrix
-  topics show labeled tables; clicking one timeline sample selects exactly one
-  ROS message and shows its complete, copyable plain text.
-- **Center — splittable viewports**: each pane is a 3D globe (Cesium), a 2D
-  plot (Chart.js), a 3D plot (custom canvas), or a raw ROS topic inspector;
-  visualization panes share the time cursor.
-  - **3D globe**: base map = **OpenStreetMap** (token-free, default when
-    online; bare ellipsoid fallback offline), plus optional terrain with
-    depth (ArcGIS), graticule, an optional RViz-style TF tree (RGB frame axes,
-    labels, and glowing green parent-child links), and info layers (sun,
-    humidity, wind, pressure, temperature). Parts render as cylinder+cone models
-    (×100, oriented by their `TF` quaternion), markers, **traces with data
-    points**, hover cross-highlight with the timeline. Camera tools
-    bottom-left (FIT/FRM/ATC/FRZ), **NED widget** in the corner, **bottom-center
-    view tabs** (house **Iso** home at 45° / −35.264°, Top view, Orbit) plus
-    KSP-style chips (Labels / Traces / Points / Frames).
-  - **2D plot panes**: drop several topics onto one pane for **multi-curve
-    plots**; curves with different units automatically go to a **second
-    right-hand y-axis** (right-click a curve to remove it or move axes).
-    Data points are shown; a red cursor marks the current time; click seeks.
-  - **3D plot panes** (View menu, or shift-drop): drop **3 numeric topics in
-    drop order** → 3D scatter/line; axes are colored green/blue/red in drop
-    order; binary (0/1) and text topics are rejected with a hint. A
-    matplotlib-style **cube surrounds the data**, with shaded panes/grids,
-    outer boundary axes, nice ticks, and topic names/units. Drag to rotate,
-    wheel to zoom, double-click to reset. SVG export serializes the exact
-    current projected view as vector geometry.
-  - **ROS topic inspector tabs**: **Inspect topic** opens a tab named after the
-    topic with every undecimated message and nested field as deterministic plain
-    text, plus Refresh and Download .txt actions. Only the topic identity is
-    persisted in the view configuration, never the fetched text.
-  - **ParaView color mapping** on plots and globe track points: editable
-    transfer-function control points, RGB/HSV/Lab interpolation, linear/log
-    mapping, inversion, discrete colors, clamp/grow/manual ranges, special
-    below/above/NaN colors, and scalar-bar legends.
-  - Plot/3D panes **float over the globe** (⤢ button next to ✕, draggable,
-    press again to dock back). A floating **altitude profile** plot opens
-    bottom-left by default.
-- **Bottom — timeline** (minimize ▾ button keeps only time/segments/events =
-  compact mode; those rows are sticky while scrolling): part rows (click =
-  select/follow, checkbox = show on globe, right-click = info + trace toggle)
-  and topic rows (drag onto a view to plot, right-click for details & pin,
-  lifetime line + data-point dots). Time axis, segment bar (click = select
-  period, dblclick = focus), event markers (fade on overlap, light up in the
-  selection). Wheel scrubs time over lanes (list scrolls over names),
-  Ctrl+wheel/Ctrl+drag zooms, drag rubber-band selects a period — **when a
-  period is selected, all views (globe tracks, 2D/3D plots) show only that
-  time data** and playback loops inside it. The selected-topic counter is at
-  the bottom bar's left and density pills at its right. Crowded dots aggregate
-  into bars and separate on zoom; left-click a selected period for compact
-  actions, or right-click to toggle its ~40 px compact span. Compact state
-  persists per view tab and in YAML view configs.
-- **Bottom — timeline owns the parts/topics list**: part header rows (click
-  label = select/follow, shift-click = multi-select → camera follows the
-  average position; checkbox = show/hide on globe; right-click = part info)
-  and topic rows rendered as **individual data points** (hover a point to see
-  its value; drag the row onto a view to plot it; click = HUD readout;
-  **right-click = details**: type, dtype (int/float), units, point count,
-  first/last emission, lifetime, value at the cursor — plus Pin / Plot in new
-  pane / Copy path). Above the rows: time axis, segment bar (click = select
-  the period, double-click = focus on it), clickable event markers (labels
-  fade when they overlap, full on hover; events inside the selected period
-  light up). **Time control**: scroll/trackpad over the timebar scrubs time
-  (over the topic-name column it scrolls the list instead),
-  Ctrl+wheel zooms the window around the cursor, Ctrl+drag zooms into a
-  region, plain drag rubber-band **selects a period** (exact bounds editable
-  on top, double-click the selection to focus on it; playback loops INSIDE
-  the selection), double-click elsewhere resets, plain click seeks. Red
-  playhead marks the cursor.
-
-## API
-
-| endpoint | returns |
-|---|---|
-| `GET /api/recording` | typed topic catalog from the ROS1 .bag (parts[] with topic metadata, `events[]`, `segments[]` — no series) |
-| `GET /api/topics/<path>?t0&t1&max_points` | one topic's windowed series as a compact binary column envelope (server-decimated; `rostopic echo` equivalent) |
-| `GET /api/topic-text/<path>` | every message on a topic as full, undecimated ROS plain text (raw inspector tab) |
-| `GET /api/topic-message/<path>?t=<s>` | one complete ROS message at the selected bag timestamp, or 404 if none matches |
-| `POST /api/recording?filename=x.bag` | replace the in-memory recording with an uploaded ROS1 `.bag` (File > Open) |
-| `POST /api/reload` | re-read the active `.bag` from disk (⟳ button); returns a diff of added/removed topics and per-topic time-range/count changes |
-| `GET /api/watch` | SSE stream; pushes a `bag` event with that diff when the `.bag` file changes on disk |
-| `GET /api/meta` | name, epoch, duration, bag file, part/topic/event counts |
-| `GET /api/recording/bag` | download the current .bag |
-| `GET /` | the webapp |
-
-## Notebook workflow (live reload)
-
-Produce the recording with the append-style builder — messages are appended as
-they are computed and the `.bag` is published atomically on close:
-
-```python
-from missionviz_msgs import Rosbag
-with Rosbag("data/recordings/mission.bag", epoch="2026-01-01T00:00:00Z") as bag:
-    bag.append("/mviz/meta", t=0.0, latching=True, msg_type="missionviz_msgs/RecordingMeta",
-               fields={"name": "mission", "epoch": "2026-01-01T00:00:00Z", "duration_s": 600.0,
-                       "parts": [...], "segments": [...], "topics": [...]})
-    bag.append_series("/mviz/vehicle/speed", "std_msgs/Float64", t=ts, v=values)
-```
-
-Run the server with `MVIZ_BAG=data/recordings/mission.bag` (or mount
-`./data/recordings` into the container — see `docker-compose.yml`). When the
-notebook recomputes the bag, the server detects the file change and notifies
-the webapp over SSE (`/api/watch`): with the **auto** toggle next to the **⟳**
-button the page reloads automatically (the change diff is shown as a toast);
-otherwise the ⟳ button gets a badge and clicking it reimports on demand.
-
-## Data format
-
-Recordings are **ROS1 `.bag` files** (read/written with the pure-Python
-[`rosbags`](https://pypi.org/project/rosbags/) library — no ROS install
-needed), with a dedicated message package `missionviz_msgs/` (`msg/*.msg`):
-latched `missionviz_msgs/RecordingMeta` on `/mviz/meta` (name, epoch,
-duration, parts, segments, typed topic catalog), one `missionviz_msgs/Event`
-per event on `/mviz/events`, and typed series on `/mviz/<part>/<topic>`.
-Schema 2.0 adds `missionviz_msgs/EphemerisSample` for absolute Cartesian
-trajectories and `missionviz_msgs/RelativeState` for local parent-child/TF
-transforms. Legacy `sensor_msgs/NavSatFix`,
-`geometry_msgs/QuaternionStamped`, `std_msgs/Float64`, and `std_msgs/String`
-topics remain supported. Matrix-valued constants such as the demo's labeled 3×3
-`aero/Cd` use standard `std_msgs/Float64MultiArray` messages with optional
-row/column labels; they appear as tables in the UI and are excluded from scalar
-plots. The demo recording is generated by
-`python examples/make_bag.py` → `data/recordings/invented-ascent-multipart.bag`.
-See [schema 2.0-bag](docs/schema-v2-bag.md) for frames, units, wire columns,
-and producer examples.
-
-## Layout
-
-```
-├── Dockerfile / docker-compose.yml   # packaged server (python:3.14-slim + vendored Cesium & Chart.js)
-├── requirements.txt                  # fastapi, uvicorn, numpy, rosbags, lz4 (+ test deps)
-├── missionviz_msgs/                  # core ROS1 schema/reader/writer: msg/*.msg, types.py, rosbag.py, bagio.py, matrix.py
-├── examples/                       # MissionViz-examples submodule: make_bag.py + write_demo_bag.py
-├── data/recordings/*.bag            # THE recordings (ROS1 .bag files)
-├── app/main.py                       # FastAPI: /api/recording, /api/topics/*, /api/meta + static webapp
-├── app/bagstore.py / encode.py / cache.py   # bag reader, binary wire envelope, LRU
-├── app/static/                       # index.html + style.css + js/ ES modules (no build step):
-│   │                                 #   main assembles state, topicfetch, ctxmenu, selection, panes,
-│   │                                 #   view3d, plot2d, plot3d, timebar, clock, settings, menubar, theme, toolbar
-├── app/static/js/                   # one module per visualization area (see AGENTS.md)
-├── tests/test_api.py                 # pytest tests against the bag API (TestClient)
-└── docs/                             # full product spec, schema, repo skeleton
-```
-
-## Tests
-
-```bash
-pytest -q -m 'not browser'       # API, contracts, and Node suites when Node is available
-find app/static/js -name '*.js' | while read f; do node --check "$f"; done
-for t in tests/*.test.mjs; do node "$t"; done
-
-# Real Chromium workflows (optional locally; required in CI)
-pip install -r scripts/requirements-docimages.txt
-python -m playwright install chromium
-pytest -q -m browser tests/test_browser_workflows.py
-```
-
-CI runs the Python 3.11–3.14 matrix, recursive ES-module syntax checks, every
-`tests/*.test.mjs` suite, five real-Chromium user workflows, and the container
-image build.
+MissionViz reviews recordings after they have been produced. It does **not** run simulations, accept live telemetry streams, or send commands to vehicles.
 
 ## Documentation
 
-### Guides
+- **[User Guide](docs/user-guide.md)** — quick start, learning paths, main console, original UI figures, and links to every task page.
+- **[Complete multi-page guide](docs/wiki/README.md)** — twelve cross-linked guides covering setup, recordings, workspace, globe/cameras, plots, color mapping, timeline, raw inspection, layouts, themes/exports, and troubleshooting.
+- **[Developer Guide](docs/developer-guide.md)** — architecture, data model, HTTP API, binary wire protocol, frontend modules, testing/CI, and screenshot automation.
+- **[Documentation home](docs/README.md)** — audience-based index, deep dives, technical references, and historical design documents.
+- **[Schema 2.0-bag](docs/schema-v2-bag.md)** — current normative recording format; **[Schema 1.0-bag](docs/schema-v1-bag.md)** documents supported legacy recordings.
 
-- **[User Guide](docs/user-guide.md)** — end-user introduction, Docker/Podman and development setup, the Cesium globe and camera modes, 2D/3D plots, timeline and topic/message selection, matrix tables, raw ROS inspection, System/Light/Dark themes, light/transparent exports, watch mode, troubleshooting, and bundled UI screenshots.
-- **[Developer Guide](docs/developer-guide.md)** — repository architecture, ROS1 `.bag` data model and producer APIs, binary wire protocol, server API reference, frontend ES modules and renderers, testing, CI, and development gotchas.
-- **[Feature Wiki](docs/wiki/README.md)** — detailed standalone guides for [trajectory messages](docs/wiki/trajectory.md), the [Earth-view TF tree](docs/wiki/tf-tree.md), and [compact time / timeline UX](docs/wiki/compact-time.md), plus linked [matrix/raw-inspection and theme/export workflows](docs/user-guide.md#74-matrix-constants-and-raw-ros-inspection).
+The guide includes real application screenshots stored in [`docs/images/`](docs/images/). They are regenerated from the real UI by the Doc images workflow; see [Automated documentation images](docs/developer-guide.md#65-automated-documentation-images).
 
-### Reference
+## Included demo
 
-- [Recording schema v2.0-bag](docs/schema-v2-bag.md) — absolute ephemerides, relative TF transforms, message definitions, and the versioned wire format.
-- [Recording schema v1.0-bag](docs/schema-v1-bag.md) — legacy ROS1 topics, message definitions, wire columns, and live reload (still supported).
-- [Requirements and test matrix](docs/requirements.md) — requirements mapped to automated checks.
-- [Feature status](docs/feature-status.md) — implemented features and known limitations.
-- `AGENTS.md` — compressed project context, commands, and implementation gotchas.
-- `.opencode/skills/missionviz/SKILL.md` — data-processing structure and UI style guide.
+The prebuilt recording is an invented multipart ascent followed by orbital coast: booster burn and staging, stage-2 flight with fairing separation, kick-stage burn, SECO, and coast. The schema-2 demo contains 10 parts, 63 topics, and 13 events, including absolute ephemerides, relative TF transforms, scalar telemetry, and a labeled 3×3 matrix constant.
 
-## Next steps (toward the full spec in `docs/`)
+Use it to learn the interface before opening your own recording. The demo generator lives in the separate [MissionViz-examples](https://github.com/WyllDuck/MissionViz-examples) submodule; the application and container use the prebuilt bag and do not require that submodule.
 
-- Real importers (OpenMDAO case-recorder, CSV mapping) writing ROS1 `.bag` via `missionviz_msgs/bagio.py`
-- RViz-style type→renderer registry growth (MarkerArray, Path, PointCloud2, OccupancyGrid panes)
-- Analysis panels (elevation/range to ground stations), run sets / comparison
-- MCAP/ROS2 export, mission review bundles
+## Run with Docker or Podman
+
+```bash
+# Docker Compose; mounts ./data/recordings for notebook/reload workflows
+docker compose up --build
+
+# Plain Docker
+docker build -t missionviz-mvp .
+docker run --rm -p 8000:8000 missionviz-mvp
+
+# Rootless Podman
+podman build -t missionviz-mvp .
+podman run --rm -p 8000:8000 localhost/missionviz-mvp
+```
+
+Open **http://127.0.0.1:8000**. Using `127.0.0.1` rather than `localhost` avoids IPv6/port-forwarding problems on some Linux container setups.
+
+The image vendors CesiumJS 1.148.1, Chart.js 4.6.3, and Leaflet 1.9.4. No Cesium ion token is required. The application itself can run offline; OSM/satellite tiles, ArcGIS terrain, and Overpass buildings still require network access. See [Getting started](docs/wiki/getting-started.md) and [Globe and cameras](docs/wiki/globe-cameras.md).
+
+To select another recording with Compose, place it in the mounted recordings directory and set the **container** path:
+
+```bash
+cp /absolute/path/to/recording.bag data/recordings/
+MVIZ_BAG=/app/data/recordings/recording.bag docker compose up --build
+```
+
+Or use **File → Open recording…** in the webapp. **File → Download recording (.bag)** downloads the active recording.
+
+## Run a development server
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+git submodule update --init examples          # only needed to regenerate the demo
+.venv/bin/python examples/make_bag.py         # optional
+.venv/bin/uvicorn app.main:app --port 8000
+```
+
+Then open **http://127.0.0.1:8000**. To use a different file without changing the default:
+
+```bash
+MVIZ_BAG=/absolute/path/to/recording.bag .venv/bin/uvicorn app.main:app --port 8000
+```
+
+Without vendored web libraries, `index.html` can use pinned CDN fallbacks, which requires internet access. The container image is the reproducible self-contained option.
+
+## Capabilities
+
+| Area | Highlights | Guide |
+|---|---|---|
+| Earth view | OSM/satellite/bare base maps, terrain fallback, graticule, Overpass buildings, tracks/models/points, info-layer shells, and RViz-style TF axes/green links | [Globe and cameras](docs/wiki/globe-cameras.md), [TF tree](docs/wiki/tf-tree.md) |
+| Cameras | Follow/orbit, rigid ENU Frame, body-frame Attach, Frozen, FIT, isometric/Top/Orbit, look-at/fixed rotation, and NED/ENU/ECEF widget | [Camera controls](docs/wiki/globe-cameras.md#camera-modes) |
+| 2D plots | Multi-curve time plots, automatic/manual dual Y axes, X-vs-Y, click-to-seek, current-time markers, limits, events, and period filter/highlight | [2D plots](docs/wiki/plot-2d.md) |
+| 3D plots | Three ordered numeric axes, green/blue/red boundary framework, matplotlib-style cube/grid/ticks, topic names/units, rotate/zoom/reset, events, and exact-current-view SVG | [3D plots](docs/wiki/plot-3d.md) |
+| Color mapping | ParaView-style presets/control points, RGB/HSV/Lab interpolation, linear/log mapping, inversion, discrete colors, range modes, special values, and scalar bars | [Color mapping](docs/wiki/color-mapping.md) |
+| Timeline | Sticky time/segment/event rows, eight event shapes, search, Excel-style topic multi-selection, drag-and-drop plotting, density/crowd aggregation, compact mode, and persisted compact periods | [Timeline and playback](docs/wiki/timeline-playback.md), [Compact time](docs/wiki/compact-time.md) |
+| Inspection | Context-sensitive inspector, pinned live values, HUD, labeled `Float64MultiArray` tables, full undecimated raw-topic tabs, and exactly one copyable selected ROS message | [Workspace](docs/wiki/workspace-selection.md), [Matrix and ROS inspection](docs/wiki/data-inspection.md) |
+| Workspace | Independent view tabs, split/float/dock/resize, config-v2 YAML export/import, and explicit local-versus-session persistence | [Tabs and layouts](docs/wiki/tabs-layouts-preferences.md) |
+| Themes and export | System/Light/Dark preferences; light PNG/JPG on opaque white; transparent light-geometry SVG; CSV, raw TXT, YAML, and BAG downloads | [Themes and exports](docs/wiki/themes-exports.md) |
+| Recording updates | File upload/download, manual in-place reload, atomic file replacement, SSE change notification, and optional auto-refresh | [Recordings and watch mode](docs/wiki/recordings-watch.md) |
+
+The top bar contains Start, Previous, Play/Pause, Next, End, Loop, Rate, and Mode. **Space** toggles playback outside form controls. The bottom status bar keeps the selected-topic counter at the far left and playback, density, theme, bag-status, reload, and auto-refresh controls at the right.
+
+## Recording format and notebook updates
+
+Recordings are ROS1 `.bag` files read/written with the pure-Python [`rosbags`](https://pypi.org/project/rosbags/) library; no ROS installation is required. The latched `/mviz/meta` catalog describes parts, segments, events, and typed topics. Schema 2.0 adds:
+
+- `missionviz_msgs/EphemerisSample` for absolute Cartesian trajectories;
+- `missionviz_msgs/RelativeState` for local parent-child/TF transforms;
+- standard `std_msgs/Float64MultiArray` matrix topics with optional row/column labels.
+
+Legacy `NavSatFix`, `QuaternionStamped`, `Float64`, and `String` topics remain supported. See the [schema references](docs/README.md#technical-references) for fields, units, frames, and wire columns.
+
+For a notebook/recompute workflow, write the bag **atomically** (temporary file plus `os.replace`). The server polls the active file, broadcasts a diff over `GET /api/watch`, and the browser either refreshes in place or marks the bottom bag pill as changed. The bottom **⟳** button performs the same reload on demand; **File → Reload** instead reloads the browser page. See [Atomic reload and watch mode](docs/wiki/recordings-watch.md#atomic-reload-and-watch-mode).
+
+## Tests and CI
+
+```bash
+# Python API/contract suites and pure Node suites wrappers
+.venv/bin/python -m pytest -q -m 'not browser'
+
+# Recursive ES-module syntax check and every pure frontend suite
+find app/static/js -name '*.js' | sort | while read f; do node --check "$f"; done
+for t in tests/*.test.mjs; do node "$t"; done
+
+# Real Chromium workflows (required in CI; optional locally)
+.venv/bin/pip install -r scripts/requirements-docimages.txt
+.venv/bin/python -m playwright install chromium
+.venv/bin/python -m pytest -q -m browser tests/test_browser_workflows.py
+```
+
+GitHub Actions runs the Python 3.11–3.14 matrix, recursive JavaScript syntax checks, all Node suites, six real-Chromium workflows, and the container image build. A separate Doc images workflow regenerates the guide screenshots on `master`/`main` pushes and manual dispatch, then uses pixel-aware comparison before auto-committing significant changes. See the [Developer Guide](docs/developer-guide.md#5-testing-and-ci) for suite ownership and the [requirements matrix](docs/requirements.md).
+
+## Project layout
+
+```text
+├── app/                     # FastAPI server, bag reader/cache/encoder, static webapp
+├── missionviz_msgs/         # ROS message package and atomic bag producer APIs
+├── examples/                # separate demo-generator submodule (not in the image)
+├── data/recordings/*.bag    # prebuilt recordings
+├── docs/                    # user/developer guides, wiki, schemas, real UI images
+├── scripts/                 # deterministic documentation-image driver/manifest
+├── tests/                   # pytest, real-Chromium workflows, and Node suites
+├── Dockerfile               # self-contained python:3.14-slim image
+└── docker-compose.yml       # port 8000 + recordings volume + MVIZ_BAG
+```
+
+For current behavior, use the [User Guide](docs/user-guide.md) and [Developer Guide](docs/developer-guide.md). [`docs/spec.md`](docs/spec.md) and [`docs/repo-skeleton.md`](docs/repo-skeleton.md) are historical v0 design records.

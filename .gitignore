@@ -3,5 +3,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 node_modules/
-app/static/cesium/   # vendored web libs (built into the Docker image, not committed)
+# Vendored web libs are built into the Docker image, not committed.
+app/static/cesium/
 app/static/chartjs/
+app/static/leaflet/
+app/static/.mviz-weblibs.json
+app/static/.mviz-weblibs-*/

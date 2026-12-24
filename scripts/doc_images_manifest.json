@@ -1,0 +1,286 @@
+{
+  "description": "Deterministic real-browser documentation captures for MissionViz. Each entry drives the REAL FastAPI + Chromium app through window.MV.docShots.setup(<name>) (app/static/js/docshots.js) and writes docs/images/<file>. Consumed by scripts/make_doc_images.py; validated by tests/test_ui_contract.py::test_doc_images_automation. capture: \"page\" = whole viewport, \"pane:<type>\" = the state.panes element of that type, \"selector:<css>\" = that element. theme sets the browser color_scheme (night -> dark) so system-following UI matches; each setup is responsible for its own effective application theme via applyTheme (e.g. theme-night applies night, while theme-preference keeps the System preference selected with a light effective theme). requiresGlobe makes the driver wait for a real Cesium viewer (WebGL) before and after setup; every shot whose setup or captured pixels require the globe sets it, while independent plot/selector/raw-text shots leave it false. With --allow-fallback, globe-required shots are skipped explicitly when no viewer exists. settleMs is the extra render settle after setup; readySelector is an extra CSS wait before the capture.",
+  "shots": [
+    {
+      "name": "overview",
+      "file": "ui-overview.png",
+      "width": 1280,
+      "height": 640,
+      "capture": "page",
+      "theme": "light",
+      "requiresGlobe": true
+    },
+    {
+      "name": "plot2d",
+      "file": "ui-plot2d-pane.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "pane:plot",
+      "theme": "light",
+      "requiresGlobe": false,
+      "readySelector": ".pane canvas"
+    },
+    {
+      "name": "timeline",
+      "file": "ui-timeline.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "selector:#timeline",
+      "theme": "light",
+      "requiresGlobe": false,
+      "readySelector": "#timeline .tl-row"
+    },
+    {
+      "name": "plot3d",
+      "file": "ui-plot3d-pane.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "pane:plot3d",
+      "theme": "light",
+      "requiresGlobe": false,
+      "readySelector": ".pane canvas"
+    },
+    {
+      "name": "transport",
+      "file": "ui-transport.png",
+      "width": 1000,
+      "height": 1000,
+      "capture": "selector:#topbar",
+      "theme": "light",
+      "requiresGlobe": false,
+      "readySelector": "#transport"
+    },
+    {
+      "name": "workspace",
+      "file": "ui-workspace.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "page",
+      "theme": "light",
+      "requiresGlobe": true,
+      "settleMs": 2000
+    },
+    {
+      "name": "globe-layers",
+      "file": "ui-globe-layers.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "pane:globe",
+      "theme": "light",
+      "requiresGlobe": true,
+      "settleMs": 2000
+    },
+    {
+      "name": "globe-tf",
+      "file": "ui-globe-tf.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "pane:globe",
+      "theme": "light",
+      "requiresGlobe": true,
+      "settleMs": 2500
+    },
+    {
+      "name": "globe-color",
+      "file": "ui-globe-color.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "pane:globe",
+      "theme": "light",
+      "requiresGlobe": true,
+      "settleMs": 2000
+    },
+    {
+      "name": "camera-props",
+      "file": "ui-camera-props.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "selector:#sidebar",
+      "theme": "light",
+      "requiresGlobe": true,
+      "readySelector": "#cam-mode"
+    },
+    {
+      "name": "ned-menu",
+      "file": "ui-ned-menu.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "pane:globe",
+      "theme": "light",
+      "requiresGlobe": true,
+      "readySelector": "#ctx-menu"
+    },
+    {
+      "name": "plot2d-xy",
+      "file": "ui-plot2d-xy.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "pane:plot",
+      "theme": "light",
+      "requiresGlobe": false,
+      "readySelector": ".pane canvas"
+    },
+    {
+      "name": "plot2d-color",
+      "file": "ui-plot2d-color.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "pane:plot",
+      "theme": "light",
+      "requiresGlobe": false,
+      "readySelector": ".pane canvas"
+    },
+    {
+      "name": "plot2d-props",
+      "file": "ui-plot2d-props.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "selector:#sidebar",
+      "theme": "light",
+      "requiresGlobe": false,
+      "readySelector": "#props [data-exp]"
+    },
+    {
+      "name": "plot3d-color",
+      "file": "ui-plot3d-color.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "pane:plot3d",
+      "theme": "light",
+      "requiresGlobe": false,
+      "readySelector": ".pane canvas"
+    },
+    {
+      "name": "plot3d-props",
+      "file": "ui-plot3d-props.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "selector:#sidebar",
+      "theme": "light",
+      "requiresGlobe": false,
+      "readySelector": "#props [data-exp]"
+    },
+    {
+      "name": "timeline-selection",
+      "file": "ui-timeline-selection.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "page",
+      "theme": "light",
+      "requiresGlobe": true,
+      "readySelector": ".tl-row.topic.sel"
+    },
+    {
+      "name": "timeline-message",
+      "file": "ui-timeline-message.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "page",
+      "theme": "light",
+      "requiresGlobe": true,
+      "readySelector": "#message-text",
+      "settleMs": 2000
+    },
+    {
+      "name": "timeline-compact",
+      "file": "ui-timeline-compact.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "page",
+      "theme": "light",
+      "requiresGlobe": true,
+      "readySelector": "#ctx-menu"
+    },
+    {
+      "name": "matrix-table",
+      "file": "ui-matrix-table.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "selector:#sidebar",
+      "theme": "light",
+      "requiresGlobe": false,
+      "readySelector": ".matrix-table"
+    },
+    {
+      "name": "raw-topic",
+      "file": "ui-raw-topic.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "page",
+      "theme": "light",
+      "requiresGlobe": false,
+      "readySelector": ".raw-topic-text",
+      "settleMs": 2000
+    },
+    {
+      "name": "theme-night",
+      "file": "ui-theme-night.png",
+      "width": 1280,
+      "height": 640,
+      "capture": "page",
+      "theme": "night",
+      "requiresGlobe": true,
+      "settleMs": 2000
+    },
+    {
+      "name": "theme-preference",
+      "file": "ui-theme-preference.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "selector:#sidebar",
+      "theme": "light",
+      "requiresGlobe": false,
+      "readySelector": "#pills-theme"
+    },
+    {
+      "name": "export-props",
+      "file": "ui-export-props.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "selector:#sidebar",
+      "theme": "light",
+      "requiresGlobe": false,
+      "readySelector": "#cb-preview"
+    },
+    {
+      "name": "view-tabs",
+      "file": "ui-view-tabs.png",
+      "width": 800,
+      "height": 1000,
+      "capture": "selector:#tabbar",
+      "theme": "light",
+      "requiresGlobe": false,
+      "readySelector": "#tabbar .tab"
+    },
+    {
+      "name": "recording-status",
+      "file": "ui-recording-status.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "selector:#bottombar",
+      "theme": "light",
+      "requiresGlobe": false,
+      "readySelector": "#bag-status"
+    },
+    {
+      "name": "pins-hud",
+      "file": "ui-pins-hud.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "page",
+      "theme": "light",
+      "requiresGlobe": true,
+      "readySelector": "#hud-table tbody"
+    },
+    {
+      "name": "event-styles",
+      "file": "ui-event-styles.png",
+      "width": 1600,
+      "height": 1000,
+      "capture": "page",
+      "theme": "light",
+      "requiresGlobe": true,
+      "readySelector": "#ctx-menu"
+    }
+  ]
+}

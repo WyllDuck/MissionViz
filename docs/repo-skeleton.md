@@ -1,5 +1,13 @@
 # MissionViz — Repo Skeleton & Build Plan v0
 
+> **HISTORICAL — v0 design document, superseded.** This is the original proposed
+> repository/build layout, kept unchanged for decision history. The actual repository
+> evolved differently (ROS1 `.bag` recordings via `missionviz_msgs/` + rosbags, FastAPI
+> server in `app/`, browser ES-module frontend in `app/static/js/` with no bundler, pytest
+> + Node + Chromium CI). For the current layout see the [Developer Guide](developer-guide.md)
+> and [Documentation home](README.md); for current status see
+> [feature-status.md](feature-status.md) and the [requirements matrix](requirements.md).
+
 Working name `missionviz` (verify npm/GitHub/trademark before public launch).
 License Apache-2.0. Python-first core; GUI is a layer on top.
 

@@ -8,7 +8,9 @@ import { forceLightTheme, restoreUserTheme } from "./theme.js";
 
 function paneCanvas(p) {
   if (p.type === "globe" && p.viewer) {
-    p.viewer.scene.render(); // make sure the canvas holds the current frame
+    // Full Viewer render updates entities/data sources (including graticules and
+    // other entity geometry) before canvas readback; bare scene.render() can be stale.
+    p.viewer.render();
     return p.viewer.canvas;
   }
   if (p.type === "globe" && p._canvasGlobeCanvas) {
@@ -74,7 +76,7 @@ function exportImage(p, fmt) {
     }
     if (restore) restoreUserTheme(); // same turn, before toBlob: redraw user theme
     // Restore the visible globe immediately even when it was already light.
-    if (sceneState && p.viewer?.scene === sceneState.scene) sceneState.scene.render();
+    if (sceneState && p.viewer?.scene === sceneState.scene) p.viewer.render();
   }
   if (fmt === "jpg") {
     tmp.toBlob((b) => b && downloadFile(`${base}.jpg`, b), "image/jpeg", 0.92);
