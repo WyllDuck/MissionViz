@@ -104,20 +104,56 @@ export function textWidth(text, size) {
   return String(text ?? "").length * (size || 10) * 0.54;
 }
 
+// Label box shapes: objects (vehicles, satellites…) get a plain rectangle;
+// events get a parallelogram with a darker outline so the two kinds are
+// visually distinct at a glance. LABEL_SLANT is the horizontal offset of the
+// top edge relative to the bottom edge, as a fraction of the box height
+// (~19°, matching the italic slant of the event text).
+export const LABEL_SLANT = 0.35;
+
+// Polygon points of a label box. slant = 0 -> rectangle; slant > 0 ->
+// parallelogram whose top edge is shifted right by `slant` pixels (the whole
+// shape stays inside the x,y,w,h bounding box).
+export function labelBoxPoints(x, y, w, h, slant = 0) {
+  const s = Math.max(0, Math.min(slant || 0, w / 2));
+  if (!s) return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+  return [[x + s, y], [x + w, y], [x + w - s, y + h], [x, y + h]];
+}
+
+// Darker shade of a #rgb/#rrggbb color (used for the event-box outline).
+// Non-hex colors are returned unchanged.
+export function darkenColor(color, amount = 0.45) {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(color || "").trim());
+  if (!m) return color;
+  let hex = m[1];
+  if (hex.length === 3) hex = hex.split("").map((c) => c + c).join("");
+  const f = 1 - Math.max(0, Math.min(1, amount));
+  const ch = (i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * f)
+    .toString(16).padStart(2, "0");
+  return `#${ch(0)}${ch(2)}${ch(4)}`;
+}
+
 // Nearest point on a label box's border to the anchor point (tx, ty) — where
 // the arrow attaches to the label. If the anchor is inside the box, the edge
-// midpoint facing it is used.
-export function boxEdgeAnchor(x, y, w, h, tx, ty) {
-  const inside = tx > x && tx < x + w && ty > y && ty < y + h;
+// midpoint facing it is used. `slant` (see labelBoxPoints) makes the left and
+// right edges slanted so the arrow meets the visible parallelogram edge.
+export function boxEdgeAnchor(x, y, w, h, tx, ty, slant = 0) {
+  const s = Math.max(0, Math.min(slant || 0, w / 2));
+  const f = h > 0 ? Math.max(0, Math.min(1, (ty - y) / h)) : 0;
+  const xL = x + s * (1 - f), xR = x + w - s * f; // edge x at the anchor height
+  const inside = tx > xL && tx < xR && ty > y && ty < y + h;
   if (inside) {
-    const dl = tx - x, dr = x + w - tx, dt = ty - y, db = y + h - ty;
+    const dl = tx - xL, dr = xR - tx, dt = ty - y, db = y + h - ty;
     const m = Math.min(dl, dr, dt, db);
-    if (m === dl) return [x, ty];
-    if (m === dr) return [x + w, ty];
-    if (m === dt) return [tx, y];
-    return [tx, y + h];
+    if (m === dl) return [xL, ty];
+    if (m === dr) return [xR, ty];
+    if (m === dt) return [Math.max(x + s, Math.min(x + w, tx)), y];
+    return [Math.max(x, Math.min(x + w - s, tx)), y + h];
   }
-  return [Math.max(x, Math.min(x + w, tx)), Math.max(y, Math.min(y + h, ty))];
+  const cy = Math.max(y, Math.min(y + h, ty));
+  if (cy === y) return [Math.max(x + s, Math.min(x + w, tx)), y];
+  if (cy === y + h) return [Math.max(x, Math.min(x + w - s, tx)), y + h];
+  return [Math.max(xL, Math.min(xR, tx)), cy];
 }
 
 // Automatic label arrangement: keep every label visible and readable by

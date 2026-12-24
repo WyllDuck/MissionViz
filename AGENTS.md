@@ -270,7 +270,17 @@ modules consume one catalog/series model.
   clicking opens an NED/ENU/ECEF chooser menu rather than cycling directly.
   Layers: graticule, terrain (ArcGIS WorldElevation3D, default on when online, ellipsoid fallback
   offline), six hardcoded whole-ellipsoid info-layer tint shells driven by earth topics (`LAYER_STYLE`).
-- **Side panel** (right): recording info, pinned topics with live values, editable properties of
+- **Globe label overlay** (`updateLabelOverlay` in `view3d.js`, `.globe-labels` HTML + SVG): crisp
+  vector labels (the Cesium label texture pixelates). **Object tags are rectangles with bold upright
+  white letters; event labels are parallelograms with a darker outline and italic white letters**
+  (`labelBoxPoints`/`darkenColor`/`LABEL_SLANT` in `labelarrow.js`; box drawn as an SVG polygon, text
+  as HTML measured with canvas `measureText`). Arrows use only H/V/45° segments with a diamond tip and
+  attach to the slanted edge (`boxEdgeAnchor(..., slant)`); `arrangeLabels()` declutters automatically,
+  dragged labels persist (`mviz-labeloff` globe / `evLabelOff` tab config), double-click resets.
+  Off-screen/occluded anchors are skipped. Event controls (master toggle + per-kind tree) live ONLY in
+  each pane's "Events in this view" props section (`eventTreeHtml`/`wireEventTree`, per-pane `evSel`);
+  toggles redraw in place via `refreshEventViews()` — never `renderViewports()` (would reset the camera).
+- **Side panel** (right, 380 px): recording info, pinned topics with live values, editable properties of
   the selected part/topic. Color/unit/pin overrides persist; `partVis` and trace toggles are
   session-only. Matrix tables, one-message text, and full-topic raw inspection have their own modules.
 - **Clock**: one master viewer drives all; bounds = selection if any (loop stays inside it);
@@ -279,10 +289,11 @@ modules consume one catalog/series model.
 ### localStorage keys
 `mviz-theme` (`system`/`light`/`night`), `mviz-mode`, `mviz-pins`, `mviz-props`, `mviz-collapsed`,
 `mviz-layers`, `mviz-basemap`, `mviz-buildings`, `mviz-compact`, `mviz-density`, `mviz-sidebar`,
-`mviz-search`, `mviz-evorder`, `mviz-evstyle`, `mviz-evkind`, `mviz-evsel`, `mviz-labeloff`, `mviz-ned`, `mviz-autorefresh`,
+`mviz-search`, `mviz-evorder`, `mviz-evstyle`, `mviz-evkind`, `mviz-labeloff`, `mviz-ned`, `mviz-autorefresh`,
 `mviz-tf-tree`, `mviz-tf-axis`, `mviz-tf-link-width`, `mviz-tabs`, `mviz-hud`, `mviz-hudpos`, and
 `mviz-hudmin`. View tabs/YAML config v2 also carry per-tab
-`compactPeriods` ({id,name,t0,t1,width,collapsed}) and raw-topic identities, never fetched raw text.
+`compactPeriods` ({id,name,t0,t1,width,collapsed}), per-pane `evSel` (event-visualization
+selection, null = all) and `evLabelOff`, plus raw-topic identities, never fetched raw text.
 Persistence is deliberate, not universal: `partVis`/trace, rate, graticule/terrain, timeline
 visibility, event collapse, HUD expansion, current selections/time, and 3D rotation/zoom are not
 generally persisted; manual floating move/resize has caveats. The bottom theme toggle chooses an
@@ -315,6 +326,13 @@ explicit effective Light/Dark override and therefore leaves System mode.
 - TF graph poses are ECEF `[x,y,z]` + `[w,x,y,z]`. Absolute position wins when available; relative
   translation is used for TF-only frames. Link-kill events affect `edgeActive`, not measurement sampling.
 - Timeline wheel handler must return early over `.tl-label` so the list scrolls natively.
+- Browsers heuristically cache ES modules — after rebuilding the image the page can run **stale JS**.
+  `app/main.py` answers `/` and `/static/*` with `Cache-Control: no-cache` (ETag still gives 304);
+  if a verification ever shows old behavior, hard-reload or use a fresh origin (dev server port).
+- `flyToBoundingSphere`/`lookAt` rely on the local frame at the target: when track bounding spheres
+  are centred deep inside the Earth (global/orbital recordings) that frame is degenerate and the
+  camera lands on an arbitrary longitude (possibly the antipode, hiding all tracks/labels).
+  `frameAllTracks`/`frameIsometric` detect this and place the camera manually (`setViewEcef`).
 - `localhost` is IPv6-flaky with pasta/podman port forwarding — use `http://127.0.0.1:8000`.
 - Container runtime: this machine has a working **docker** daemon (`docker build -t missionviz-mvp .` /
   `docker run -d --name missionviz -p 8000:8000 missionviz-mvp`; `docker rm -f missionviz` before re-running).

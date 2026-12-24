@@ -59,6 +59,17 @@ CACHE = LRU(capacity=64)
 app = FastAPI(title="MissionViz", version="1.0.0")
 
 
+@app.middleware("http")
+async def revalidate_static(request, call_next):
+    """Static ES modules must revalidate on every load: browsers otherwise
+    cache them heuristically and keep running stale JS after an image rebuild.
+    no-cache still answers 304 via ETag when nothing changed."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 def reload_recording() -> dict:
     """Re-open the active bag from disk, swap it in, clear caches, return the
     diff against the previous revision (which topics / time ranges changed)."""

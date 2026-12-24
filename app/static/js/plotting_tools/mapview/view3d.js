@@ -1,5 +1,5 @@
-import { state, MODEL_SCALE, TERRAIN_URL, partColor, enuAxes, cssVar, findTopic, showHint, globePanes, sampleScalar, positionTopic, findPart, sampleIndexAt, partTFQuat, eventKey, visibleEvents, saveLabelOff, hexToRgba } from '../../state.js';
-import { arrowPath, diamondPoints, textWidth, arrangeLabels, boxEdgeAnchor } from '../../labelarrow.js';
+import { state, MODEL_SCALE, TERRAIN_URL, partColor, enuAxes, cssVar, findTopic, showHint, globePanes, sampleScalar, positionTopic, findPart, sampleIndexAt, partTFQuat, eventKey, visibleEvents, saveLabelOff } from '../../state.js';
+import { arrowPath, diamondPoints, arrangeLabels, boxEdgeAnchor, labelBoxPoints, darkenColor, LABEL_SLANT } from '../../labelarrow.js';
 import { buildTFTree } from './tf_tree.js';
 import { applyEntityVisibility, setHoverPart, wireHover, selectionPoints, avgOf, anchorPos, followNow } from '../../selection.js';
 import { refreshMapPills } from '../../settings.js';
@@ -38,6 +38,15 @@ function positionIndexAt(topic, t) {
 }
 
 const SVGNS = "http://www.w3.org/2000/svg";
+
+// Accurate text measurement for the HTML label overlay: the vector box is
+// sized with the same font the label div uses, so text never spills out.
+let _labelMeasureCtx = null;
+function measureLabelText(text, font) {
+  if (!_labelMeasureCtx) _labelMeasureCtx = document.createElement("canvas").getContext("2d");
+  _labelMeasureCtx.font = font;
+  return _labelMeasureCtx.measureText(String(text ?? "")).width;
+}
 
 // World position of a located event. The location is carried in the bag as one
 // of the two position messages: an EphemerisSample (absolute Cartesian, with
@@ -110,9 +119,11 @@ function wireLabelDrag(pane, div, key, rendered, tip) {
 }
 
 // Rebuild the HTML label overlay of one globe pane: crisp vehicle tags and
-// located+selected event labels. Each label is a box in its part/kind color
-// (35% transparent) with white italic letters, tied to its world anchor by an
-// arrow of H/V/45° segments with a diamond at the tip. Labels arrange
+// located+selected event labels. Object tags are rectangular boxes in the
+// part color with bold upright white letters; event labels are parallelograms
+// with a darker outline and white italic letters, so the two kinds stay
+// visually distinct. Both are 35% transparent and tied to their world anchor
+// by an arrow of H/V/45° segments with a diamond at the tip. Labels arrange
 // themselves automatically so they never overlap; dragging overrides the spot.
 function updateLabelOverlay(pane) {
   const overlay = pane.labelOverlay;
@@ -137,26 +148,27 @@ function updateLabelOverlay(pane) {
       const pos = prop && prop.getValue(now);
       if (!pos) continue;
       items.push({
-        key: "part:" + part.id, text: part.label || part.id, pos, color: partColor(part.id),
+        key: "part:" + part.id, kind: "part", text: part.label || part.id, pos, color: partColor(part.id),
         title: `${part.label || part.id} — drag to move the label, double-click to reset`,
       });
     }
   }
   // located events picked in the event tree (colors = timebar kind colors)
   if (pane.showEvents) {
-    for (const ev of visibleEvents(state.rec.events || [], state.evSel)) {
+    for (const ev of visibleEvents(state.rec.events || [], pane.evSel ?? null)) {
       if (!ev.position) continue;
       const pos = eventCartesian(pane, ev);
       if (!pos) continue;
       const st = state.evStyle[ev.kind] || {};
       items.push({
-        key: "ev:" + eventKey(ev), text: ev.name, pos, color: st.color || "#888888",
+        key: "ev:" + eventKey(ev), kind: "event", text: ev.name, pos, color: st.color || "#888888",
         title: `${ev.name} @ T+${Number(ev.t).toFixed(1)}s (${ev.kind || "event"}) — drag to move the label, double-click to reset`,
       });
     }
   }
   // project the visible anchors and compute each label's desired box
   const size = 12, padX = 6, padY = 3;
+  const h = size + padY * 2;
   const boxes = [];
   for (const it of items) {
     // occlusion test takes the point in ellipsoid-scaled space
@@ -168,9 +180,13 @@ function updateLabelOverlay(pane) {
     // edge and pile up there instead of decluttering
     if (win.x < -8 || win.x > W + 8 || win.y < -8 || win.y > H + 8) continue;
     const off = state.labelOff[it.key] || { dx: 16, dy: -16 };
-    const w = textWidth(it.text, size) + padX * 2, h = size + padY * 2;
+    // event labels are parallelograms: reserve room for the slanted top edge
+    const isEv = it.kind === "event";
+    const font = isEv ? `italic 600 ${size}px sans-serif` : `700 ${size}px sans-serif`;
+    const slant = isEv ? Math.round(h * LABEL_SLANT) : 0;
+    const w = Math.ceil(measureLabelText(it.text, font)) + padX * 2 + slant;
     boxes.push({
-      ...it, win, w, h,
+      ...it, win, w, h, slant,
       tipX: win.x, tipY: win.y,
       fixed: !!state.labelOff[it.key], // user-dragged labels stay put
       x: Math.max(2, Math.min(W - w - 2, win.x + off.dx)),
@@ -183,7 +199,7 @@ function updateLabelOverlay(pane) {
     const pos = placed.get(b.key) || { x: b.x, y: b.y };
     const lx = pos.x, ly = pos.y;
     // arrow from the box edge nearest the anchor, H/V + 45°, diamond at the tip
-    const [ax, ay] = boxEdgeAnchor(lx, ly, b.w, b.h, b.win.x, b.win.y);
+    const [ax, ay] = boxEdgeAnchor(lx, ly, b.w, b.h, b.win.x, b.win.y, b.slant);
     const poly = document.createElementNS(SVGNS, "polyline");
     poly.setAttribute("points", arrowPath(ax, ay, b.win.x, b.win.y).map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" "));
     poly.setAttribute("fill", "none");
@@ -196,13 +212,28 @@ function updateLabelOverlay(pane) {
     dia.setAttribute("points", diamondPoints(b.win.x, b.win.y, 4).map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" "));
     dia.setAttribute("fill", b.color);
     svg.appendChild(dia);
+    // the box itself is vector geometry in the overlay SVG: rectangle for
+    // objects, outlined parallelogram for events (crisp at any zoom)
+    const box = document.createElementNS(SVGNS, "polygon");
+    box.setAttribute("points", labelBoxPoints(lx, ly, b.w, b.h, b.slant).map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" "));
+    box.setAttribute("fill", b.color);
+    box.setAttribute("fill-opacity", "0.65"); // 35% transparent color box
+    if (b.kind === "event") {
+      box.setAttribute("stroke", darkenColor(b.color, 0.45));
+      box.setAttribute("stroke-width", "1.4");
+      box.setAttribute("stroke-linejoin", "round");
+    }
+    svg.appendChild(box);
+    // crisp HTML text on top of the vector box (bold upright for objects,
+    // italic for events — see .globe-label in style.css)
     const div = document.createElement("div");
-    div.className = "globe-label";
+    div.className = "globe-label" + (b.kind === "event" ? " is-ev" : "");
     div.textContent = b.text;
     div.title = b.title;
     div.style.left = `${lx}px`;
     div.style.top = `${ly}px`;
-    div.style.background = hexToRgba(b.color, 0.65); // 35% transparent color box
+    div.style.width = `${b.w}px`;
+    div.style.height = `${b.h}px`;
     wireLabelDrag(pane, div, b.key, { x: lx, y: ly }, { x: b.win.x, y: b.win.y });
     overlay.appendChild(div);
   }
@@ -432,6 +463,33 @@ function trackCartesians() {
   return all;
 }
 
+// Place the camera in world ECEF looking at `target` from the unit direction
+// `dir` at `range` metres, with a stable north-up orientation. Used when the
+// local frame at the target is degenerate (target deep inside the ellipsoid),
+// where flyToBoundingSphere/lookAt would pick an arbitrary longitude.
+function setViewEcef(viewer, target, dir, range) {
+  const position = Cesium.Cartesian3.add(
+    target, Cesium.Cartesian3.multiplyByScalar(dir, range, new Cesium.Cartesian3()), new Cesium.Cartesian3());
+  const direction = Cesium.Cartesian3.normalize(
+    Cesium.Cartesian3.subtract(target, position, new Cesium.Cartesian3()), new Cesium.Cartesian3());
+  const up = Cesium.Cartesian3.clone(Cesium.Cartesian3.UNIT_Z);
+  Cesium.Cartesian3.add(up, Cesium.Cartesian3.multiplyByScalar(direction, -Cesium.Cartesian3.dot(up, direction), new Cesium.Cartesian3()), up);
+  if (Cesium.Cartesian3.magnitude(up) < 1e-6) Cesium.Cartesian3.clone(Cesium.Cartesian3.UNIT_X, up);
+  Cesium.Cartesian3.normalize(up, up);
+  viewer.camera.setView({ destination: position, orientation: { direction, up } });
+}
+
+// Viewing direction for a track set whose bounding sphere is centred deep
+// inside the Earth (global/orbital tracks): the mean of the unit position
+// vectors, falling back to the first track point when the tracks wrap the
+// whole globe and the mean cancels out.
+function trackViewDirection(all) {
+  const mean = new Cesium.Cartesian3();
+  for (const p of all) Cesium.Cartesian3.add(mean, Cesium.Cartesian3.normalize(p, new Cesium.Cartesian3()), mean);
+  if (Cesium.Cartesian3.magnitude(mean) > 1e-3) return Cesium.Cartesian3.normalize(mean, new Cesium.Cartesian3());
+  return Cesium.Cartesian3.normalize(all[0], new Cesium.Cartesian3());
+}
+
 function frameAllTracks(viewer) {
   const all = trackCartesians();
   if (!all.length) return;
@@ -444,6 +502,16 @@ function frameAllTracks(viewer) {
   // Fit in world ECEF, not inside a stale tracked/anchor frame.
   viewer.trackedEntity = undefined;
   viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+  if (Cesium.Cartesian3.magnitude(sphere.center) < Cesium.Ellipsoid.WGS84.maximumRadius * 0.5) {
+    // Global tracks put the sphere centre at the Earth's core, where the local
+    // frame flyToBoundingSphere relies on is degenerate: the camera would land
+    // at an arbitrary longitude — possibly the antipode of the action, hiding
+    // every track and label. Place the camera manually above the tracks.
+    const fov = viewer.camera.frustum.fov || (Math.PI / 3);
+    const range = (sphere.radius / Math.sin(fov / 2)) * 1.05;
+    setViewEcef(viewer, sphere.center, trackViewDirection(all), range);
+    return;
+  }
   viewer.camera.flyToBoundingSphere(sphere, { duration: 0, offset });
 }
 
@@ -457,6 +525,18 @@ function frameIsometric(viewer) {
     return;
   }
   const sphere = Cesium.BoundingSphere.fromPoints(all);
+  if (Cesium.Cartesian3.magnitude(sphere.center) < Cesium.Ellipsoid.WGS84.maximumRadius * 0.5) {
+    // same degenerate-core case as frameAllTracks: manual ECEF placement,
+    // tilted towards the viewer for the isometric feel
+    const dir = trackViewDirection(all);
+    const tilt = Cesium.Cartesian3.normalize(
+      Cesium.Cartesian3.add(dir, Cesium.Cartesian3.multiplyByScalar(Cesium.Cartesian3.UNIT_Z, 0.55, new Cesium.Cartesian3()), new Cesium.Cartesian3()),
+      new Cesium.Cartesian3());
+    const fov = viewer.camera.frustum.fov || (Math.PI / 3);
+    const range = (sphere.radius / Math.sin(fov / 2)) * 1.05;
+    setViewEcef(viewer, sphere.center, tilt, range);
+    return;
+  }
   viewer.camera.flyToBoundingSphere(sphere, { duration: 0, offset: orientation });
 }
 
@@ -1363,13 +1443,11 @@ export class MapViewTool extends PlottingTool {
       `<div class="prop-head">3D view</div>` +
       cameraHtml(p) +
       new PlottingTool(p).viewOptionsHtml(p) +
-      `<div class="prop-head">Events</div>` +
-      `<div class="prop-row"><span class="k">show events</span><input type="checkbox" id="pp-events" ${p.showEvents ? "checked" : ""} title="draw the selected located events (markers + movable labels) on the globe"></div>` +
-      new PlottingTool(p).eventTreeHtml() +
+      new PlottingTool(p).eventTreeHtml(p) +
       `<div class="prop-row"><span class="k">camera</span><button class="mini" id="mv-reset-cam" title="reset all cameras">Reset cameras</button></div>`;
     wireCamera(el, p);
     new PlottingTool(p).wireViewOptions(el, p);
-    new PlottingTool(p).wireEventTree(el);
+    new PlottingTool(p).wireEventTree(el, p);
     el.querySelector("#mv-reset-cam").addEventListener("click", () => {
       globePanes().forEach((g) => {
         g.viewer.trackedEntity = undefined;

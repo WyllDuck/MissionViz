@@ -3,7 +3,7 @@
 // options, and ParaView-style scalar color mapping. This module must stay acyclic
 // at eval time: panes.js and exportpane.js are loaded lazily inside handlers.
 import * as api from "../api.js";
-import { state, findTopic, sampleScalar, topicKey, topicUnitsStr, shapeSVG, eventKey, saveEvSel } from "../state.js";
+import { state, findTopic, sampleScalar, topicKey, topicUnitsStr, shapeSVG, eventKey } from "../state.js";
 import {
   LUT_NAMES, LUT_LABELS, LUTS, INTERPOLATION_SPACES,
   normalizeControlPoints, normalizeFraction, valueFromFraction,
@@ -57,7 +57,6 @@ export class PlottingTool {
       `<div class="prop-row"><span class="k">selection</span><select id="pp-selmode" title="filter = show only the selected period · highlight = show all data, shade the selection (segment name shown)">` +
       `<option value="filter" ${p.selMode !== "highlight" ? "selected" : ""}>filter to selection</option>` +
       `<option value="highlight" ${p.selMode === "highlight" ? "selected" : ""}>show all + highlight</option></select></div>` +
-      `<div class="prop-row"><span class="k">events</span><input type="checkbox" id="pp-events" ${p.showEvents ? "checked" : ""} title="draw event markers on this plot"></div>` +
       this.colorByHtml(p);
     return h;
   }
@@ -285,14 +284,15 @@ export class PlottingTool {
   colorFor(p, t) { return colorForPane(p, t); }
   driverTitle(p) { return driverTitleOf(p); }
 
-  // ---- event selection tree: every event grouped by its timebar kind -------
+  // ---- event controls: the single home for a pane's event settings ---------
   // "visualize all" sits at the top; folders toggle a whole kind, leaves toggle
-  // single events. state.evSel (null = all) is shared by the globe and the 3D
-  // plots and persisted in mviz-evsel.
-  eventTreeHtml() {
+  // single events. The selection is PER PANE (pane.evSel: null = all, else
+  // eventKey[]) so each window visualizes its own events; it persists in the
+  // view-tab config (tabs.js PANE_FIELDS).
+  eventTreeHtml(p) {
     const rec = state.rec;
     if (!rec || !rec.events?.length) return "";
-    const set = state.evSel == null ? null : new Set(state.evSel);
+    const set = p.evSel == null ? null : new Set(p.evSel);
     const allKeys = rec.events.map(eventKey);
     const allOn = set == null || set.size >= allKeys.length;
     const kindSet = [...new Set(rec.events.map((e) => e.kind || "event"))];
@@ -302,6 +302,7 @@ export class PlottingTool {
     ];
     let h =
       `<div class="prop-head">Events in this view</div>` +
+      `<div class="prop-row"><span class="k">show events</span><input type="checkbox" id="pp-events" ${p.showEvents ? "checked" : ""} title="draw the selected events in this view (markers + labels)"></div>` +
       `<div class="evt-tree">` +
       `<label class="chk evt-all" title="show every event in this view"><input type="checkbox" id="evt-all" ${allOn ? "checked" : ""}> visualize all</label>`;
     for (const k of kinds) {
@@ -330,11 +331,32 @@ export class PlottingTool {
     return h;
   }
 
-  wireEventTree(el) {
+  // In-place refresh after an events toggle: redraw from pane state WITHOUT
+  // renderViewports() — rebuilding viewports would destroy the Cesium viewer
+  // and reset the globe camera perspective.
+  refreshEventViews() {
+    for (const q of state.panes) {
+      if (q.type === "plot3d" && q._draw3d) q._draw3d();
+      else if (q.type === "plot" && q.chart) q.chart.update("none");
+    }
+    import("./mapview/view3d.js").then((m) => {
+      for (const q of state.panes) if (q.type === "globe") m.updateLabelOverlay(q);
+    });
+  }
+
+  wireEventTree(el, p) {
     const rec = state.rec;
     if (!rec?.events?.length) return;
+    // master show/hide toggle (lives here, not in "Data & selection")
+    const mast = el.querySelector("#pp-events");
+    if (mast)
+      mast.addEventListener("change", () => {
+        p.showEvents = mast.checked;
+        this.refreshEventViews(); // in-place redraw — never rebuild viewports
+        import("../tabs.js").then((m) => m.saveTabs());
+      });
     const syncBoxes = () => {
-      const set = state.evSel == null ? null : new Set(state.evSel);
+      const set = p.evSel == null ? null : new Set(p.evSel);
       el.querySelectorAll("[data-ev-key]").forEach((b) => {
         b.checked = set == null || set.has(b.dataset.evKey);
       });
@@ -354,10 +376,10 @@ export class PlottingTool {
     const apply = () => {
       const boxes = [...el.querySelectorAll("[data-ev-key]")];
       const sel = new Set(boxes.filter((b) => b.checked).map((b) => b.dataset.evKey));
-      state.evSel = sel.size === rec.events.length ? null : [...sel];
-      saveEvSel();
+      p.evSel = sel.size === rec.events.length ? null : [...sel];
       syncBoxes(); // keep "visualize all" + folder states in sync immediately
-      rerender(); // rebuild globe overlays + plots with the new event subset
+      this.refreshEventViews(); // in-place redraw — never rebuild viewports (camera stays)
+      import("../tabs.js").then((m) => m.saveTabs()); // persist the per-pane selection
     };
     el.querySelectorAll("[data-ev-key]").forEach((b) => b.addEventListener("change", apply));
     el.querySelectorAll("[data-ev-kind]").forEach((b) => b.addEventListener("change", () => {
@@ -382,12 +404,6 @@ export class PlottingTool {
     if (sm)
       sm.addEventListener("change", () => {
         p.selMode = sm.value;
-        rerender();
-      });
-    const ev = el.querySelector("#pp-events");
-    if (ev)
-      ev.addEventListener("change", () => {
-        p.showEvents = ev.checked;
         rerender();
       });
     this.wireColorBy(el, p);

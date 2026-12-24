@@ -180,7 +180,7 @@ function drawPlot3d(pane) {
     eventLabelOff: pane.evLabelOff || (pane.evLabelOff = {}),
     // only the events selected in the event tree; each carries its timebar
     // shape + color and a stable key for the draggable label offset
-    events: visibleEvents(state.rec?.events || [], state.evSel).map((ev) => ({
+    events: visibleEvents(state.rec?.events || [], pane.evSel ?? null).map((ev) => ({
       ...ev,
       key: eventKey(ev),
       color: state.evStyle[ev.kind]?.color || "#888888",
@@ -258,7 +258,7 @@ function renderPlot3DProps(el, p) {
       .join("") +
     new PlottingTool(p).viewOptionsHtml(p) +
     limitsHtml3D(p) +
-    new PlottingTool(p).eventTreeHtml() +
+    new PlottingTool(p).eventTreeHtml(p) +
     `<div class="hint">Matplotlib-style cube axes include topic names and units. Drag to rotate, wheel to zoom, double-click to reset. Drag an event label to move it (its arrow follows); double-click the label to reset. SVG export serializes the current projected view as vector geometry.</div>`;
   el.querySelectorAll("[data-rm]").forEach((b) =>
     b.addEventListener("click", () => {
@@ -268,7 +268,7 @@ function renderPlot3DProps(el, p) {
   );
   new PlottingTool(p).wireViewOptions(el, p);
   wireLimits3D(el, p);
-  new PlottingTool(p).wireEventTree(el);
+  new PlottingTool(p).wireEventTree(el, p);
 }
 
 export class Plot3DTool extends PlottingTool {

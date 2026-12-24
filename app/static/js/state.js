@@ -41,9 +41,6 @@ const state = {
   evOrder: JSON.parse(localStorage.getItem("mviz-evorder") || "[]"), // kind[]
   evStyle: JSON.parse(localStorage.getItem("mviz-evstyle") || "{}"), // kind -> {shape, color}
   evCollapsed: false,
-  // which events the 3D view / 3D plots visualize: null = all, else an array of
-  // eventKey values (the event tree's "visualize all" sets it back to null)
-  evSel: JSON.parse(localStorage.getItem("mviz-evsel") || "null"),
   // dragged label offsets on the globe overlay: "part:<id>" / "ev:<key>" -> {dx, dy} px
   labelOff: JSON.parse(localStorage.getItem("mviz-labeloff") || "{}"),
   nedMode: localStorage.getItem("mviz-ned") || "ned", // "ned" | "enu" | "ecef"
@@ -386,9 +383,6 @@ function partTFQuat(partId, t) {
 }
 
 
-export function saveEvSel() {
-  localStorage.setItem("mviz-evsel", JSON.stringify(state.evSel));
-}
 export function saveLabelOff() {
   localStorage.setItem("mviz-labeloff", JSON.stringify(state.labelOff));
 }

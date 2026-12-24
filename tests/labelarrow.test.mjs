@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {
   eventKey, visibleEvents, arrowPath, diamondPoints, shapePoints, shapePrimitives, textWidth,
-  arrangeLabels, boxEdgeAnchor,
+  arrangeLabels, boxEdgeAnchor, labelBoxPoints, darkenColor, LABEL_SLANT,
 } from "../app/static/js/labelarrow.js";
 
 let count = 0;
@@ -160,6 +160,50 @@ test("arrangeLabels: fixed (dragged) labels keep their spot and block others", (
     Math.min(B.x + 60, 160) - Math.max(B.x, 100) > 0 &&
     Math.min(B.y + 16, 116) - Math.max(B.y, 100) > 0;
   assert.ok(!overlap, "auto label must avoid the fixed one");
+});
+
+test("labelBoxPoints: rectangle without slant, parallelogram with slant", () => {
+  assert.deepEqual(labelBoxPoints(10, 20, 100, 18), [[10, 20], [110, 20], [110, 38], [10, 38]]);
+  const s = Math.round(18 * LABEL_SLANT);
+  const pts = labelBoxPoints(10, 20, 100, 18, s);
+  assert.deepEqual(pts, [[10 + s, 20], [110, 20], [110 - s, 38], [10, 38]]);
+  // the parallelogram stays inside the bounding box
+  for (const [x, y] of pts) {
+    assert.ok(x >= 10 && x <= 110 && y >= 20 && y <= 38);
+  }
+  // slant is clamped to half the width
+  const wide = labelBoxPoints(0, 0, 10, 100, 999);
+  assert.deepEqual(wide, [[5, 0], [10, 0], [5, 100], [0, 100]]);
+});
+
+test("darkenColor darkens hex colors and passes others through", () => {
+  assert.equal(darkenColor("#4a90d9", 0.45), "#294f77"); // (74,144,217) * 0.55
+  assert.equal(darkenColor("#ffffff", 0.5), "#808080");
+  assert.equal(darkenColor("#000000", 0.45), "#000000");
+  assert.equal(darkenColor("#f00", 0), "#ff0000");
+  assert.equal(darkenColor("rgb(1,2,3)", 0.45), "rgb(1,2,3)");
+  assert.equal(darkenColor("#4a90d9", 0), "#4a90d9");
+});
+
+test("boxEdgeAnchor follows the slanted edges of a parallelogram", () => {
+  const x = 100, y = 50, w = 100, h = 20, s = 7;
+  // tip left of the box at mid height -> left edge, shifted right by s/2
+  const [ax, ay] = boxEdgeAnchor(x, y, w, h, 40, 60, s);
+  assert.equal(ay, 60);
+  assert.equal(ax, x + s / 2);
+  // tip right of the box at mid height -> right edge, shifted left by s/2
+  const [bx] = boxEdgeAnchor(x, y, w, h, 300, 60, s);
+  assert.equal(bx, x + w - s / 2);
+  // tip above the box -> top edge, clamped to the shifted top span
+  const [cx, cy] = boxEdgeAnchor(x, y, w, h, 102, 10, s);
+  assert.equal(cy, y);
+  assert.equal(cx, x + s);
+  // tip below the box, left of the bottom span -> bottom-left corner (x, y+h)
+  const [dx2, dy2] = boxEdgeAnchor(x, y, w, h, 90, 200, s);
+  assert.equal(dy2, y + h);
+  assert.equal(dx2, x);
+  // slant = 0 keeps the rectangle behavior
+  assert.deepEqual(boxEdgeAnchor(x, y, w, h, 40, 60), boxEdgeAnchor(x, y, w, h, 40, 60, 0));
 });
 
 console.log(`labelarrow: ${count} tests passed`);

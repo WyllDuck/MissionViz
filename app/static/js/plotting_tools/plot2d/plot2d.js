@@ -1,4 +1,4 @@
-import { state, findTopic, topicKey, topicColor, topicUnitsStr, sampleIndexAt, cssVar, hexToRgba, isPositionTopic } from '../../state.js';
+import { state, findTopic, topicKey, topicColor, topicUnitsStr, sampleIndexAt, cssVar, hexToRgba, isPositionTopic, visibleEvents } from '../../state.js';
 import { seek } from '../../clock.js';
 import { showCtx } from '../../ctxmenu.js';
 import { renderViewports, closePane } from '../../panes.js';
@@ -103,7 +103,7 @@ const overlayPlugin = {
       }
     }
     if (pane.showEvents && state.rec) {
-      const evs = state.rec.events;
+      const evs = visibleEvents(state.rec.events, pane.evSel ?? null);
       if (pane.mode === "xy") {
         // X-vs-Y has no time axis: ring the plotted point nearest each event time
         for (const ds of chart.data.datasets) {
@@ -494,6 +494,7 @@ function renderPlot2DProps(el, p) {
     `<div class="prop-row"><span class="k">points</span><input type="checkbox" id="pp-points" ${p.showPoints === false ? "" : "checked"} title="show data points on the curves"></div>` +
     new PlottingTool(p).viewOptionsHtml(p) +
     limitsHtml2D(p) +
+    new PlottingTool(p).eventTreeHtml(p) +
     `<div class="hint">Right-click a curve in the plot to remove it or move it to the other axis. Click a part/topic row in the timeline to inspect it instead.</div>`;
   el.querySelectorAll('input[type="color"]').forEach((inp) =>
     inp.addEventListener("change", () => {
@@ -523,6 +524,7 @@ function renderPlot2DProps(el, p) {
       renderViewports();
     });
   new PlottingTool(p).wireViewOptions(el, p);
+  new PlottingTool(p).wireEventTree(el, p);
   wireLimits2D(el, p);
 }
 function plotTitleOf(p) {
