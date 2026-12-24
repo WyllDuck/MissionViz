@@ -185,7 +185,7 @@ Schema-2 string metadata travels in the binary header's `string_columns` object 
 {
   "schema_version": "2.0-bag",
   "name": "invented-ascent-multipart",
-  "epoch": "2026-01-01T00:00:00Z",
+  "epoch": "2026-01-01T08:30:00Z",
   "duration_s": 6000.0,
   "events": [{"t": 12.0, "name": "liftoff", "kind": "imported"}],
   "segments": [{"name": "ascent", "t_start": 0.0, "t_end": 520.0}],
@@ -523,7 +523,7 @@ done
 | Suite | Coverage |
 |---|---|
 | `tests/test_api.py` | Catalog shape and demo invariants; meta/index routes; NavSatFix and quaternion binary columns; scalar step/const behavior; orbit/lifetimes; unknown-topic 404; window clamping/decimation; ETag/304; text/event envelopes; SSE; bag download; valid/invalid upload; append-builder round trip; reload diff; watcher file-change detection |
-| `tests/test_matrix_raw_topics.py` | Standard Float64MultiArray producer/reader round trips, broadcasting and labels, ragged/per-sample matrices, strict JSON numbers, matrix window decimation, full-topic text, exact single-message lookup, and demo 3×3 `aero/Cd` metadata |
+| `tests/test_matrix_raw_topics.py` | Standard Float64MultiArray producer/reader round trips, broadcasting and labels, ragged/per-sample matrices, strict JSON numbers, matrix window decimation, full-topic text, exact single-message lookup, demo 3×3 `aero/Cd`/`aero/Cm` metadata, and six-raw/four-loaded `electronics_bay/status` messages |
 | `tests/test_matrix_raw_frontend.py` | Matrix/raw module wiring, raw-route contracts, raw-topic-only persistence, non-scalar plot rejection, and Node-suite execution |
 | `tests/test_theme_export.py` | System preference and live OS changes, explicit overrides, same-turn export restoration, white raster compositing, transparent SVG, and Cesium capture-state restoration |
 | `tests/test_timebar_regressions.py` | Timeline listener generations, cache invalidation, stable playhead/lifetime geometry, compact-menu clock-bound isolation, message cleanup, pure-helper adoption, and Node-suite execution |

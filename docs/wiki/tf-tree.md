@@ -159,10 +159,10 @@ these semantics:
   `p_child = p_parent + R(q_parent) * p_relative`, and its orientation as
   `q_child = q_parent ∘ q_relative`. This is what makes **TF-only frames**
   work.
-- **TF-only `electronics_bay` reconstruction:** the demo's `electronics_bay`
-  deliberately has *no* absolute ephemeris. Its origin is reconstructed entirely
-  through its parent (`vehicle`) via its `RelativeState` topic, so it appears
-  as a TF frame without requiring any absolute topic of its own.
+- **TF-only `electronics_bay` and `antenna` reconstruction:** both demo parts
+  deliberately have *no* absolute ephemeris or legacy position. Each origin is
+  reconstructed through its direct `RelativeState` edge from the absolute
+  `vehicle` parent, so neither frame needs an absolute topic of its own.
 - If `target_id` metadata is missing, the edge's child defaults to the topic's
   owner part. An edge with a missing `reference_id` cannot be used for pose
   reconstruction.
@@ -175,11 +175,12 @@ not a vehicle TF frame), and links touching it are not drawn.
 ## 7. Example: the demo recording's tree
 
 The schema-2 demo (invented ascent + orbital coast) builds this tree from its
-`RelativeState` topics (all edges are body-frame, parent `vehicle`):
+`RelativeState` topics (all edges are body-frame with parent `vehicle`):
 
 ```text
 vehicle                (absolute ECEF ephemeris — root reference)
 ├── electronics_bay    (TF-only: no absolute topic; fixed [0,0,6] m offset)
+├── antenna            (TF-only: no absolute topic; fixed [0,0,7.5] m offset)
 ├── booster            (absolute ephemeris + relative edge; link killed at 152 s)
 ├── fairing_a          (absolute ephemeris + relative edge; link killed at 200 s)
 ├── fairing_b          (absolute ephemeris + relative edge; link killed at 200 s)
@@ -258,9 +259,12 @@ the legacy independent ones smoothly:
 | `kick_stage` | `[0, 0, −8]` m | 520 s (SECO) | 525 s |
 | `satellite` | `[0, 0, 8]` m | 520 s | 525 s |
 | `electronics_bay` | `[0, 0, 6]` m (fixed, TF-only) | — | — (no fade) |
+| `antenna` | `[0, 0, 7.5]` m in the vehicle body (fixed, TF-only; 1.5 m above the bay) | — | — (no fade) |
 
-The relative series are computed from the adjusted absolute trajectories, so
-they remain valid before *and* after the link kill.
+Positioned children's relative series are computed from the adjusted absolute
+trajectories, so they remain valid before *and* after the link kill. The two
+TF-only edges instead store constant local transforms referenced directly to
+the absolute vehicle parent.
 
 ## 12. Fallback renderer limitation
 

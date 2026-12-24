@@ -20,12 +20,13 @@ def recording():
 def test_demo_schema2_catalog(recording):
     cat = recording.catalog
     assert cat["schema_version"] == "2.0-bag"
-    assert len(cat["parts"]) == 10
+    assert len(cat["parts"]) == 11
     topics = {t["path"]: t for p in cat["parts"] for t in p["topics"]}
-    assert len(topics) == 63
+    assert len(topics) == 66
     assert sum(t["type"] == "ephemeris" for t in topics.values()) == 9
-    assert sum(t["type"] == "relative_state" for t in topics.values()) == 6
+    assert sum(t["type"] == "relative_state" for t in topics.values()) == 7
     assert "/mviz/electronics_bay/ephemeris" not in topics
+    assert "/mviz/antenna/ephemeris" not in topics
     satellite = next(p for p in cat["parts"] if p["id"] == "satellite")
     assert satellite["born"] == 0.0  # onboard before the T+520 separation
 
@@ -52,6 +53,29 @@ def test_demo_relative_offsets_and_metadata(recording, part, t, expected):
     assert c["target_id"] == [part]
     assert c["frame_id"] == ["vehicle_body"]
     assert c["frame_type"] == [1]
+
+
+def test_demo_tf_only_antenna(recording):
+    antenna = next(p for p in recording.catalog["parts"] if p["id"] == "antenna")
+    assert antenna["parent"] == "vehicle" and antenna["model"] is None
+    assert not any(t["type"] in ("position_lla", "ephemeris") for t in antenna["topics"])
+
+    w = recording.read_window("/mviz/antenna/relative_state", 0.0, 6000.0, 0)
+    assert w["count"] == 12001
+    c = w["columns"]
+    positions = np.column_stack((c["px"], c["py"], c["pz"]))
+    assert np.allclose(positions, np.tile([0, 0, 7.5], (12001, 1)), atol=2e-6, rtol=0)
+    q = np.column_stack((c["qw"], c["qx"], c["qy"], c["qz"]))
+    assert np.allclose(np.linalg.norm(q, axis=1), 1.0, atol=2e-6, rtol=0)
+    assert set(c["reference_id"]) == {"vehicle"}
+    assert set(c["target_id"]) == {"antenna"}
+    assert set(c["frame_id"]) == {"vehicle_body"}
+    assert np.unique(c["frame_type"]).tolist() == [1]
+
+    raw = recording.read_topic_message("/mviz/antenna/relative_state", 1000.0)
+    assert 'reference_id: "vehicle"' in raw["text"]
+    assert 'target_id: "antenna"' in raw["text"]
+    assert "orientation:" in raw["text"] and "covariance: [" in raw["text"]
 
 
 def test_demo_ephemeris_and_wire_version(recording):

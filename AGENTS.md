@@ -115,8 +115,9 @@ read/written with the pure-Python `rosbags` library — no ROS install):
 - Parts have static `parent` metadata (subparts indented in the timeline). Schema-2 TF edges come from
   `RelativeState.reference_id`/`target_id`, not from `parent` alone; kill events hide links without
   invalidating the recorded relative measurement.
-- Parts with `model: null` and no absolute/legacy position (e.g. `electronics_bay`) have no model/track,
-  but the settings-enabled TF tree can reconstruct and display their frame through a relative parent edge.
+- Parts with `model: null` and no absolute/legacy position (e.g. `electronics_bay` and `antenna`)
+  have no model/track, but the settings-enabled TF tree can reconstruct and display their frames
+  through direct relative edges from the absolute vehicle parent.
 - Catalog `schema_version` is derived: `2.0-bag` when EphemerisSample/RelativeState topics exist, else
   `1.0-bag`. Existing RecordingMeta/TopicInfo definitions are unchanged so old bag MD5s remain readable.
 - `died` < duration = dead part: freezes at its last sample. Topic `t_start`/`t_end` bound the series.

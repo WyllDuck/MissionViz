@@ -87,9 +87,11 @@ message with optional row/column labels. Selecting a matrix topic shows a
 - Matrix topics are deliberately **excluded from ordinary scalar and 3D
   plots** — use the table or the raw tab instead.
 
-The demo's example is **`/mviz/vehicle/aero/Cd`**, a labeled 3×3 body-axis
-drag-coefficient table (rows and columns `x`/`y`/`z`). If no sample exists at
-the cursor time, the panel says so ("No matrix sample at this time").
+The demo's examples are **`/mviz/vehicle/aero/Cd`** and
+**`/mviz/vehicle/aero/Cm`**, labeled 3×3 body-frame coefficient tables (rows
+and columns `x`/`y`/`z`). Both retain `frame="body"` in the catalog even though
+`Float64MultiArray` has no ROS header. If no sample exists at the cursor time,
+the panel says so ("No matrix sample at this time").
 
 ## Raw topic tabs: every message, undecimated
 
@@ -119,6 +121,12 @@ containing one raw pane:
   identity `{partId, topicName}` — never the potentially large fetched text —
   so the tab can be reopened after a reload. Raw tabs whose topics disappeared
   in a reload are removed.
+
+The demo's **`/mviz/electronics_bay/status`** topic makes the fidelity difference
+easy to see: it contains **six** String messages, but its `max_points=4` loads
+only four timeline samples. The raw tab still shows all six. Zooming separates
+the four loaded samples into clickable dots (crowded samples may first appear as
+a bar); clicking one fetches that exact complete message from the bag.
 
 ## Exactly-one-message inspection and copy
 

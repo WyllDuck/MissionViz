@@ -42,7 +42,7 @@ one ROS1 .bag recording → FastAPI server → browser webapp (CesiumJS globe + 
 
 The repository ships a demo recording,
 `data/recordings/invented-ascent-multipart.bag` (an invented multipart ascent
-to orbit: 10 parts, 63 topics, 13 events, 7 segments, 6,000 s), so you can
+to orbit: 11 parts, 66 topics, 13 events, 7 segments, 6,000 s), so you can
 explore immediately before opening your own file.
 
 ## MissionViz in one picture
@@ -191,7 +191,7 @@ Other resilience behavior:
    or highlight to that period and playback loops inside it.
 6. **Click a pane header** to edit that view in the inspector (curves, axes,
    limits, events, export).
-7. **Inspect the data**: select the demo's `vehicle/aero/Cd` topic for its
+7. **Inspect the data**: select the demo's `vehicle/aero/Cd` or `aero/Cm` topic for its
    labeled 3×3 matrix table, click **Inspect topic** for every raw ROS
    message, or click a single timeline data dot to select exactly one message
    and copy its text. See [Data inspection](data-inspection.md).

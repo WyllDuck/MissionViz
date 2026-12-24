@@ -76,16 +76,23 @@ The catalog's **`schema_version` is derived**: `2.0-bag` when
 1.0 recordings remain fully readable.
 
 **The bundled demo** (`invented-ascent-multipart.bag`, verified against the
-file): epoch `2026-01-01T00:00:00Z`, duration 6,000 s, schema `2.0-bag`,
-10 parts (`earth`, `vehicle`, `electronics_bay`, `booster`, `fairing_a`,
-`fairing_b`, `kick_stage`, `satellite`, `boat`, `control_center`), 63 topics
-(26 scalar, 10 quaternion, 9 position_lla, 9 ephemeris, 6 relative_state,
-2 text, 1 matrix), 13 events, and 7 segments. Its one matrix topic is
-`/mviz/vehicle/aero/Cd`, a labeled 3×3 table (rows and columns `x`/`y`/`z`).
-Regenerate it with `git submodule update --init examples && python
-examples/make_bag.py`; the writer publishes the file atomically (tmp + rename),
-so a running server picks it up via [reload/watch](#atomic-reload-and-watch-mode)
-— restart only to change the `MVIZ_BAG` path.
+file): epoch `2026-01-01T08:30:00Z`, duration 6,000 s, schema `2.0-bag`,
+11 parts (`earth`, `vehicle`, `electronics_bay`, `antenna`, `booster`,
+`fairing_a`, `fairing_b`, `kick_stage`, `satellite`, `boat`, `control_center`),
+66 topics (25 scalar, 11 quaternion, 9 position_lla, 9 ephemeris,
+7 relative_state, 3 text, 2 matrix), 13 events, and 7 segments. Its matrix
+topics are `/mviz/vehicle/aero/Cd` and `/mviz/vehicle/aero/Cm`, labeled 3×3
+body-frame tables (rows and columns `x`/`y`/`z`). The TF-only `electronics_bay`
+and `antenna` frames demonstrate relative pose reconstruction from the absolute
+vehicle parent without absolute topics of their own.
+`/mviz/electronics_bay/status` contains six raw String
+messages but loads four browser samples, making raw-versus-decimated inspection
+visible. The Sun crosses from night to day at T+3667.5, wind stays positive,
+and boat RPM remains a varying numeric channel. Regenerate it with
+`git submodule update --init examples && python examples/make_bag.py`; the writer
+publishes the file atomically (tmp + rename), so a running server picks it up via
+[reload/watch](#atomic-reload-and-watch-mode) — restart only to change the
+`MVIZ_BAG` path.
 
 For the normative field-by-field format reference, see
 [schema-v2-bag.md](../schema-v2-bag.md) (and

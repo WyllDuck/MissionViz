@@ -32,8 +32,8 @@ def get_window(path, max_points=100000, t0=0.0, t1=None):
 def test_catalog_structure():
     d = get_catalog()
     assert d["duration_s"] == 6000.0  # ascent + ~1.1 orbits after SECO
-    assert d["epoch"] == "2026-01-01T00:00:00Z"
-    assert {p["id"] for p in d["parts"]} == {"earth", "vehicle", "booster", "fairing_a", "fairing_b", "electronics_bay", "satellite", "boat", "control_center", "kick_stage"}
+    assert d["epoch"] == "2026-01-01T08:30:00Z"
+    assert {p["id"] for p in d["parts"]} == {"earth", "vehicle", "booster", "fairing_a", "fairing_b", "electronics_bay", "antenna", "satellite", "boat", "control_center", "kick_stage"}
     # catalog carries typed topics but NO series (series are fetched per window)
     for p in d["parts"]:
         for t in p["topics"]:
@@ -41,12 +41,15 @@ def test_catalog_structure():
             assert t["path"].startswith(f"/mviz/{p['id']}/")
             assert t["ros_type"] in ("sensor_msgs/NavSatFix", "geometry_msgs/QuaternionStamped", "std_msgs/Float64", "std_msgs/String",
                                      "std_msgs/Float64MultiArray", "missionviz_msgs/EphemerisSample", "missionviz_msgs/RelativeState")
-    # the electronics bay has no visual component: no position topic, no model
+    # TF-only parts have no model or absolute track; relative edges reconstruct them.
     bay = next(p for p in d["parts"] if p["id"] == "electronics_bay")
     assert bay["model"] is None
-    assert not any(t["type"] == "position_lla" for t in bay["topics"])
+    assert not any(t["type"] in ("position_lla", "ephemeris") for t in bay["topics"])
     bay_topics = {t["name"] for t in bay["topics"]}
-    assert {"power/consumption", "datalink/throughput", "TF"} <= bay_topics
+    assert {"power/consumption", "datalink/throughput", "status", "TF"} <= bay_topics
+    antenna = next(p for p in d["parts"] if p["id"] == "antenna")
+    assert antenna["parent"] == "vehicle" and antenna["model"] is None
+    assert not any(t["type"] in ("position_lla", "ephemeris") for t in antenna["topics"])
     earth = next(p for p in d["parts"] if p["id"] == "earth")
     earth_topics = {t["name"] for t in earth["topics"]}
     assert {"rotation/angle_deg", "sun/elevation_deg", "sun/azimuth_deg", "sun/illumination",
@@ -64,6 +67,9 @@ def test_catalog_structure():
     veh = next(p for p in d["parts"] if p["id"] == "vehicle")
     cd = next(t for t in veh["topics"] if t["name"] == "aero/Cd")
     assert cd.get("const") and cd["type"] == "matrix" and cd["ros_type"] == "std_msgs/Float64MultiArray"
+    assert cd["frame"] == "body"
+    cm = next(t for t in veh["topics"] if t["name"] == "aero/Cm")
+    assert cm.get("const") and cm["type"] == "matrix" and cm["frame"] == "body"
     # parts carry 3D model dimensions
     vehicle = next(p for p in d["parts"] if p["id"] == "vehicle")
     assert vehicle["model"]["body_length"] > 0 and vehicle["model"]["nose_length"] > 0
@@ -102,9 +108,9 @@ def test_meta_endpoint():
     assert r.status_code == 200
     m = r.json()
     assert m["name"] == "invented-ascent-multipart"
-    assert m["n_parts"] == 10
+    assert m["n_parts"] == 11
     assert m["n_events"] >= 8
-    assert m["n_topics"] == 63
+    assert m["n_topics"] == 66
     assert m["bag"] == "invented-ascent-multipart.bag"
 
 
@@ -147,8 +153,12 @@ def test_scalar_step_and_const_topics():
     # sparse step topic: only samples on change, not every 0.5 s
     h, cols = get_window("mviz/earth/sun/illumination")
     assert h["ros_type"] == "std_msgs/Float64"
-    assert len(cols["t"]) < 100
-    assert set(np.unique(cols["v"])) <= {0.0, 1.0}  # bool-like dtype
+    assert list(cols["t"]) == [0.0, 3667.5]
+    assert list(cols["v"]) == [0.0, 1.0]  # ordered night -> day transition
+    _, wind = get_window("mviz/earth/wind/speed")
+    assert wind["v"].min() > 0.0
+    _, rpm = get_window("mviz/boat/shaft/rpm")
+    assert rpm["v"].min() > 0.0 and len(np.unique(rpm["v"])) > 2  # numeric, not binary
     # const topics: a single sample
     _, name = get_window("mviz/satellite/name")
     assert name["v"] == ["SAT-7"]

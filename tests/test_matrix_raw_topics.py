@@ -172,20 +172,57 @@ def test_raw_http_routes_and_errors(tmp_path):
         rec.close()
 
 
-def test_committed_demo_has_labeled_cd_matrix():
+def test_committed_demo_has_labeled_matrix_constants():
     rec = BagRecording(main_module.DEFAULT_BAG)
     try:
         part = next(p for p in rec.catalog["parts"] if p["id"] == "vehicle")
-        cd = next(t for t in part["topics"] if t["name"] == "aero/Cd")
-        assert cd["type"] == "matrix" and cd["const"] is True
-        win = rec.read_window(cd["path"], 0.0, rec.duration_s, 10)
-        assert win["columns"]["v"] == [[
-            [0.32, 0.01, 0.0],
-            [0.01, 0.28, 0.02],
-            [0.0, 0.02, 0.24],
-        ]]
-        assert win["columns"]["row_labels"] == [["x", "y", "z"]]
-        assert win["columns"]["column_labels"] == [["x", "y", "z"]]
+        expected = {
+            "aero/Cd": [
+                [0.32, 0.01, 0.0],
+                [0.01, 0.28, 0.02],
+                [0.0, 0.02, 0.24],
+            ],
+            "aero/Cm": [
+                [-0.05, 0.002, 0.0],
+                [0.001, -0.04, 0.002],
+                [0.0, 0.001, -0.03],
+            ],
+        }
+        for name, matrix in expected.items():
+            topic = next(t for t in part["topics"] if t["name"] == name)
+            assert topic["type"] == "matrix" and topic["const"] is True
+            assert topic["frame"] == "body"
+            win = rec.read_window(topic["path"], 0.0, rec.duration_s, 10)
+            assert win["columns"]["v"] == [matrix]
+            assert win["columns"]["row_labels"] == [["x", "y", "z"]]
+            assert win["columns"]["column_labels"] == [["x", "y", "z"]]
+    finally:
+        rec.close()
+
+
+def test_committed_demo_raw_inspection_and_decimation():
+    rec = BagRecording(main_module.DEFAULT_BAG)
+    try:
+        part = next(p for p in rec.catalog["parts"] if p["id"] == "electronics_bay")
+        status = next(t for t in part["topics"] if t["name"] == "status")
+        assert status["max_points"] == 4
+        full = rec.read_topic_text(status["path"])
+        assert full["count"] == 6
+        assert 'data: "staging confirmed; booster link lost"' in full["text"]
+        assert 'data: "orbit checkout complete; all systems nominal"' in full["text"]
+
+        win = rec.read_window(status["path"], 0.0, rec.duration_s, status["max_points"])
+        assert win["count"] == 6  # raw count is retained in the response metadata
+        assert list(win["columns"]["t"]) == [0.0, 35.5, 200.0, 600.0]
+        assert len(win["columns"]["v"]) == 4
+        one = rec.read_topic_message(status["path"], 152.0)
+        assert one["t"] == 152.0
+        assert 'data: "staging confirmed; booster link lost"' in one["text"]
+        with pytest.raises(KeyError):
+            rec.read_topic_message(status["path"], 151.0)
+
+        assert rec.read_topic_text("/mviz/meta")["count"] == 1
+        assert rec.read_topic_text("/mviz/events")["count"] == 13
     finally:
         rec.close()
 

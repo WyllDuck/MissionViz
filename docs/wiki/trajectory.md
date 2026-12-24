@@ -378,8 +378,8 @@ Notes:
   `p_child = p_parent + R(q_parent) * p_relative` (BODY frame).
 - **Relative state supports local robotics/TF geometry.** It supplies local
   offsets and orientation, and it is what makes **TF-only frames** — frames
-  with no absolute topic of their own, such as the demo's `electronics_bay` —
-  appear on the globe through their parent. See the
+  with no absolute topic of their own, such as the demo's `electronics_bay` and
+  `antenna` — appear on the globe through their absolute vehicle parent. See the
   [TF tree guide](tf-tree.md) for how the graph is built and drawn.
 
 ## 15. Legacy compatibility

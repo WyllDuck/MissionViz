@@ -27,23 +27,24 @@ with Rosbag("out.bag", epoch="2026-01-01T00:00:00Z") as bag:   # file appears on
     bag.append_series("/mviz/vehicle/speed", "std_msgs/Float64", t=ts, v=values)  # per-sample: bag.append(topic, t, msg_type=..., fields={...})
 ```
 
-Recording = ROS1 bag (schema v1.0-bag), topics under `/mviz/...`:
+Recording = ROS1 bag (schema v1.0/v2.0-bag), topics under `/mviz/...`:
 
 - `/mviz/meta` — latched `missionviz_msgs/RecordingMeta`: `name, epoch (ISO8601), duration_s, parts[], segments[], topics[] (TopicInfo)`.
 - `/mviz/events` — one `missionviz_msgs/Event` per event: `{ t, name, kind, payload_json }`.
 - `/mviz/<part>/<topic>` — typed series: `position` = `sensor_msgs/NavSatFix` (lat/lon/alt deg,deg,m — drives
   globe track/marker/model); `TF` = `geometry_msgs/QuaternionStamped` (orients the part model; UI series `q` rows are [w,x,y,z]);
   scalars = `std_msgs/Float64` (plottable; integer dtype with ≤2 distinct values = binary, e.g. `earth|sun/illumination` —
-  **rejected as 3D-plot axes**); text/consts = `std_msgs/String`.
+  **rejected as 3D-plot axes**); text/consts = `std_msgs/String`; matrices = `std_msgs/Float64MultiArray`;
+  schema-2 absolute/relative trajectories = `missionviz_msgs/EphemerisSample` / `missionviz_msgs/RelativeState`.
 - `parts[]` (inside RecordingMeta): `{ id, label, parent, born, died(-1 = alive), model }`; `model: kind=""` = non-visual part
-  (e.g. `electronics_bay` — no `position` topic, timeline rows only). `parent` forms the part tree (indented in the timeline).
+  (e.g. `electronics_bay`/`antenna` — no model or absolute track; the TF overlay can reconstruct their frames). `parent` forms the part tree (indented in the timeline).
 - Lifetimes: every topic's samples lie within its `TopicInfo.t_start/t_end`; parts with `died < duration_s` freeze at last sample.
 - Topic flags in `TopicInfo`: `units`, `frame`, `const` (single sample → gray zebra row), `interp: "step"` (sparse),
   `max_points` (server decimation cap, default 2000).
 
 Demo data: initialize the MissionViz-examples submodule with `git submodule update --init examples`,
 then `python examples/make_bag.py` regenerates `data/recordings/invented-ascent-multipart.bag`
-(10 parts incl. Earth + electronics bay, 48 topics, 13 events, 7 segments; booster impact T+481, fairing T+432, max-Q T+36).
+(11 parts incl. Earth + TF-only electronics bay/antenna, 66 topics, 13 events, 7 segments; booster impact T+481, fairing T+432, max-Q T+36).
 The generator uses the app's core `missionviz_msgs` package; only the demo script and wrapper moved.
 **After regenerating, restart the server** (the bag is opened once at startup).
 

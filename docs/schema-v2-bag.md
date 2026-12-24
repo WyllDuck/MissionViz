@@ -130,7 +130,8 @@ bag.append_series(
 
 A single vector/matrix broadcasts across timestamps. A 3-D array or ragged list
 supplies one matrix per sample; labels can be common flat lists or per-sample
-lists. The committed demo's `/mviz/vehicle/aero/Cd` is a labeled 3×3 example.
+lists. The committed demo's `/mviz/vehicle/aero/Cd` and `aero/Cm` are labeled
+3×3 body-frame examples; their catalog entries retain `frame="body"`.
 
 ## Topics and demo data
 
@@ -142,10 +143,11 @@ lists. The committed demo's `/mviz/vehicle/aero/Cd` is a labeled 3×3 example.
 /mviz/<part>/<legacy topic>     NavSatFix / QuaternionStamped / Float64 / String
 ```
 
-The schema-2 demo adds nine absolute ephemeris topics and six relative-state
-topics to the existing compatibility recording. `electronics_bay` deliberately
-has no absolute ephemeris: its origin is reconstructed from its parent through
-`RelativeState`, so it appears as a TF frame without requiring a 3D model.
+The schema-2 demo includes nine absolute ephemeris topics and seven
+relative-state topics alongside its compatibility topics. `electronics_bay` and
+`antenna` deliberately have no absolute ephemeris: their origins are reconstructed
+through direct `RelativeState` edges from the absolute `vehicle` parent, so both
+appear as TF frames without requiring a 3D model or absolute topic.
 
 The demo uses ECEF absolute states and body-frame relative transforms. Small
 physical offsets make attached parent-child links visible. Existing

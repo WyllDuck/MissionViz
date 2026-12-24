@@ -20,7 +20,7 @@ The guide includes real application screenshots stored in [`docs/images/`](docs/
 
 ## Included demo
 
-The prebuilt recording is an invented multipart ascent followed by orbital coast: booster burn and staging, stage-2 flight with fairing separation, kick-stage burn, SECO, and coast. The schema-2 demo contains 10 parts, 63 topics, and 13 events, including absolute ephemerides, relative TF transforms, scalar telemetry, and a labeled 3×3 matrix constant.
+The prebuilt recording is an invented multipart ascent followed by orbital coast: booster burn and staging, stage-2 flight with fairing separation, kick-stage burn, SECO, and coast. The schema-2 demo contains 11 parts, 66 topics, and 13 events, including absolute ephemerides, two TF-only frames, scalar telemetry, two labeled 3×3 matrix constants, and sparse messages for raw inspection.
 
 Use it to learn the interface before opening your own recording. The demo generator lives in the separate [MissionViz-examples](https://github.com/WyllDuck/MissionViz-examples) submodule; the application and container use the prebuilt bag and do not require that submodule.
 
