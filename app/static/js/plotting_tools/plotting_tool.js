@@ -302,8 +302,8 @@ export class PlottingTool {
     ];
     let h =
       `<div class="prop-head">Events in this view</div>` +
-      `<div class="ev-tree">` +
-      `<label class="chk ev-tree-all" title="show every event in this view"><input type="checkbox" id="evt-all" ${allOn ? "checked" : ""}> visualize all</label>`;
+      `<div class="evt-tree">` +
+      `<label class="chk evt-all" title="show every event in this view"><input type="checkbox" id="evt-all" ${allOn ? "checked" : ""}> visualize all</label>`;
     for (const k of kinds) {
       const evs = rec.events.filter((e) => (e.kind || "event") === k);
       const keys = evs.map(eventKey);
@@ -311,18 +311,18 @@ export class PlottingTool {
       const st = state.evStyle[k] || {};
       const color = st.color || "#888888";
       h +=
-        `<div class="ev-folder">` +
-        `<label class="chk ev-folder-head" title="toggle every '${esc(k)}' event">` +
+        `<div class="evt-folder">` +
+        `<label class="chk evt-folder-head" title="toggle every '${esc(k)}' event">` +
         `<input type="checkbox" data-ev-kind="${esc(k)}" ${n === keys.length ? "checked" : ""}>` +
-        `<span class="swatch" style="background:${esc(color)}"></span>${shapeSVG(st.shape || "circle", color, 11)}<span class="ev-kind">${esc(k)}</span></label>` +
-        `<div class="ev-kids">` +
+        `<span class="swatch" style="background:${esc(color)}"></span>${shapeSVG(st.shape || "circle", color, 11)}<span class="evt-kind">${esc(k)}</span></label>` +
+        `<div class="evt-kids">` +
         evs.map((ev) => {
           const key = eventKey(ev);
           const on = set == null || set.has(key);
-          return `<label class="chk ev-leaf" title="${esc(ev.name)} @ T+${Number(ev.t).toFixed(1)}s${ev.position ? " — located event" : ""}">` +
+          return `<label class="chk evt-leaf" title="${esc(ev.name)} @ T+${Number(ev.t).toFixed(1)}s${ev.position ? " — located event" : ""}">` +
             `<input type="checkbox" data-ev-key="${esc(key)}" ${on ? "checked" : ""}>` +
-            `<span class="ev-name">${esc(ev.name)}</span><span class="dim">T+${Number(ev.t).toFixed(1)}s</span>` +
-            `${ev.position ? '<span class="ev-loc" title="located event (shown on the 3D view)">◎</span>' : ""}</label>`;
+            `<span class="evt-name">${esc(ev.name)}</span><span class="dim">T+${Number(ev.t).toFixed(1)}s</span>` +
+            `${ev.position ? '<span class="evt-loc" title="located event (shown on the 3D view)">◎</span>' : ""}</label>`;
         }).join("") +
         `</div></div>`;
     }
@@ -356,6 +356,7 @@ export class PlottingTool {
       const sel = new Set(boxes.filter((b) => b.checked).map((b) => b.dataset.evKey));
       state.evSel = sel.size === rec.events.length ? null : [...sel];
       saveEvSel();
+      syncBoxes(); // keep "visualize all" + folder states in sync immediately
       rerender(); // rebuild globe overlays + plots with the new event subset
     };
     el.querySelectorAll("[data-ev-key]").forEach((b) => b.addEventListener("change", apply));

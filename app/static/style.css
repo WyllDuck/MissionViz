@@ -1187,15 +1187,16 @@ input[type="checkbox"]:disabled {
 .globe-label:active { cursor: grabbing; }
 
 /* event selection tree in the view props (globe + 3D plot) */
-.ev-tree { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow: auto; }
-.ev-tree-all { font-weight: 600; }
-.ev-folder { border-left: 1px solid var(--line); margin: 2px 0 2px 4px; padding-left: 4px; }
-.ev-folder-head { display: flex; align-items: center; gap: 4px; }
-.ev-folder-head .ev-kind { font-weight: 600; }
-.ev-kids { display: flex; flex-direction: column; margin-left: 16px; }
-.ev-leaf { display: flex; align-items: center; gap: 4px; }
-.ev-leaf .dim { opacity: 0.55; font-size: 10px; }
-.ev-loc { font-size: 10px; }
+.evt-tree { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow: auto; }
+.evt-all { font-weight: 600; }
+.evt-folder { border-left: 1px solid var(--line); margin: 2px 0 2px 4px; padding-left: 4px; }
+.evt-folder-head { display: flex; align-items: center; gap: 4px; }
+.evt-folder-head .evt-kind { font-weight: 600; }
+.evt-kids { display: flex; flex-direction: column; margin-left: 16px; }
+.evt-leaf { display: flex; align-items: center; gap: 4px; }
+.evt-leaf .evt-name { position: static; transform: none; font-size: 12px; }
+.evt-leaf .dim { opacity: 0.55; font-size: 10px; }
+.evt-loc { font-size: 10px; }
 
 /* Shown when Cesium cannot initialize WebGL; the rest of the console stays usable. */
 .globe-fallback {
