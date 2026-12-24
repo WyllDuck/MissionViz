@@ -280,6 +280,11 @@ modules consume one catalog/series model.
   Off-screen/occluded anchors are skipped. Event controls (master toggle + per-kind tree) live ONLY in
   each pane's "Events in this view" props section (`eventTreeHtml`/`wireEventTree`, per-pane `evSel`);
   toggles redraw in place via `refreshEventViews()` — never `renderViewports()` (would reset the camera).
+  2D plots additionally offer a **display** select (`#pp-evdisplay`, pane field `evBars`, persisted in the
+  tab config): vertical lines (default) or **horizontal event bars** — kind-colored named bars auto-arranged
+  in rows (`arrangeLabels` with extended `distances` so dense clusters never stack) with label-style arrows
+  (`arrowPath`/`boxEdgeAnchor`/`diamondPoints`) to each event's exact time. Timeline event markers/names
+  carry NO `title` tooltips (old tag method removed; click seeks, right-click opens shape/color).
   Globe PNG/JPG exports composite these DOM overlays + the NED widget onto the WebGL capture
   (`drawGlobeOverlays` in `exportpane.js`) — a bare canvas readback loses them.
 - **Side panel** (right, 380 px): recording info, pinned topics with live values, editable properties of

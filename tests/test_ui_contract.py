@@ -197,9 +197,20 @@ def test_tabs_and_panes_hooks():
     assert "Save view config" in menubar
     # pane settings UI is owned by the plot tools / PlottingTool base, not settings.js
     base = read(JS / "plotting_tools" / "plotting_tool.js")
-    for hook in ["data-exp", "pp-selmode", "pp-events"]:
+    for hook in ["data-exp", "pp-selmode", "pp-events", "pp-evdisplay"]:
         assert hook in base, f"plotting_tool.js missing {hook}"
     assert "data-lim-auto" in read(JS / "plotting_tools" / "plot2d" / "plot2d.js")
+    # 2D plots: horizontal event bars with label-style arrows (kind colors,
+    # per-pane selection) alongside the vertical-lines display
+    p2 = read(JS / "plotting_tools" / "plot2d" / "plot2d.js")
+    for hook in ["evBars", "arrangeLabels", "arrowPath", "diamondPoints", "boxEdgeAnchor"]:
+        assert hook in p2, f"plot2d.js missing {hook}"
+    assert '"evBars"' in read(JS / "tabs.js")  # persisted per pane in the tab config
+    # timeline events carry no hover tooltips (old tag method removed);
+    # mk.* is only used for event markers (lab.* is shared with topic rows)
+    tb = read(JS / "timebar.js")
+    assert "click to seek" not in tb
+    assert "mk.title" not in tb
     assert "data-lim3-auto" in read(JS / "plotting_tools" / "plot3d" / "plot3d.js")
 
 

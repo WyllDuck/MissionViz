@@ -10,7 +10,7 @@ import { toYaml, fromYaml } from "./yaml.js"; // pure serializer/parser, node-te
 const LS_KEY = "mviz-tabs";
 
 // ---------------- pane (de)serialization ----------------
-const PANE_FIELDS = ["type", "series", "axes", "xy", "mode", "floating", "fpos", "opts", "camMode", "camAttach", "camLookAt", "camRot", "showPoints", "selMode", "showEvents", "limits", "limits3", "colorBy", "rawTopic", "evLabelOff", "evSel"];
+const PANE_FIELDS = ["type", "series", "axes", "xy", "mode", "floating", "fpos", "opts", "camMode", "camAttach", "camLookAt", "camRot", "showPoints", "selMode", "showEvents", "limits", "limits3", "colorBy", "rawTopic", "evLabelOff", "evSel", "evBars"];
 
 function paneToConfig(p) {
   const c = {};

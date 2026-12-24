@@ -90,6 +90,7 @@ function renderViewports() {
     if (p.selMode === undefined) p.selMode = "filter";   // "filter" = show only the selected period · "highlight" = all data + shaded selection
     if (p.showEvents === undefined) p.showEvents = false;
     if (p.evSel === undefined) p.evSel = null; // per-pane event selection: null = all, else eventKey[]
+    if (p.evBars === undefined) p.evBars = false; // 2D plots: horizontal event bars instead of vertical lines
     if (p.limits === undefined) p.limits = null;         // 2D: {x:{auto,min,max}, y:{...}, y1:{...}}
     if (p.limits3 === undefined) p.limits3 = null;       // 3D: [{auto,min,max} x3]
   }

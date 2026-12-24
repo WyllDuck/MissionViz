@@ -810,12 +810,10 @@ function renderTimelineRows() {
     wireDropTarget(sub);
     for (const ev of rec.events) {
       if ((ev.kind || "event") !== k || ev.t < t0 || ev.t > t1) continue;
-      const title = `${ev.name} @ T+${ev.t.toFixed(1)}s (${k}) — click to seek, right-click to change shape/color`;
       const mk = document.createElement("div");
       mk.className = "ev-mark";
       mk.style.left = pct(ev.t) + "%";
       mk.innerHTML = shapeSVG(st.shape, st.color, 13);
-      mk.title = title;
       mk.dataset.t = ev.t;
       mk.addEventListener("click", () => seek(ev.t));
       mk.addEventListener("contextmenu", (e) => {
@@ -829,7 +827,6 @@ function renderTimelineRows() {
       lab.style.left = pct(ev.t) + "%";
       lab.style.color = st.color;
       lab.textContent = ev.name;
-      lab.title = title;
       lab.dataset.t = ev.t;
       lab.addEventListener("click", () => seek(ev.t));
       sub.appendChild(lab);

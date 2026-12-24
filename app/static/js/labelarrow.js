@@ -163,7 +163,11 @@ export function boxEdgeAnchor(x, y, w, h, tx, ty, slant = 0) {
 // distances). Items marked `fixed` (user-dragged) keep their desired position
 // and act as obstacles for the others. Returns a Map key -> {x, y}.
 // Items: [{ key, x, y, w, h, tipX?, tipY?, fixed? }] (desired top-left).
-export function arrangeLabels(items, { width, height, pad = 2 } = {}) {
+// `distances` overrides the candidate ring radii (default [26, 52, 88, 130]);
+// dense clusters (e.g. 2D-plot event bars) pass a longer list so bars find a
+// free row instead of falling back to an overlapping spot.
+export function arrangeLabels(items, { width, height, pad = 2, distances } = {}) {
+  const rings = distances || [26, 52, 88, 130];
   const placed = [];
   const out = new Map();
   const clampX = (x, w) => Math.max(pad, Math.min(Math.max(pad, width - w - pad), x));
@@ -180,7 +184,7 @@ export function arrangeLabels(items, { width, height, pad = 2 } = {}) {
     if (!it.fixed && hits(desired[0], desired[1], w, h)) {
       const tx = it.tipX ?? it.x, ty = it.tipY ?? it.y;
       spot = null;
-      for (const d of [26, 52, 88, 130]) {
+      for (const d of rings) {
         const cands = [
           [tx - w / 2, ty - d - h],       // N (vertical stack, like the mock)
           [tx - w / 2, ty + d],           // S

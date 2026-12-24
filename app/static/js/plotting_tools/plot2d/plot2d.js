@@ -1,4 +1,4 @@
-import { state, findTopic, topicKey, topicColor, topicUnitsStr, sampleIndexAt, cssVar, hexToRgba, isPositionTopic, visibleEvents } from '../../state.js';
+import { state, findTopic, topicKey, topicColor, topicUnitsStr, sampleIndexAt, cssVar, hexToRgba, isPositionTopic, visibleEvents, eventKey } from '../../state.js';
 import { seek } from '../../clock.js';
 import { showCtx } from '../../ctxmenu.js';
 import { renderViewports, closePane } from '../../panes.js';
@@ -6,6 +6,7 @@ import { PlottingTool, colorForPane, colorRangeOf, driverTitleOf } from '../plot
 import { colorLegendPrimitives } from '../colormap.js';
 import { drawPrimitives } from '../scene.js';
 import { saveOverride } from '../../settings.js';
+import { arrowPath, diamondPoints, boxEdgeAnchor, arrangeLabels, darkenColor } from '../../labelarrow.js';
 const cursorPlugin = {
   id: "cursor",
   afterDraw(chart) {
@@ -126,6 +127,74 @@ const overlayPlugin = {
             ctx.stroke();
             ctx.restore();
           }
+        }
+      } else if (pane.evBars) {
+        // Horizontal-bars display: every selected event gets a named bar in
+        // its timebar kind color, auto-arranged in rows at the top of the
+        // chart so bars never stack on each other; a label-style arrow
+        // (H/V/45° segments, diamond tip) ties each bar to its exact time.
+        const ox = chartArea.left, oy = chartArea.top;
+        const items = [];
+        for (const ev of evs) {
+          const px = x.getPixelForValue(ev.t);
+          if (px == null || px < chartArea.left - 2 || px > chartArea.right + 2) continue;
+          const st = state.evStyle[ev.kind] || { color: "#888" };
+          const name = ev.name || ev.kind || "event";
+          ctx.save();
+          ctx.font = "bold 10px sans-serif";
+          const w = Math.ceil(ctx.measureText(name).width) + 12;
+          ctx.restore();
+          const h = 15;
+          items.push({
+            key: eventKey(ev), name, color: st.color, w, h,
+            x: px - ox - w / 2, y: 2, tipX: px - ox, tipY: 1,
+          });
+        }
+        // arrange in chart-area-local coordinates so bars stay inside the plot;
+        // extended ring distances so dense clusters find free rows (no stacking)
+        const placed = arrangeLabels(items, {
+          width: chartArea.width, height: chartArea.height, pad: 2,
+          distances: [26, 52, 88, 130, 180, 240, 310, 390, 480],
+        });
+        for (const it of items) {
+          const pos = placed.get(it.key) || { x: it.x, y: it.y };
+          const lx = ox + Math.max(1, Math.min(chartArea.width - it.w - 1, pos.x));
+          const ly = oy + Math.max(1, Math.min(chartArea.height - it.h - 1, pos.y));
+          const tipX = ox + it.tipX, tipY = oy + it.tipY;
+          ctx.save();
+          // arrow from the bar edge to the exact event time (like the labels)
+          const [ax, ay] = boxEdgeAnchor(lx, ly, it.w, it.h, tipX, tipY);
+          const pts = arrowPath(ax, ay, tipX, tipY);
+          ctx.strokeStyle = it.color;
+          ctx.globalAlpha = 0.9;
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(pts[0][0], pts[0][1]);
+          for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+          ctx.stroke();
+          // diamond at the tip
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = it.color;
+          const d = diamondPoints(tipX, tipY, 3.5);
+          ctx.beginPath();
+          ctx.moveTo(d[0][0], d[0][1]);
+          for (let i = 1; i < d.length; i++) ctx.lineTo(d[i][0], d[i][1]);
+          ctx.closePath();
+          ctx.fill();
+          // the bar: kind color, darker outline, white bold name
+          ctx.globalAlpha = 0.85;
+          ctx.fillStyle = it.color;
+          ctx.fillRect(lx, ly, it.w, it.h);
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = darkenColor(it.color, 0.45);
+          ctx.lineWidth = 1;
+          ctx.strokeRect(lx + 0.5, ly + 0.5, it.w - 1, it.h - 1);
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "bold 10px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(it.name, lx + it.w / 2, ly + it.h / 2 + 0.5);
+          ctx.restore();
         }
       } else {
         let k = 0;

@@ -303,6 +303,11 @@ export class PlottingTool {
     let h =
       `<div class="prop-head">Events in this view</div>` +
       `<div class="prop-row"><span class="k">show events</span><input type="checkbox" id="pp-events" ${p.showEvents ? "checked" : ""} title="draw the selected events in this view (markers + labels)"></div>` +
+      (p.type === "plot"
+        ? `<div class="prop-row"><span class="k">display</span><select id="pp-evdisplay" title="vertical lines at each event time, or named horizontal bars auto-arranged with arrows to their exact time">` +
+          `<option value="lines" ${!p.evBars ? "selected" : ""}>vertical lines</option>` +
+          `<option value="bars" ${p.evBars ? "selected" : ""}>horizontal bars</option></select></div>`
+        : "") +
       `<div class="evt-tree">` +
       `<label class="chk evt-all" title="show every event in this view"><input type="checkbox" id="evt-all" ${allOn ? "checked" : ""}> visualize all</label>`;
     for (const k of kinds) {
@@ -353,6 +358,14 @@ export class PlottingTool {
       mast.addEventListener("change", () => {
         p.showEvents = mast.checked;
         this.refreshEventViews(); // in-place redraw — never rebuild viewports
+        import("../tabs.js").then((m) => m.saveTabs());
+      });
+    // 2D plots only: event display style (vertical lines / horizontal bars)
+    const disp = el.querySelector("#pp-evdisplay");
+    if (disp)
+      disp.addEventListener("change", () => {
+        p.evBars = disp.value === "bars";
+        this.refreshEventViews();
         import("../tabs.js").then((m) => m.saveTabs());
       });
     const syncBoxes = () => {
