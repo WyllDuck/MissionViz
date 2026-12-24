@@ -60,7 +60,9 @@ function buildPlot3dInto(body, pane) {
     if (e.button !== 0) return;
     const L = hitLabel(e);
     if (L) {
-      const off = pane.evLabelOff?.[L.key] || { dx: 18, dy: -18 };
+      // start from the RENDERED box position so the label tracks the cursor
+      // exactly even when auto-arrangement moved it away from its desired spot
+      const off = { dx: L.x - L.tipX, dy: L.y - L.tipY };
       labelDrag = { id: e.pointerId, key: L.key, x: e.clientX, y: e.clientY, orig: { ...off } };
     } else {
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY, rx: pane._rot.rx, ry: pane._rot.ry };

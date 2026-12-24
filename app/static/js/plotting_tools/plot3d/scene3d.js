@@ -4,7 +4,7 @@ import {
   cubeVertices, cubeEdges, pointOnEdge, createCamera, selectAxisEdges,
 } from "./plot3dmath.js";
 import { colorLegendPrimitives } from "../colormap.js";
-import { arrowPath, diamondPoints, shapePrimitives, textWidth, eventKey } from "../../labelarrow.js";
+import { arrowPath, diamondPoints, shapePrimitives, textWidth, eventKey, arrangeLabels, boxEdgeAnchor } from "../../labelarrow.js";
 
 export const AXIS3 = ["#32d74b", "#448aff", "#ff5252"];
 
@@ -40,7 +40,7 @@ function textPrimitive(text, x, y, options, W, H) {
     type: "text", x, y: Math.max(size, Math.min(H - 4, y)), text: value,
     fill: options.fill, size, weight: options.weight || 400,
     family: options.family, anchor, baseline: options.baseline || "alphabetic",
-    opacity: options.opacity,
+    opacity: options.opacity, style: options.style,
   };
 }
 
@@ -152,6 +152,8 @@ function addData(primitives, camera, points, options, theme, scene) {
   }
   if (options.showEvents) {
     const offs = options.eventLabelOff || {};
+    const right = options.labelRight ?? camera.width - 4;
+    const labels = [];
     for (const event of options.events || []) {
       let best = null, distance = Infinity;
       for (const p of projected) {
@@ -162,23 +164,31 @@ function addData(primitives, camera, points, options, theme, scene) {
       const color = event.color || theme.dim;
       // The marker is the shape chosen for this event kind in the timebar.
       primitives.push(...shapePrimitives(event.shape || "circle", best.q.x, best.q.y, 6.5, color, 1.4));
-      // Movable label: translucent white text tied to the marker by an arrow
-      // made of H/V/45° segments with a diamond at the tip. The label offset
-      // is user-draggable (options.eventLabelOff, keyed by event).
       const key = event.key || eventKey(event);
       const off = offs[key] || { dx: 18, dy: -18 };
       const text = event.name || event.kind || "event";
-      const size = 10.5;
-      const w = textWidth(text, size);
-      const right = options.labelRight ?? camera.width - 4;
-      const lx = Math.max(4, Math.min(Math.max(4, right - w), best.q.x + off.dx));
-      const ly = Math.max(size, Math.min(camera.height - 4, best.q.y + off.dy));
-      primitives.push({ type: "polyline", points: arrowPath(lx, ly, best.q.x, best.q.y), fill: "none", stroke: color, width: 1.1, opacity: 0.9 });
-      primitives.push({ type: "polygon", points: diamondPoints(best.q.x, best.q.y, 3.6), fill: color });
-      primitives.push(textPrimitive(text, lx, ly, {
-        fill: "#ffffff", opacity: 0.65, size, weight: 600, anchor: "start", baseline: "middle", right,
+      const size = 10.5, padX = 5, padY = 3;
+      const w = textWidth(text, size) + padX * 2, h = size + padY * 2;
+      // desired box top-left = tip + offset (user-draggable), clamped to the plot
+      const lx = Math.max(2, Math.min(Math.max(2, right - w), best.q.x + off.dx));
+      const ly = Math.max(2, Math.min(camera.height - h - 2, best.q.y + off.dy));
+      labels.push({ key, text, color, size, w, h, x: lx, y: ly, tipX: best.q.x, tipY: best.q.y, fixed: !!offs[key] });
+    }
+    // Automatic arrangement: resolve overlaps so every label stays visible and readable.
+    const placed = arrangeLabels(labels, { width: Math.min(right, camera.width), height: camera.height });
+    for (const L of labels) {
+      const pos = placed.get(L.key) || { x: L.x, y: L.y };
+      const lx = pos.x, ly = pos.y;
+      // Arrow from the box edge nearest the tip: H/V + 45° segments, diamond at the tip.
+      const [ax, ay] = boxEdgeAnchor(lx, ly, L.w, L.h, L.tipX, L.tipY);
+      primitives.push({ type: "polyline", points: arrowPath(ax, ay, L.tipX, L.tipY), fill: "none", stroke: L.color, width: 1.1, opacity: 0.9 });
+      primitives.push({ type: "polygon", points: diamondPoints(L.tipX, L.tipY, 3.6), fill: L.color });
+      // Boxed label: color background (35% transparent) with white italic letters.
+      primitives.push({ type: "rect", x: lx, y: ly, width: L.w, height: L.h, fill: L.color, opacity: 0.65 });
+      primitives.push(textPrimitive(L.text, lx + 5, ly + L.h / 2, {
+        fill: "#ffffff", style: "italic", size: L.size, weight: 600, anchor: "start", baseline: "middle", right,
       }, camera.width, camera.height));
-      if (scene) scene.eventLabels.push({ key, text, x: lx, y: ly - size / 2, w, h: size, tipX: best.q.x, tipY: best.q.y, color });
+      if (scene) scene.eventLabels.push({ key: L.key, text: L.text, x: lx, y: ly, w: L.w, h: L.h, tipX: L.tipX, tipY: L.tipY, color: L.color });
     }
   }
   let current = null, distance = Infinity;

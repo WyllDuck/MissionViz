@@ -65,7 +65,7 @@ export function drawPrimitives(ctx, primitives) {
         ctx.strokeRect(p.x, p.y, p.width, p.height);
       }
     } else if (p.type === "text") {
-      ctx.font = `${p.weight || 400} ${p.size || 11}px ${p.family || "sans-serif"}`;
+      ctx.font = `${p.style ? p.style + " " : ""}${p.weight || 400} ${p.size || 11}px ${p.family || "sans-serif"}`;
       ctx.textAlign = p.anchor || "start";
       ctx.textBaseline = p.baseline || "alphabetic";
       ctx.fillStyle = p.fill || "#000";
@@ -104,7 +104,8 @@ function primitiveSvg(p) {
   if (p.type === "text") {
     const anchor = p.anchor ? ` text-anchor="${escapeXml(p.anchor)}"` : "";
     const baseline = p.baseline === "middle" ? ' dominant-baseline="central"' : p.baseline === "hanging" ? ' dominant-baseline="hanging"' : "";
-    return `<text x="${num(p.x)}" y="${num(p.y)}" fill="${escapeXml(p.fill || "#000")}" font-family="${escapeXml(p.family || "sans-serif")}" font-size="${num(p.size || 11)}" font-weight="${num(p.weight || 400)}"${anchor}${baseline}${opacity}>${escapeXml(p.text)}</text>`;
+    const style = p.style ? ` font-style="${escapeXml(p.style)}"` : "";
+    return `<text x="${num(p.x)}" y="${num(p.y)}" fill="${escapeXml(p.fill || "#000")}" font-family="${escapeXml(p.family || "sans-serif")}" font-size="${num(p.size || 11)}" font-weight="${num(p.weight || 400)}"${style}${anchor}${baseline}${opacity}>${escapeXml(p.text)}</text>`;
   }
   return "";
 }

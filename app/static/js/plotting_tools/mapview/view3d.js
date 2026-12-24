@@ -1,5 +1,5 @@
-import { state, MODEL_SCALE, TERRAIN_URL, partColor, enuAxes, cssVar, findTopic, showHint, globePanes, sampleScalar, positionTopic, findPart, sampleIndexAt, partTFQuat, eventKey, visibleEvents, saveLabelOff } from '../../state.js';
-import { arrowPath, diamondPoints, textWidth } from '../../labelarrow.js';
+import { state, MODEL_SCALE, TERRAIN_URL, partColor, enuAxes, cssVar, findTopic, showHint, globePanes, sampleScalar, positionTopic, findPart, sampleIndexAt, partTFQuat, eventKey, visibleEvents, saveLabelOff, hexToRgba } from '../../state.js';
+import { arrowPath, diamondPoints, textWidth, arrangeLabels, boxEdgeAnchor } from '../../labelarrow.js';
 import { buildTFTree } from './tf_tree.js';
 import { applyEntityVisibility, setHoverPart, wireHover, selectionPoints, avgOf, anchorPos, followNow } from '../../selection.js';
 import { refreshMapPills } from '../../settings.js';
@@ -77,13 +77,17 @@ function eventCartesian(pane, ev) {
 }
 
 // Dragging a label updates its persisted pixel offset; the arrow re-anchors.
-function wireLabelDrag(pane, div, key) {
+// Dragging a label updates its persisted pixel offset; the arrow re-anchors.
+// `rendered` is the box's current top-left and `tip` the anchor's window
+// position, so the drag starts from where the label is actually drawn (auto
+// arrangement may have moved it) and tracks the cursor exactly.
+function wireLabelDrag(pane, div, key, rendered, tip) {
   div.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     const startX = e.clientX, startY = e.clientY;
-    const orig = { ...(state.labelOff[key] || { dx: 16, dy: -16 }) };
+    const orig = { dx: rendered.x - tip.x, dy: rendered.y - tip.y };
     const move = (ev2) => {
       state.labelOff[key] = { dx: orig.dx + (ev2.clientX - startX), dy: orig.dy + (ev2.clientY - startY) };
       updateLabelOverlay(pane);
@@ -106,8 +110,10 @@ function wireLabelDrag(pane, div, key) {
 }
 
 // Rebuild the HTML label overlay of one globe pane: crisp vehicle tags and
-// located+selected event labels. Each label is translucent white text tied to
-// its world anchor by an arrow of H/V/45° segments with a diamond at the tip.
+// located+selected event labels. Each label is a box in its part/kind color
+// (35% transparent) with white italic letters, tied to its world anchor by an
+// arrow of H/V/45° segments with a diamond at the tip. Labels arrange
+// themselves automatically so they never overlap; dragging overrides the spot.
 function updateLabelOverlay(pane) {
   const overlay = pane.labelOverlay;
   if (!overlay || !pane.viewer || pane.viewer.isDestroyed()) return;
@@ -149,6 +155,9 @@ function updateLabelOverlay(pane) {
       });
     }
   }
+  // project the visible anchors and compute each label's desired box
+  const size = 12, padX = 6, padY = 3;
+  const boxes = [];
   for (const it of items) {
     // occlusion test takes the point in ellipsoid-scaled space
     const scaled = Cesium.Cartesian3.multiplyComponents(it.pos, Cesium.Ellipsoid.WGS84.oneOverRadii, new Cesium.Cartesian3());
@@ -156,32 +165,42 @@ function updateLabelOverlay(pane) {
     const win = Cesium.SceneTransforms.worldToWindowCoordinates(scene, it.pos);
     if (!win) continue;
     const off = state.labelOff[it.key] || { dx: 16, dy: -16 };
-    const size = 12, pad = 4;
-    const w = textWidth(it.text, size) + pad * 2, h = size + 4;
-    const lx = Math.max(2, Math.min(W - w - 2, win.x + off.dx));
-    const ly = Math.max(2, Math.min(H - h - 2, win.y + off.dy));
-    // arrow from the label's facing edge to the anchor point
-    const ax = off.dx >= 0 ? lx + 1 : lx + w - 1;
-    const ay = ly + h / 2;
+    const w = textWidth(it.text, size) + padX * 2, h = size + padY * 2;
+    boxes.push({
+      ...it, win, w, h,
+      tipX: win.x, tipY: win.y,
+      fixed: !!state.labelOff[it.key], // user-dragged labels stay put
+      x: Math.max(2, Math.min(W - w - 2, win.x + off.dx)),
+      y: Math.max(2, Math.min(H - h - 2, win.y + off.dy)),
+    });
+  }
+  // automatic arrangement: resolve overlaps so every label stays readable
+  const placed = arrangeLabels(boxes, { width: W, height: H });
+  for (const b of boxes) {
+    const pos = placed.get(b.key) || { x: b.x, y: b.y };
+    const lx = pos.x, ly = pos.y;
+    // arrow from the box edge nearest the anchor, H/V + 45°, diamond at the tip
+    const [ax, ay] = boxEdgeAnchor(lx, ly, b.w, b.h, b.win.x, b.win.y);
     const poly = document.createElementNS(SVGNS, "polyline");
-    poly.setAttribute("points", arrowPath(ax, ay, win.x, win.y).map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" "));
+    poly.setAttribute("points", arrowPath(ax, ay, b.win.x, b.win.y).map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" "));
     poly.setAttribute("fill", "none");
-    poly.setAttribute("stroke", it.color);
+    poly.setAttribute("stroke", b.color);
     poly.setAttribute("stroke-width", "1.2");
     poly.setAttribute("stroke-linejoin", "round");
     poly.setAttribute("opacity", "0.9");
     svg.appendChild(poly);
     const dia = document.createElementNS(SVGNS, "polygon");
-    dia.setAttribute("points", diamondPoints(win.x, win.y, 4).map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" "));
-    dia.setAttribute("fill", it.color);
+    dia.setAttribute("points", diamondPoints(b.win.x, b.win.y, 4).map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" "));
+    dia.setAttribute("fill", b.color);
     svg.appendChild(dia);
     const div = document.createElement("div");
     div.className = "globe-label";
-    div.textContent = it.text;
-    div.title = it.title;
+    div.textContent = b.text;
+    div.title = b.title;
     div.style.left = `${lx}px`;
     div.style.top = `${ly}px`;
-    wireLabelDrag(pane, div, it.key);
+    div.style.background = hexToRgba(b.color, 0.65); // 35% transparent color box
+    wireLabelDrag(pane, div, b.key, { x: lx, y: ly }, { x: b.win.x, y: b.win.y });
     overlay.appendChild(div);
   }
 }

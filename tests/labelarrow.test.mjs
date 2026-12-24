@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import {
   eventKey, visibleEvents, arrowPath, diamondPoints, shapePoints, shapePrimitives, textWidth,
+  arrangeLabels, boxEdgeAnchor,
 } from "../app/static/js/labelarrow.js";
 
 let count = 0;
@@ -94,6 +95,71 @@ test("visibleEvents: null shows all, otherwise only selected keys", () => {
 test("textWidth approximates the scene's text metric", () => {
   assert.equal(textWidth("", 10), 0);
   assert.ok(Math.abs(textWidth("abcd", 10) - 21.6) < 1e-9);
+});
+
+test("boxEdgeAnchor attaches the arrow to the box border nearest the tip", () => {
+  // tip below-left of the box -> bottom-left corner area
+  const [ax, ay] = boxEdgeAnchor(100, 50, 80, 20, 60, 200);
+  assert.equal(ax, 100);
+  assert.equal(ay, 70);
+  // tip right of the box -> right edge
+  const [bx, by] = boxEdgeAnchor(100, 50, 80, 20, 300, 60);
+  assert.equal(bx, 180);
+  assert.equal(by, 60);
+  // tip inside the box -> nearest edge midpoint
+  const [cx] = boxEdgeAnchor(100, 50, 80, 20, 105, 60);
+  assert.equal(cx, 100);
+});
+
+test("arrangeLabels separates overlapping boxes and keeps free ones exactly", () => {
+  const items = [
+    { key: "a", x: 100, y: 100, w: 60, h: 16, tipX: 130, tipY: 160 },
+    { key: "b", x: 110, y: 104, w: 60, h: 16, tipX: 140, tipY: 164 }, // overlaps a
+    { key: "c", x: 400, y: 300, w: 60, h: 16, tipX: 430, tipY: 360 }, // far away
+  ];
+  const placed = arrangeLabels(items, { width: 800, height: 600 });
+  const A = placed.get("a"), B = placed.get("b"), C = placed.get("c");
+  const overlap = (p, q) =>
+    Math.min(p.x + 60, q.x + 60) - Math.max(p.x, q.x) > 0 &&
+    Math.min(p.y + 16, q.y + 16) - Math.max(p.y, q.y) > 0;
+  assert.ok(!overlap(A, B), `a and b still overlap: ${JSON.stringify(A)} ${JSON.stringify(B)}`);
+  assert.deepEqual(A, { x: 100, y: 100 }); // first label keeps its desired spot
+  assert.deepEqual(C, { x: 400, y: 300 }); // free label does not move at all
+  for (const p of [A, B, C]) {
+    assert.ok(p.x >= 0 && p.y >= 0 && p.x + 60 <= 800 && p.y + 16 <= 600);
+  }
+});
+
+test("arrangeLabels clamps boxes into the view bounds", () => {
+  const placed = arrangeLabels([{ key: "a", x: -50, y: -50, w: 60, h: 16 }], { width: 200, height: 100 });
+  const A = placed.get("a");
+  assert.ok(A.x >= 0 && A.y >= 0 && A.x + 60 <= 200 && A.y + 16 <= 100);
+});
+
+test("arrangeLabels handles a pile of coincident labels", () => {
+  const items = Array.from({ length: 6 }, (_, i) => ({ key: "k" + i, x: 200, y: 200, w: 50, h: 14, tipX: 200, tipY: 200 }));
+  const placed = arrangeLabels(items, { width: 800, height: 600 });
+  const pts = [...placed.values()];
+  for (let i = 0; i < pts.length; i++)
+    for (let j = i + 1; j < pts.length; j++) {
+      const ox = Math.min(pts[i].x + 50, pts[j].x + 50) - Math.max(pts[i].x, pts[j].x);
+      const oy = Math.min(pts[i].y + 14, pts[j].y + 14) - Math.max(pts[i].y, pts[j].y);
+      assert.ok(ox <= 0 || oy <= 0, `labels ${i}/${j} still overlap`);
+    }
+});
+
+test("arrangeLabels: fixed (dragged) labels keep their spot and block others", () => {
+  const items = [
+    { key: "dragged", x: 100, y: 100, w: 60, h: 16, tipX: 130, tipY: 160, fixed: true },
+    { key: "auto", x: 110, y: 104, w: 60, h: 16, tipX: 140, tipY: 164 },
+  ];
+  const placed = arrangeLabels(items, { width: 800, height: 600 });
+  assert.deepEqual(placed.get("dragged"), { x: 100, y: 100 }); // fixed stays
+  const B = placed.get("auto");
+  const overlap =
+    Math.min(B.x + 60, 160) - Math.max(B.x, 100) > 0 &&
+    Math.min(B.y + 16, 116) - Math.max(B.y, 100) > 0;
+  assert.ok(!overlap, "auto label must avoid the fixed one");
 });
 
 console.log(`labelarrow: ${count} tests passed`);

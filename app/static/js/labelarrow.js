@@ -103,3 +103,68 @@ export function shapePrimitives(shape, cx, cy, r, color, width) {
 export function textWidth(text, size) {
   return String(text ?? "").length * (size || 10) * 0.54;
 }
+
+// Nearest point on a label box's border to the anchor point (tx, ty) — where
+// the arrow attaches to the label. If the anchor is inside the box, the edge
+// midpoint facing it is used.
+export function boxEdgeAnchor(x, y, w, h, tx, ty) {
+  const inside = tx > x && tx < x + w && ty > y && ty < y + h;
+  if (inside) {
+    const dl = tx - x, dr = x + w - tx, dt = ty - y, db = y + h - ty;
+    const m = Math.min(dl, dr, dt, db);
+    if (m === dl) return [x, ty];
+    if (m === dr) return [x + w, ty];
+    if (m === dt) return [tx, y];
+    return [tx, y + h];
+  }
+  return [Math.max(x, Math.min(x + w, tx)), Math.max(y, Math.min(y + h, ty))];
+}
+
+// Automatic label arrangement: keep every label visible and readable by
+// placing each box on the first candidate spot that overlaps nothing already
+// placed. Candidates are the desired position (tip + user offset) first, then
+// rings of spots around the anchor tip (N/S/E/W + diagonals at growing
+// distances). Items marked `fixed` (user-dragged) keep their desired position
+// and act as obstacles for the others. Returns a Map key -> {x, y}.
+// Items: [{ key, x, y, w, h, tipX?, tipY?, fixed? }] (desired top-left).
+export function arrangeLabels(items, { width, height, pad = 2 } = {}) {
+  const placed = [];
+  const out = new Map();
+  const clampX = (x, w) => Math.max(pad, Math.min(Math.max(pad, width - w - pad), x));
+  const clampY = (y, h) => Math.max(pad, Math.min(Math.max(pad, height - h - pad), y));
+  const hits = (x, y, w, h) => placed.some((p) =>
+    Math.min(x + w, p.x + p.w) - Math.max(x, p.x) > -pad &&
+    Math.min(y + h, p.y + p.h) - Math.max(y, p.y) > -pad);
+  // fixed (user-dragged) labels are placed first so the rest flow around them
+  const ordered = [...(items || [])].sort((a, b) => (b.fixed ? 1 : 0) - (a.fixed ? 1 : 0));
+  for (const it of ordered) {
+    const w = it.w, h = it.h;
+    const desired = [clampX(it.x, w), clampY(it.y, h)];
+    let spot = desired;
+    if (!it.fixed && hits(desired[0], desired[1], w, h)) {
+      const tx = it.tipX ?? it.x, ty = it.tipY ?? it.y;
+      spot = null;
+      for (const d of [26, 52, 88, 130]) {
+        const cands = [
+          [tx - w / 2, ty - d - h],       // N (vertical stack, like the mock)
+          [tx - w / 2, ty + d],           // S
+          [tx + d, ty - h / 2],           // E
+          [tx - d - w, ty - h / 2],       // W
+          [tx + d * 0.7, ty - d * 0.7 - h],     // NE
+          [tx - d * 0.7 - w, ty - d * 0.7 - h], // NW
+          [tx + d * 0.7, ty + d * 0.7],         // SE
+          [tx - d * 0.7 - w, ty + d * 0.7],     // SW
+        ];
+        for (const c of cands) {
+          const cx = clampX(c[0], w), cy = clampY(c[1], h);
+          if (!hits(cx, cy, w, h)) { spot = [cx, cy]; break; }
+        }
+        if (spot) break;
+      }
+      if (!spot) spot = desired; // dense cluster: keep desired (best effort)
+    }
+    placed.push({ x: spot[0], y: spot[1], w, h });
+    out.set(it.key, { x: spot[0], y: spot[1] });
+  }
+  return out;
+}
