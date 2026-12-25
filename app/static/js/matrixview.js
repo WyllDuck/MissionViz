@@ -1,5 +1,5 @@
 // Labeled HTML table for std_msgs/Float64MultiArray topic values.
-import { matrixSampleAt, topicUnitsStr } from "./state.js";
+import { matrixSampleAt, topicUnitsStr, topicLabel } from "./state.js";
 
 function esc(value) {
   return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
@@ -16,7 +16,7 @@ export function matrixTableHtml(topic, t, key) {
   const rows = sample.value;
   const cols = Math.max(...rows.map((row) => row?.length || 0));
   const units = topicUnitsStr(topic, key) || "";
-  let html = `<div class="matrix-table-wrap"><table class="matrix-table" aria-label="${esc(topic.name)} matrix">`;
+  let html = `<div class="matrix-table-wrap"><table class="matrix-table" aria-label="${esc(topicLabel(topic))} matrix">`;
   html += `<thead><tr><th class="matrix-corner">${esc(units)}</th>`;
   for (let c = 0; c < cols; c++) html += `<th>${esc(sample.columnLabels[c] || `col ${c + 1}`)}</th>`;
   html += "</tr></thead><tbody>";

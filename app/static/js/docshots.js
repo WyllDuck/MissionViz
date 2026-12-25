@@ -118,7 +118,7 @@ function frameGlobeIfPresent() {
 // ParaView-style value-coloring config shared by the color shots.
 function colorBySpeed() {
   return {
-    topic: "vehicle|speed", map: "rainbow", interpolation: "rgb",
+    topic: "vehicle|/status/vehicle/speed", map: "rainbow", interpolation: "rgb",
     autoMode: "clamp", auto: true, log: false, steps: 0, showLegend: true,
   };
 }
@@ -145,8 +145,8 @@ const SHOTS = {
       {
         type: "plot",
         series: [
-          { partId: "vehicle", topicName: "position", comp: "alt" },
-          { partId: "vehicle", topicName: "speed", axis: "y1" },
+          { partId: "vehicle", topicName: "/mviz/objects/vehicle/position", comp: "alt" },
+          { partId: "vehicle", topicName: "/status/vehicle/speed", axis: "y1" },
         ],
       },
     ]);
@@ -170,9 +170,9 @@ const SHOTS = {
       {
         type: "plot3d",
         axes: [
-          { partId: "vehicle", topicName: "alt" },
-          { partId: "vehicle", topicName: "speed" },
-          { partId: "vehicle", topicName: "stage2/thrust" },
+          { partId: "vehicle", topicName: "/status/vehicle/alt" },
+          { partId: "vehicle", topicName: "/status/vehicle/speed" },
+          { partId: "vehicle", topicName: "/propulsion/vehicle/thrust" },
         ],
       },
     ]);
@@ -196,16 +196,16 @@ const SHOTS = {
       {
         type: "plot",
         series: [
-          { partId: "vehicle", topicName: "position", comp: "alt" },
-          { partId: "vehicle", topicName: "speed", axis: "y1" },
+          { partId: "vehicle", topicName: "/mviz/objects/vehicle/position", comp: "alt" },
+          { partId: "vehicle", topicName: "/status/vehicle/speed", axis: "y1" },
         ],
       },
       {
         type: "plot3d",
         axes: [
-          { partId: "vehicle", topicName: "alt" },
-          { partId: "vehicle", topicName: "speed" },
-          { partId: "vehicle", topicName: "stage2/thrust" },
+          { partId: "vehicle", topicName: "/status/vehicle/alt" },
+          { partId: "vehicle", topicName: "/status/vehicle/speed" },
+          { partId: "vehicle", topicName: "/propulsion/vehicle/thrust" },
         ],
       },
     ]);
@@ -224,7 +224,7 @@ const SHOTS = {
     hideEmptyHud();
     pauseAt(480.2);
     setGraticule(true);
-    setInfoLayer("earth|sun/elevation_deg", true);
+    setInfoLayer("earth|/environment/sun/elevation_deg", true);
     frameGlobeIfPresent();
     hideToast();
   },
@@ -364,8 +364,8 @@ const SHOTS = {
         mode: "xy",
         series: null,
         xy: {
-          x: { partId: "vehicle", topicName: "speed" },
-          y: { partId: "vehicle", topicName: "position", comp: "alt" },
+          x: { partId: "vehicle", topicName: "/status/vehicle/speed" },
+          y: { partId: "vehicle", topicName: "/mviz/objects/vehicle/position", comp: "alt" },
         },
       },
     ]);
@@ -380,7 +380,7 @@ const SHOTS = {
       { type: "globe" },
       {
         type: "plot",
-        series: [{ partId: "vehicle", topicName: "position", comp: "alt" }],
+        series: [{ partId: "vehicle", topicName: "/mviz/objects/vehicle/position", comp: "alt" }],
         colorBy: colorBySpeed(),
       },
     ]);
@@ -396,8 +396,8 @@ const SHOTS = {
       {
         type: "plot",
         series: [
-          { partId: "vehicle", topicName: "position", comp: "alt" },
-          { partId: "vehicle", topicName: "speed", axis: "y1" },
+          { partId: "vehicle", topicName: "/mviz/objects/vehicle/position", comp: "alt" },
+          { partId: "vehicle", topicName: "/status/vehicle/speed", axis: "y1" },
         ],
       },
     ]);
@@ -417,9 +417,9 @@ const SHOTS = {
       {
         type: "plot3d",
         axes: [
-          { partId: "vehicle", topicName: "alt" },
-          { partId: "vehicle", topicName: "speed" },
-          { partId: "vehicle", topicName: "stage2/thrust" },
+          { partId: "vehicle", topicName: "/status/vehicle/alt" },
+          { partId: "vehicle", topicName: "/status/vehicle/speed" },
+          { partId: "vehicle", topicName: "/propulsion/vehicle/thrust" },
         ],
         showEvents: true,
         colorBy: colorBySpeed(),
@@ -436,9 +436,9 @@ const SHOTS = {
       {
         type: "plot3d",
         axes: [
-          { partId: "vehicle", topicName: "alt" },
-          { partId: "vehicle", topicName: "speed" },
-          { partId: "vehicle", topicName: "stage2/thrust" },
+          { partId: "vehicle", topicName: "/status/vehicle/alt" },
+          { partId: "vehicle", topicName: "/status/vehicle/speed" },
+          { partId: "vehicle", topicName: "/propulsion/vehicle/thrust" },
         ],
       },
     ]);
@@ -461,7 +461,7 @@ const SHOTS = {
     state.contracted = new Set(state.rec.parts.filter((p) => p.id !== "vehicle").map((p) => p.id));
     localStorage.setItem("mviz-collapsed", JSON.stringify([...state.contracted]));
     renderTimelineRows();
-    for (const key of ["vehicle|alt", "vehicle|speed", "vehicle|stage2/thrust"]) toggleTopicCircle(key);
+    for (const key of ["vehicle|/status/vehicle/alt", "vehicle|/status/vehicle/speed", "vehicle|/propulsion/vehicle/thrust"]) toggleTopicCircle(key);
     state.timeSel = { t0: 460, t1: 520, name: "kick stage burn" };
     renderTimeSel();
     const row = document.querySelector('.tl-row.part[data-part="vehicle"]');
@@ -476,7 +476,7 @@ const SHOTS = {
   // awaited so the capture never shows the loading placeholder.
   "timeline-message": async () => {
     baseline();
-    const topic = findTopic("vehicle", "speed");
+    const topic = findTopic("vehicle", "/status/vehicle/speed");
     const index = Math.min(30, topic.series.t.length - 1);
     const t = topic.series.t[index]; // exact recorded sample time
     pauseAt(t); // playhead sits ON the chosen sample
@@ -484,14 +484,14 @@ const SHOTS = {
     // highlighted dot, the playhead, and the inspector all agree on t
     setTView(Math.max(0, t - 5), Math.min(state.rec.duration_s, t + 5));
     const m = await import("./messageinspect.js");
-    await m.selectMessage("vehicle", "speed", t, index);
+    await m.selectMessage("vehicle", "/status/vehicle/speed", t, index);
     await waitFor(() => {
       const el = document.getElementById("message-text");
       return el && el.value && !el.value.startsWith("Loading") && el.value.includes("data:");
     });
     // scroll the real topic row (with its highlighted selected dot) into view,
     // centered in the timeline, so row + dot + inspector are visible together
-    const row = document.querySelector('.tl-row.topic[data-topic="vehicle|speed"]');
+    const row = document.querySelector('.tl-row.topic[data-topic="vehicle|/status/vehicle/speed"]');
     if (row) row.scrollIntoView({ block: "center" });
     pauseAt(t); // re-assert the paused state at the same t; does not reset scroll
     frameGlobeIfPresent();
@@ -529,7 +529,7 @@ const SHOTS = {
   "matrix-table": async () => {
     baseline();
     pauseAt(480.2);
-    setInspector({ kind: "topic", partId: "vehicle", topicName: "aero/Cd" });
+    setInspector({ kind: "topic", partId: "vehicle", topicName: "/aero/vehicle/Cd" });
     hideToast();
   },
 
@@ -543,7 +543,7 @@ const SHOTS = {
     hideEmptyHud(); // the empty HUD chip would cover the first raw-text lines
     pauseAt(480.2);
     const m = await import("./topicinspect.js");
-    m.openTopicInspector("vehicle", "ephemeris");
+    m.openTopicInspector("vehicle", "/ephemeris/vehicle");
     await waitFor(() => {
       const p = state.panes.find((x) => x.type === "raw");
       return p && p.rawText && p.rawText.includes("EphemerisSample");
@@ -581,7 +581,7 @@ const SHOTS = {
       { type: "globe" },
       {
         type: "plot",
-        series: [{ partId: "vehicle", topicName: "position", comp: "alt" }],
+        series: [{ partId: "vehicle", topicName: "/mviz/objects/vehicle/position", comp: "alt" }],
         colorBy: colorBySpeed(),
       },
     ]);
@@ -619,10 +619,10 @@ const SHOTS = {
   // both filled at the paused capture time T+480.2 s.
   "pins-hud": async () => {
     baseline();
-    state.pinned = new Set(["vehicle|alt", "vehicle|speed", "electronics_bay|power/consumption"]);
+    state.pinned = new Set(["vehicle|/status/vehicle/alt", "vehicle|/status/vehicle/speed", "electronics_bay|/electrical/electronics_bay/power_consumption"]);
     localStorage.setItem("mviz-pins", JSON.stringify([...state.pinned]));
     renderPinned();
-    state.hudTopics = ["vehicle|alt", "vehicle|speed"];
+    state.hudTopics = ["vehicle|/status/vehicle/alt", "vehicle|/status/vehicle/speed"];
     localStorage.setItem("mviz-hud", JSON.stringify(state.hudTopics));
     renderHudTopics();
     pauseAt(480.2);

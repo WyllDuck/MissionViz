@@ -2,7 +2,7 @@
 
 This guide explains the current MissionViz codebase: the FastAPI/rosbags backend, the ROS1 recording schema, the binary series protocol, the browser ES-module architecture, and the test/CI contracts. It is intended for developers adding importers, view tools, API behavior, or frontend features.
 
-For end-user workflows, see the [User Guide](user-guide.md). The normative recording-format notes are in [`schema-v2-bag.md`](schema-v2-bag.md) (current) and [`schema-v1-bag.md`](schema-v1-bag.md) (legacy), and the human-readable requirements-to-test mapping is in [`requirements.md`](requirements.md).
+For end-user workflows, see the [User Guide](user-guide.md). The normative recording-format reference is [`schema-v3-bag.md`](schema-v3-bag.md) (current, object-based schema 3.0-bag); [`schema-v2-bag.md`](schema-v2-bag.md) and [`schema-v1-bag.md`](schema-v1-bag.md) are **LEGACY (superseded)** — legacy part-based bags are refused (clean break). The human-readable requirements-to-test mapping is in [`requirements.md`](requirements.md).
 
 ## Contents
 
@@ -23,7 +23,7 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 ├── AGENTS.md                         # compressed project context and hard-won gotchas
 ├── .github/workflows/ci.yml          # pytest matrix, JS checks/unit tests, Chromium workflows, image build
 ├── missionviz_msgs/                  # core ROS1 schema, reader, and producer APIs
-│   ├── msg/*.msg                     # RecordingMeta, Part, Model, Segment, TopicInfo, Event
+│   ├── msg/*.msg                     # RecordingMeta, Segment, Event, TopicInfo, EphemerisSample, RelativeState, Object, TopicList (Part/Model removed in schema 3.0)
 │   ├── types.py                      # rosbags TypeStore registration and type-name conversion
 │   ├── rosbag.py                     # append-style Rosbag builder; atomic publish
 │   ├── bagio.py                      # dict-style write_bag wrapper and kind/type mappings
@@ -61,6 +61,7 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 │           ├── watch.js/reload.js    # SSE/manual reload and in-place data swap
 │           ├── exportpane.js         # PNG/JPG/CSV + 2D SVG + current-view 3D vector SVG
 │           ├── ctxmenu.js/theme.js/activitybar.js
+│           ├── console.js              # permanent rightmost Console tab: catalog parse_errors + error-count badge
 │           ├── timeutil.js/cammath.js/yaml.js  # pure, node-tested helpers
 │           ├── package.json          # {"type":"module"} for node --check
 │           └── plotting_tools/
@@ -87,6 +88,7 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 │   └── requirements-docimages.txt    # pinned Playwright/Chromium + Pillow
 ├── tests/
 │   ├── test_api.py                   # FastAPI TestClient and bag/wire/reload tests
+│   ├── test_objects_schema.py        # schema-3.0 object model: round trip, connections, parse errors, legacy refusal
 │   ├── test_ui_contract.py           # source/DOM/CSS/export/route/packaging contracts
 │   ├── test_matrix_raw_topics.py     # matrix round trips and raw-message routes
 │   ├── test_matrix_raw_frontend.py   # matrix/raw frontend and CI contracts
@@ -112,7 +114,8 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
     ├── user-guide.md                 # stable landing page, quick start, legacy anchors
     ├── developer-guide.md            # architecture, API, data model, and CI
     ├── images/                       # real UI captures referenced across the guide; CI-recomputed
-    ├── schema-v2-bag.md / schema-v1-bag.md            # current/legacy recording formats
+    ├── schema-v3-bag.md               # CURRENT recording format (object-based schema 3.0-bag)
+    ├── schema-v2-bag.md / schema-v1-bag.md  # LEGACY (superseded; legacy bags are refused)
     ├── requirements.md               # requirements-to-test mapping
     ├── wiki/                         # 12 task pages + trajectory/TF/compact-time deep dives
     ├── feature-status.md             # implemented features and known limitations
@@ -136,14 +139,19 @@ The browser initially fetches the catalog and then all topic series in chunks of
 
 ## 2. Data model and recording production
 
-### 2.1 ROS1 bag schemas v1.0-bag and v2.0-bag
+### 2.1 ROS1 bag schema 3.0-bag (object-based)
 
-A recording is one **ROS1 v2.0 `.bag`** (`#ROSBAG V2.0`, normally lz4-compressed chunks), read and written with the pure-Python [`rosbags`](https://pypi.org/project/rosbags/) library. No ROS installation is required. The catalog reports `schema_version: "2.0-bag"` when trajectory/TF topics are present and `"1.0-bag"` otherwise. The version is derived from topic types so existing metadata ROS definitions and old bag MD5s remain unchanged.
+A recording is one **ROS1 v2.0 `.bag`** (`#ROSBAG V2.0`, normally lz4-compressed chunks), read and written with the pure-Python [`rosbags`](https://pypi.org/project/rosbags/) library. No ROS installation is required. The current format is **schema 3.0-bag** (object-based) — a **clean break** from the legacy part-based schemas 1.0/2.0, which are **refused** with a clear error (the `/mviz/meta` connection md5 no longer matches the current `RecordingMeta` definition, or `/mviz/objects` is missing). The normative format reference is [schema v3.0-bag](schema-v3-bag.md); [schema v2.0-bag](schema-v2-bag.md) and [schema v1.0-bag](schema-v1-bag.md) are LEGACY (superseded).
 
 ```text
-/mviz/meta                 missionviz_msgs/RecordingMeta  (latched catalog)
+/mviz/meta                 missionviz_msgs/RecordingMeta  (LATCHED catalog: name, epoch,
+                           duration_s, segments[], topics[] TopicInfo — FLAT list)
 /mviz/events               missionviz_msgs/Event          (one message per event)
-/mviz/<part>/<topic>       typed series messages
+/mviz/objects              missionviz_msgs/Object         (TIME SERIES of object snapshots)
+/mviz/objects/<id>/topics  missionviz_msgs/TopicList      (per-object connected topic paths)
+/mviz/objects/<id>/position  VIRTUAL topic served by the reader (snapshot position)
+<free-form path>           typed data series under their OWN structure (e.g.
+                           /telecom/link_quality) — NEVER under /mviz/ (reserved)
 ```
 
 | Display kind | ROS1 type | Server wire columns | Browser series shape |
@@ -158,22 +166,24 @@ A recording is one **ROS1 v2.0 `.bag`** (`#ROSBAG V2.0`, normally lz4-compressed
 
 ROS quaternion messages store `(x,y,z,w)`. `BagRecording.read_window()` deliberately writes **w-first** columns, and `api.js` converts them to frontend rows in `[w,x,y,z]` order (`series.q` for legacy topics and `series.orientation` for `RelativeState`). Code that consumes quaternion topics must not assume `series.v`.
 
-Matrix topics use the standard ROS `std_msgs/Float64MultiArray`, with exactly two layout dimensions and row-major data. `missionviz_msgs/matrix.py` validates the layout and stores optional per-row/per-column names as namespaced JSON in the two ROS dimension-label strings (`mviz-row-labels:` and `mviz-column-labels:`), so other ROS consumers can ignore the labels and read the numeric payload normally. Matrix windows use a JSON envelope rather than flat binary columns; decimation selects whole matrices and applies identical indices to values and labels. See [schema v2.0-bag](schema-v2-bag.md#matrix-constants-std_msgsfloat64multiarray) for the exact convention and producer example.
+Matrix topics use the standard ROS `std_msgs/Float64MultiArray`, with exactly two layout dimensions and row-major data. `missionviz_msgs/matrix.py` validates the layout and stores optional per-row/per-column names as namespaced JSON in the two ROS dimension-label strings (`mviz-row-labels:` and `mviz-column-labels:`), so other ROS consumers can ignore the labels and read the numeric payload normally. Matrix windows use a JSON envelope rather than flat binary columns; decimation selects whole matrices and applies identical indices to values and labels. See [schema v3.0-bag](schema-v3-bag.md#data-topics) for the exact convention and producer example.
 
-Schema-2 string metadata travels in the binary header's `string_columns` object and is decimated with the same sample indices as the numeric columns. Absolute ECEF vectors map directly to Cesium; ICRF/TEME vectors are rotated at each sample time. See [schema v2.0-bag](schema-v2-bag.md) for exact fields, covariance layout, and producer examples.
+Schema-2 string metadata travels in the binary header's `string_columns` object and is decimated with the same sample indices as the numeric columns. Absolute ECEF vectors map directly to Cesium; ICRF/TEME vectors are rotated at each sample time. See [schema v3.0-bag](schema-v3-bag.md) for exact fields, covariance layout, and producer examples.
 
 ### 2.2 `missionviz_msgs` definitions
 
 | Message | Important fields |
 |---|---|
-| `RecordingMeta` | `header`, `name`, ISO-8601 UTC `epoch`, `duration_s`, `Part[] parts`, `Segment[] segments`, `TopicInfo[] topics` |
-| `Part` | `id`, `label`, `parent` (empty for root), `born`, `died` (`-1` means alive), `Model model` |
-| `Model` | `kind` (`rocket`, `satellite`, `fairing`, `boat`, `building`, or empty), dimensions, `panel_span`, `deck_height`, `antenna`, `engines`, `fins`, `legs` |
+| `RecordingMeta` | `header`, `name`, ISO-8601 UTC `epoch`, `duration_s`, `Segment[] segments`, `TopicInfo[] topics` — FLAT topic catalog, no part ownership (latched on `/mviz/meta`) |
+| `Object` | `header`, `id`, `label`, `parent` (OBJECT tree, not the TF tree), `state` (`STATE_ACTIVE=0` / `STATE_DEACTIVATED=1`), `position_kind` (`POSITION_NONE=0` abstract / `POSITION_EPHEMERIS=1` / `POSITION_RELATIVE=2`), `ephemeris`, `relative`, `has_geometry`, `geometry` (`visualization_msgs/Marker`) — time series of snapshots on `/mviz/objects` |
+| `TopicList` | `header`, `string[] topics` — connected topic paths, on the reserved per-object subtopic `/mviz/objects/<id>/topics` |
 | `Segment` | `name`, `t_start`, `t_end`; intervals may overlap |
-| `TopicInfo` | full `topic`, `part_id`, relative `name`, `ros_type`, `units`, `frame`, `t_start`, `t_end`, `const`, `interp`, `max_points` |
-| `Event` | `header`, convenience `t`, `name`, `kind`, optional `payload_json`, optional location: `position_kind` (0 none / 1 ephemeris / 2 relative) + `ephemeris` / `relative` fields — old v1 bags without these fields still load (fallback typestore) |
+| `TopicInfo` | full `topic` path, display `name`, `ros_type`, `units`, `frame`, `t_start`, `t_end`, `const`, `interp`, `max_points` — NO `part_id` (flat list) |
+| `Event` | `header`, convenience `t`, `name`, `kind`, optional `payload_json`, optional location: `position_kind` (0 none / 1 ephemeris / 2 relative) + `ephemeris` / `relative` fields |
 | `EphemerisSample` | absolute `position`/`velocity`/`acceleration`, `frame`, `time_system`, `center_body`, `propagator`, `object_id` |
 | `RelativeState` | `reference_id`, `target_id`, `frame_type`, local `position`/`velocity`, relative `orientation`, `angular_velocity`, `covariance` |
+
+`Part.msg` and `Model.msg` were **deleted** in the schema-3.0 clean break; object geometry now travels as an RViz-style `visualization_msgs/Marker` inside `Object` snapshots. See [schema v3.0-bag](schema-v3-bag.md) for the full field reference, constants, and parse-error policy.
 
 `missionviz_msgs/types.py` registers the custom `.msg` files into a `Stores.ROS1_NOETIC` TypeStore. `cdr()` converts ROS1 names such as `std_msgs/Float64` to rosbags' internal `std_msgs/msg/Float64`; `ros1()` performs the reverse conversion for on-disk names.
 
@@ -183,37 +193,52 @@ Schema-2 string metadata travels in the binary header's `string_columns` object 
 
 ```json
 {
-  "schema_version": "2.0-bag",
+  "schema_version": "3.0-bag",
   "name": "invented-ascent-multipart",
   "epoch": "2026-01-01T08:30:00Z",
   "duration_s": 6000.0,
   "events": [{"t": 12.0, "name": "liftoff", "kind": "imported"}],
   "segments": [{"name": "ascent", "t_start": 0.0, "t_end": 520.0}],
-  "parts": [{
+  "topics": [{
+    "path": "/telecom/link_quality",
+    "name": "link_quality",
+    "type": "scalar",
+    "ros_type": "std_msgs/Float64",
+    "units": "dB",
+    "frame": "",
+    "t_start": 0.0,
+    "t_end": 6000.0,
+    "const": false,
+    "interp": "",
+    "max_points": 2000
+  }],
+  "objects": [{
     "id": "vehicle",
-    "label": "Vehicle",
+    "label": "Vehicle (stage 2)",
     "parent": null,
     "born": 0.0,
     "died": null,
-    "model": {"kind": "rocket", "body_length": 10.0},
-    "topics": [{
-      "name": "speed",
-      "path": "/mviz/vehicle/speed",
-      "type": "scalar",
-      "ros_type": "std_msgs/Float64",
-      "units": "m/s",
-      "frame": "",
-      "t_start": 0.0,
-      "t_end": 6000.0,
-      "const": false,
-      "interp": "",
-      "max_points": 2000
-    }]
-  }]
+    "state": "active",
+    "abstract": false,
+    "position_type": "ephemeris",
+    "position_topic": "/mviz/objects/vehicle/position",
+    "position_t_start": 0.0,
+    "position_t_end": 6000.0,
+    "geometry": {
+      "type": 3, "type_name": "cylinder",
+      "scale": [5.0, 5.0, 20.0],
+      "color": [0.75, 0.75, 0.75, 1.0],
+      "mesh_resource": "",
+      "pose": {"position": [0.0, 0.0, 0.0], "orientation": [1.0, 0.0, 0.0, 0.0]}
+    },
+    "topics": ["/propulsion/vehicle/thrust", "/telecom/link_quality"],
+    "connections": {"t": [0.0], "topics": [["/propulsion/vehicle/thrust", "/telecom/link_quality"]]}
+  }],
+  "parse_errors": []
 }
 ```
 
-`died: null` represents a part still alive at the end; `model: null` represents no model. Position units may be returned as a list when the metadata contains comma-separated units. Topic `t_start`/`t_end` bound the series lifetime and are also used to clamp following and sampling at the edges.
+`topics[]` is the **flat** catalog (the full `path` is the identity; no part ownership). `objects[]` carries the object tree (`parent`), lifetime (`born`/`died`; `died: null` = still alive), `state` (`active`/`deactivated`), `abstract` (no position), the virtual `position_topic`, `geometry` (the Marker dict; `null` = none), the connected `topics` (union over time, in catalog order) and the `connections` time series. A topic path may appear in several objects' `topics` (shared topics → repeated timeline rows). `parse_errors[]` lists user errors found in the bag as plain-text lines (the offending info is ignored, never corrected) — shown in the permanent Console tab. Position units may be returned as a list when the metadata contains comma-separated units. Topic `t_start`/`t_end` bound the series lifetime and are also used to clamp following and sampling at the edges.
 
 ### 2.4 Time, sparse data, and constants
 
@@ -240,7 +265,17 @@ with Rosbag("data/recordings/mission.bag", epoch="2026-01-01T00:00:00Z") as bag:
             "epoch": "2026-01-01T00:00:00Z",
             "duration_s": 600.0,
             # Replace these with your recording's catalog entries.
-            "parts": [], "segments": [], "topics": [],
+            "segments": [],
+            "topics": [
+                {"topic": "/propulsion/vehicle/thrust", "name": "thrust",
+                 "ros_type": "std_msgs/Float64", "units": "N", "frame": "",
+                 "t_start": 0.0, "t_end": 2.0, "const": False,
+                 "max_points": 0, "interp": ""},
+                {"topic": "/aero/vehicle/Cd", "name": "Cd",
+                 "ros_type": "std_msgs/Float64MultiArray", "units": "", "frame": "body",
+                 "t_start": 0.0, "t_end": 0.0, "const": True,
+                 "max_points": 0, "interp": ""},
+            ],
         },
     )
     bag.append(
@@ -248,12 +283,27 @@ with Rosbag("data/recordings/mission.bag", epoch="2026-01-01T00:00:00Z") as bag:
         msg_type="missionviz_msgs/Event",
         fields={"t": 12.0, "name": "liftoff", "kind": "imported", "payload_json": "{}"},
     )
+    # Objects are snapshot time series on /mviz/objects (REQUIRED: a bag
+    # without /mviz/objects is refused as a legacy schema).
+    bag.append(
+        "/mviz/objects", t=0.0,
+        msg_type="missionviz_msgs/Object",
+        fields={"id": "vehicle", "label": "Vehicle", "parent": "",
+                "state": 0, "position_kind": 0},
+    )
+    # Topic membership via the reserved per-object subtopic.
+    bag.append(
+        "/mviz/objects/vehicle/topics", t=0.0,
+        msg_type="missionviz_msgs/TopicList",
+        fields={"topics": ["/propulsion/vehicle/thrust"]},
+    )
+    # Data topics live under their OWN structure, never under /mviz/.
     bag.append_series(
-        "/mviz/vehicle/speed", "std_msgs/Float64",
+        "/propulsion/vehicle/thrust", "std_msgs/Float64",
         t=[0.0, 1.0, 2.0], v=[0.0, 10.0, 25.0],
     )
     bag.append_series(
-        "/mviz/vehicle/aero/Cd", "std_msgs/Float64MultiArray",
+        "/aero/vehicle/Cd", "std_msgs/Float64MultiArray",
         t=[0.0],
         v=[[[0.32, 0.01, 0.0], [0.01, 0.28, 0.02], [0.0, 0.02, 0.24]]],
         row_labels=[["x", "y", "z"]], column_labels=[["x", "y", "z"]],
@@ -266,7 +316,7 @@ For `Float64MultiArray`, `append_series()` accepts one vector/matrix (broadcast 
 
 `append()` also accepts a ready-made rosbags message object through `msg=`. Nested plain dictionaries are recursively converted by `build_msg()`. A topic cannot be registered with two different message types.
 
-The builder writes to `<path>.tmp`, closes the writer/index, and publishes with `os.replace()` only when the context exits successfully. A failed context removes the temporary file. This atomic publish is required for the disk watcher: readers should never observe a partially written bag. `missionviz_msgs.bagio.write_bag(path, rec_dict)` is the convenience wrapper for an already assembled recording dictionary; it writes metadata, events, and each topic series through the same builder.
+The builder writes to `<path>.tmp`, closes the writer/index, and publishes with `os.replace()` only when the context exits successfully. A failed context removes the temporary file. This atomic publish is required for the disk watcher: readers should never observe a partially written bag. `missionviz_msgs.bagio.write_bag(path, rec_dict)` is the convenience wrapper for an already assembled recording dictionary; it writes metadata, events, object snapshots and topic connections, and each topic series through the same builder. See [schema v3.0-bag](schema-v3-bag.md#producer-example) for a complete `write_bag` recording-dict example.
 
 ## 3. Server and API reference
 
@@ -274,9 +324,9 @@ The routes live in `app/main.py`; parsing/windowing is in `app/bagstore.py`; wir
 
 | Method and path | Inputs | Response and behavior |
 |---|---|---|
-| `GET /api/recording` | none | Typed catalog JSON: schema/name/epoch/duration, events, segments, and `parts[].topics[]` metadata, **without series**. |
-| `GET /api/meta` | none | `{name, epoch, duration_s, bag, n_parts, n_topics, n_events}`. |
-| `GET /api/topics/{path:path}` | `t0=0`, optional `t1`, `max_points=2000` | One windowed topic. Numeric types return `application/octet-stream` binary columns; String and matrix return JSON. Unknown/unsupported topics return 404. |
+| `GET /api/recording` | none | Typed catalog JSON: schema/name/epoch/duration, events, segments, flat `topics[]`, `objects[]` (object tree, lifetime, geometry, connected topics + connections series, virtual `position_topic`), and `parse_errors[]`, **without series**. |
+| `GET /api/meta` | none | `{name, epoch, duration_s, bag, n_objects, n_topics, n_events, n_errors}`. |
+| `GET /api/topics/{path:path}` | `t0=0`, optional `t1`, `max_points=2000` | One windowed topic. Numeric types return `application/octet-stream` binary columns; String and matrix return JSON. Also serves VIRTUAL object position topics `/mviz/objects/<id>/position` (from the Object snapshots). Unknown/unsupported topics return 404. |
 | `GET /api/topic-text/{path:path}` | none | `{topic, ros_type, count, text}` with every undecimated message and all nested fields in deterministic rostopic-echo-like text. Used by raw inspector tabs. |
 | `GET /api/topic-message/{path:path}?t=<s>` | finite bag time `t` | One complete message whose timestamp matches within 1.1 µs, including its actual `t` and full `text`; 404 when no sample matches. Used by single-message timeline selection. |
 | `GET /api/recording/bag` | none | `FileResponse` for the active `.bag`, with its filename. |
@@ -289,9 +339,10 @@ Example requests:
 
 ```bash
 curl -s http://127.0.0.1:8000/api/meta
-curl -s 'http://127.0.0.1:8000/api/topics/mviz/vehicle/position?t0=0&t1=600&max_points=2000' -o position.bin
-curl -s 'http://127.0.0.1:8000/api/topic-text/mviz/vehicle/aero/Cd'
-curl -s 'http://127.0.0.1:8000/api/topic-message/mviz/vehicle/speed?t=3.0'
+curl -s 'http://127.0.0.1:8000/api/topics/mviz/objects/vehicle/position?t0=0&t1=600&max_points=2000' -o position.bin
+curl -s 'http://127.0.0.1:8000/api/topics/telecom/link_quality?t0=0&t1=600' -o link.bin
+curl -s 'http://127.0.0.1:8000/api/topic-text/aero/vehicle/Cd'
+curl -s 'http://127.0.0.1:8000/api/topic-message/propulsion/vehicle/thrust?t=3.0'
 curl -s -X POST --data-binary @data/recordings/invented-ascent-multipart.bag \
   'http://127.0.0.1:8000/api/recording?filename=invented-ascent-multipart.bag'
 ```
@@ -322,7 +373,7 @@ The header has this form:
 
 ```json
 {
-  "topic": "/mviz/vehicle/position",
+  "topic": "/gps/vehicle/fix",
   "ros_type": "sensor_msgs/NavSatFix",
   "encoding": "bin",
   "count": 2000,
@@ -343,22 +394,27 @@ Responses carry an ETag derived from the bag MD5 and window key, plus `Cache-Con
 
 ### 3.3 Reload diffs and SSE watcher
 
-`BagRecording.diff(other)` compares catalog topic paths and bag-index message counts. A typical payload is:
+`BagRecording.diff(other)` compares catalog topic paths, object ids/lifetimes, and bag-index message counts. A typical payload is:
 
 ```json
 {
   "type": "bag",
   "changed": true,
-  "added_topics": ["/mviz/vehicle/new_topic"],
+  "added_topics": ["/propulsion/vehicle/new_topic"],
   "removed_topics": [],
   "changed_topics": [{
-    "topic": "/mviz/vehicle/speed",
+    "topic": "/propulsion/vehicle/thrust",
     "t0": [0.0, 0.0],
     "t1": [500.0, 600.0],
     "count": [100, 120]
   }],
+  "added_objects": [],
+  "removed_objects": [],
+  "changed_objects": [],
   "duration_s": [500.0, 600.0],
+  "schema_version": ["3.0-bag", "3.0-bag"],
   "n_events": [8, 9],
+  "n_errors": [0, 0],
   "bag": "mission.bag",
   "bag_md5": "..."
 }
@@ -395,6 +451,7 @@ data: {"type":"bag", ...}
 | `watch.js`, `reload.js` | Manual/auto refresh, diff toast/status, catalog+series reload and in-place state reconciliation |
 | `exportpane.js` | Light-theme canvas image export on white, CSV rows, transparent 2D SVG, and forced-redraw transparent current-scene 3D vector SVG; restores the user's theme synchronously |
 | `ctxmenu.js`, `theme.js`, `activitybar.js` | Context menus, System/Light/Dark preference with live OS updates, export-time theme helpers, bright bag status pill |
+| `console.js` | Permanent rightmost **Console** view tab (non-closable, excluded from tab/YAML persistence): shows `catalog.parse_errors` as plain text with an error-count badge |
 | `plotting_tools/rawtopic/rawtopic.js` | `RawTopicTool`: full undecimated ROS text with stale-request protection, Refresh, Download .txt, and its own inspector props |
 | `timeutil.js`, `cammath.js`, `yaml.js` | Pure helpers for axis steps/markers, camera offset math, and YAML serialization/parsing |
 | `timeline_map.js` | Pure compact-period normalization/mapping, cache signatures, finite seek/click decisions, compact-safe centering, wall-clock throttle, playhead/span geometry, and single-message selection matching |
@@ -406,7 +463,7 @@ data: {"type":"bag", ...}
 
 `state.js` deliberately uses a shared mutable object rather than a reactive framework. Important fields include `rec`, `epoch`, `panes`, `tabs`/`activeTab`, `currentT`, `tView`, `timeSel`, `selection`, `topicSel`/`topicSelAnchor`, `messageSel` (exactly one ROS sample), `pinned`, `overrides`, `partVis`, `trace`, `infoLayers`, `evOrder`/`evStyle`, `hudTopics`, `inspector`, `themePref` versus effective `theme`, and playback/base-map preferences. Raw panes persist only `rawTopic: {partId, topicName}`; fetched `rawText`/`rawMeta` are runtime data and are never serialized.
 
-`state.panes` is always the **active tab's array**. Tab switching re-points that reference; modules should mutate the array in place rather than replacing it casually. Topic identity in selection/pin/override structures is generally `partId|topicName`, while the recording path is `/mviz/<part>/<topic>`.
+`state.panes` is always the **active tab's array**. Tab switching re-points that reference; modules should mutate the array in place rather than replacing it casually. Topic identity in selection/pin/override structures is generally `partId|topicName` (the browser adapter `adaptCatalog` maps the schema-3.0 object catalog onto the internal part-shaped model: `rec.parts` = objects, `part.topics` = intrinsic position topic first + connected topics, `topic.name` = full path, `topic.label` = display name), while the recording path is the topic's full free-form path (data topics never live under `/mviz/`).
 
 Browser preferences are persisted under `mviz-*` keys, including `mviz-tabs`, `mviz-pins`, `mviz-props`, `mviz-mode`, `mviz-theme`, `mviz-basemap`, `mviz-buildings`, `mviz-layers`, `mviz-compact`, `mviz-density`, `mviz-search`, `mviz-evorder`, `mviz-evstyle`, `mviz-ned`, `mviz-autorefresh`, and HUD keys. These are browser-local UI preferences, not changes to the recording. Persistence is not universal: `partVis` and trace toggles are session-only; rate, graticule/terrain, timeline visibility, event collapse, HUD expansion, current selections/time, and 3D rotation/zoom are not generally persisted; manual floating move/resize has caveats. The bottom theme toggle pins an explicit effective Light/Dark choice and leaves System mode.
 
@@ -523,6 +580,7 @@ done
 | Suite | Coverage |
 |---|---|
 | `tests/test_api.py` | Catalog shape and demo invariants; meta/index routes; NavSatFix and quaternion binary columns; scalar step/const behavior; orbit/lifetimes; unknown-topic 404; window clamping/decimation; ETag/304; text/event envelopes; SSE; bag download; valid/invalid upload; append-builder round trip; reload diff; watcher file-change detection |
+| `tests/test_objects_schema.py` | Schema-3.0 object model: writer→reader round trip, object-tree validation (unknown parents/cycles), shared topic connections, virtual position topics, reactivation, parse-error reporting (offending info ignored), legacy-schema refusal |
 | `tests/test_matrix_raw_topics.py` | Standard Float64MultiArray producer/reader round trips, broadcasting and labels, ragged/per-sample matrices, strict JSON numbers, matrix window decimation, full-topic text, exact single-message lookup, demo 3×3 `aero/Cd`/`aero/Cm` metadata, and six-raw/four-loaded `electronics_bay/status` messages |
 | `tests/test_matrix_raw_frontend.py` | Matrix/raw module wiring, raw-route contracts, raw-topic-only persistence, non-scalar plot rejection, and Node-suite execution |
 | `tests/test_theme_export.py` | System preference and live OS changes, explicit overrides, same-turn export restoration, white raster compositing, transparent SVG, and Cesium capture-state restoration |

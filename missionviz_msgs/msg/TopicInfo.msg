@@ -1,9 +1,11 @@
 # Catalog entry for one topic (carried latched inside RecordingMeta, so
 # `rostopic list`/`rostopic info`-style metadata rides with the bag itself).
-string topic           # full topic path, e.g. /mviz/vehicle/stage2/thrust
-string part_id         # owning part
-string name            # topic name relative to the part, e.g. stage2/thrust
-string ros_type        # ROS1 message type, e.g. sensor_msgs/NavSatFix
+# Topics live under their OWN structure (e.g. /telecom/link_quality,
+# /propulsion/thrust) — the path does not assign ownership; objects connect
+# to topics via /mviz/objects/<id>/topics (missionviz_msgs/TopicList).
+string topic           # full topic path, e.g. /telecom/link_quality
+string name            # display name, e.g. link_quality
+string ros_type        # ROS1 message type, e.g. std_msgs/Float64
 string units           # "" or unit; position uses "deg,deg,m"
 string frame           # "" | LLA | body | ...
 float64 t_start        # s since epoch

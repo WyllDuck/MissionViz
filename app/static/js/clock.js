@@ -1,4 +1,4 @@
-import { state, globePanes, findTopic, topicKey, topicValueAt, topicValueLines } from './state.js';
+import { state, globePanes, findTopic, topicKey, topicValueAt, topicValueLines, topicLabel } from './state.js';
 import { updateInfoLayers, drawNED, updateLabelOverlay } from './plotting_tools/mapview/view3d.js';
 import { updatePinnedValues, toggleSidebar } from './settings.js';
 import { followTick, followNow } from './selection.js';
@@ -182,7 +182,8 @@ function renderHudTopics() {
   tbl.innerHTML = "";
   state.hudRows = [];
   for (const key of state.hudTopics) {
-    const [partId, name] = key.split("|");
+    const sep = key.indexOf("|");
+    const partId = key.slice(0, sep), name = key.slice(sep + 1);
     const topic = findTopic(partId, name);
     if (!topic) continue;
     const tb = document.createElement("tbody");
@@ -210,7 +211,7 @@ function updateHudTopicValues(t) {
     r.tbody.innerHTML = rows
       .map(
         (ln, i) =>
-          `<tr><td class="ht-name">${i === 0 ? r.key : ln.name}</td><td class="ht-val">${ln.value}</td><td class="ht-unit">${ln.unit}</td></tr>`
+          `<tr><td class="ht-name" title="${r.key}">${i === 0 ? topicLabel(topic) : ln.name}</td><td class="ht-val">${ln.value}</td><td class="ht-unit">${ln.unit}</td></tr>`
       )
       .join("");
   }

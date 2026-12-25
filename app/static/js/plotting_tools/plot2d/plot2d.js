@@ -1,4 +1,4 @@
-import { state, findTopic, topicKey, topicColor, topicUnitsStr, sampleIndexAt, cssVar, hexToRgba, isPositionTopic, visibleEvents, eventKey } from '../../state.js';
+import { state, findTopic, topicKey, topicColor, topicUnitsStr, sampleIndexAt, cssVar, hexToRgba, isPositionTopic, visibleEvents, eventKey, topicLabel, refLabel } from '../../state.js';
 import { seek } from '../../clock.js';
 import { showCtx } from '../../ctxmenu.js';
 import { renderViewports, closePane } from '../../panes.js';
@@ -270,7 +270,7 @@ function applyLimits(chart, pane) {
 // pane.mode === "xy": two selected topics plotted against each other — x = topic X
 // values, y = topic Y sampled at X's timestamps (each point keeps its t for seek).
 function xyLabel(s) {
-  return `${s.partId}/${s.topicName}${s.comp ? ":" + s.comp : ""}`;
+  return refLabel(s);
 }
 function plotDatasets(pane) {
   const out = [];
@@ -319,10 +319,10 @@ function plotDatasets(pane) {
     let arr, label;
     if (isPositionTopic(topic)) {
       arr = s.comp === "lat" ? ser.lat : s.comp === "lon" ? ser.lon : ser.alt;
-      label = `${s.partId}/${topic.name}:${s.comp || "alt"} (${s.comp === "lat" || s.comp === "lon" ? "deg" : "m"})`;
+      label = `${s.partId} · ${topicLabel(topic)}:${s.comp || "alt"} (${s.comp === "lat" || s.comp === "lon" ? "deg" : "m"})`;
     } else {
       arr = ser.v;
-      label = `${s.partId}/${topic.name} (${topicUnitsStr(topic, key)})`;
+      label = `${s.partId} · ${topicLabel(topic)} (${topicUnitsStr(topic, key)})`;
     }
     let data = ser.t.map((tv, i) => ({ x: tv, y: arr[i] }));
     // selMode "filter" restricts the data to the selected period; "highlight" keeps

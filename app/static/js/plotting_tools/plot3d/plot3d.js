@@ -1,4 +1,4 @@
-import { state, findTopic, sampleScalar, cssVar, topicKey, topicUnitsStr, eventKey, visibleEvents } from '../../state.js';
+import { state, findTopic, sampleScalar, cssVar, topicKey, topicUnitsStr, eventKey, visibleEvents, topicLabel, topicRefLabel } from '../../state.js';
 import { showCtx } from '../../ctxmenu.js';
 import { renderViewports } from '../../panes.js';
 import { PlottingTool, colorForPane, colorRangeOf, driverTitleOf } from '../plotting_tool.js';
@@ -28,7 +28,7 @@ function axisLabel(pane, index, full = false) {
   const topic = findTopic(a.partId, a.topicName);
   const units = topic ? topicUnitsStr(topic, topicKey(a.partId, a.topicName)) : "";
   const unitText = Array.isArray(units) ? units.join(",") : units;
-  const name = full ? `${a.partId}/${a.topicName}` : a.topicName;
+  const name = full ? `${a.partId} · ${topicRefLabel(a.partId, a.topicName)}` : (topic ? topicLabel(topic) : a.topicName);
   return name + (unitText ? ` [${unitText}]` : "");
 }
 

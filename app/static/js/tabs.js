@@ -6,8 +6,33 @@ import { state, curTab, nextPaneId, findTopic, PALETTE, showHint } from "./state
 import { renderViewports } from "./panes.js";
 import { setInspector } from "./settings.js";
 import { toYaml, fromYaml } from "./yaml.js"; // pure serializer/parser, node-tested
+import { renderConsole, consoleErrorCount } from "./console.js";
 
 const LS_KEY = "mviz-tabs";
+
+// ---------------- permanent Console tab (rightmost) ----------------
+// The Console tab is always present, always last, and never closable/renamable.
+// It is kept OUT of localStorage/YAML persistence and re-appended on load.
+export function consoleTabIndex() {
+  return state.tabs.findIndex((t) => t.console);
+}
+export function ensureConsoleTab() {
+  if (consoleTabIndex() < 0) {
+    state.tabs.push({ name: "Console", color: "#8a919c", console: true, panes: [], compactPeriods: [] });
+  }
+  return consoleTabIndex();
+}
+// Insert a new tab BEFORE the permanent console tab (console stays rightmost).
+export function insertTab(tab) {
+  const ci = consoleTabIndex();
+  if (ci < 0) state.tabs.push(tab);
+  else state.tabs.splice(ci, 0, tab);
+  return state.tabs.indexOf(tab);
+}
+function syncConsoleClass() {
+  const tab = state.tabs[state.activeTab];
+  document.getElementById("app")?.classList.toggle("console-active", !!tab?.console);
+}
 
 // ---------------- pane (de)serialization ----------------
 const PANE_FIELDS = ["type", "series", "axes", "xy", "mode", "floating", "fpos", "opts", "camMode", "camAttach", "camLookAt", "camRot", "showPoints", "selMode", "showEvents", "limits", "limits3", "colorBy", "rawTopic", "evLabelOff", "evSel", "evBars"];
@@ -101,7 +126,7 @@ function refreshTimeline() {
 }
 
 export function saveTabs() {
-  const data = state.tabs.map(tabToConfig);
+  const data = state.tabs.filter((t) => !t.console).map(tabToConfig);
   localStorage.setItem(LS_KEY, JSON.stringify(data));
 }
 
@@ -120,12 +145,14 @@ export function renderTabbar() {
   const bar = document.getElementById("tabbar");
   if (!bar) return;
   bar.innerHTML = "";
+  const closable = state.tabs.filter((t) => !t.console).length;
   state.tabs.forEach((t, i) => {
+    if (t.console) return; // rendered after the + button, rightmost
     const b = document.createElement("button");
     b.className = "tab" + (i === state.activeTab ? " active" : "");
     b.title = `view tab — name/color editable in the Settings panel`;
     b.innerHTML = `<span class="tab-dot" style="background:${t.color}"></span><span class="tab-name"></span>` +
-      (state.tabs.length > 1 ? `<span class="tab-x" data-x="${i}" title="close tab">✕</span>` : "");
+      (closable > 1 ? `<span class="tab-x" data-x="${i}" title="close tab">✕</span>` : "");
     b.querySelector(".tab-name").textContent = t.name;
     b.addEventListener("click", (e) => {
       if (e.target.closest(".tab-x")) return;
@@ -141,31 +168,54 @@ export function renderTabbar() {
   add.textContent = "+";
   add.addEventListener("click", () => addTab());
   bar.appendChild(add);
+  // permanent Console tab, rightmost, with a parse-error count badge
+  const ci = consoleTabIndex();
+  if (ci >= 0) {
+    const t = state.tabs[ci];
+    const n = consoleErrorCount();
+    const b = document.createElement("button");
+    b.className = "tab console-tab" + (ci === state.activeTab ? " active" : "") + (n > 0 ? " has-errors" : "");
+    b.title = n > 0
+      ? `Console — ${n} bag parse error${n === 1 ? "" : "s"} (permanent tab)`
+      : "Console — bag parse report, no errors (permanent tab)";
+    b.innerHTML = `<span class="tab-dot" style="background:${t.color}"></span><span class="tab-name"></span>` +
+      (n > 0 ? `<span class="tab-badge">${n}</span>` : "");
+    b.querySelector(".tab-name").textContent = t.name;
+    b.addEventListener("click", () => switchTab(ci));
+    bar.appendChild(b);
+  }
 }
 
 export function addTab() {
-  const n = state.tabs.length + 1;
-  state.tabs.push({ name: `Tab ${n}`, color: PALETTE[state.tabs.length % PALETTE.length], panes: [] }); // empty: no 3D view by default
-  switchTab(state.tabs.length - 1);
+  const n = state.tabs.filter((t) => !t.console).length + 1;
+  const tab = { name: `Tab ${n}`, color: PALETTE[state.tabs.length % PALETTE.length], panes: [] }; // empty: no 3D view by default
+  const idx = insertTab(tab);
+  switchTab(idx);
   showHint(`new empty tab "Tab ${n}" — use View ▸ Split to add a 3D view, or drag topics onto the empty area`);
 }
 
 export function switchTab(i) {
   if (i < 0 || i >= state.tabs.length) return;
   state.activeTab = i;
-  state.panes = state.tabs[i].panes; // re-point; modules read state.panes dynamically
+  const tab = state.tabs[i];
+  state.panes = tab.panes; // re-point; modules read state.panes dynamically
+  syncConsoleClass();
   saveTabs();
   renderTabbar();
   renderViewports();
+  if (tab.console) renderConsole();
   refreshTimeline(); // active tab owns its compact-period map
   setInspector({ kind: "tab" }); // selecting a tab shows the tab settings in the panel
 }
 
 export function closeTab(i) {
-  if (state.tabs.length <= 1) return;
+  if (state.tabs[i]?.console) return; // the Console tab is permanent
+  if (state.tabs.filter((t) => !t.console).length <= 1) return;
   state.tabs.splice(i, 1);
   if (state.activeTab >= state.tabs.length) state.activeTab = state.tabs.length - 1;
+  else if (state.activeTab > i) state.activeTab -= 1;
   state.panes = state.tabs[state.activeTab].panes;
+  syncConsoleClass();
   saveTabs();
   renderTabbar();
   renderViewports();
@@ -177,6 +227,15 @@ export function closeTab(i) {
 // name + color of the active view tab
 export function renderTabProps(el) {
   const t = curTab();
+  if (t.console) {
+    const n = consoleErrorCount();
+    el.innerHTML =
+      `<div class="prop-head">Console</div>` +
+      `<div class="prop-row"><span class="k">parse errors</span><span class="v">${n}</span></div>` +
+      `<div class="prop-row"><span class="k">recording</span><span class="v">${state.rec?.name || "—"}</span></div>` +
+      `<div class="hint">Permanent tab (rightmost): plain-text report of user errors found in the rosbag while building the object model. Errors are reported and the offending information is ignored — never corrected. Reload (⟳) after fixing the bag.</div>`;
+    return;
+  }
   el.innerHTML =
     `<div class="prop-head">View tab — ${t.name}</div>` +
     `<div class="prop-row"><span class="k">name</span><input type="text" id="tab-name" class="prop-input" value="${t.name}" title="name of the active view tab"></div>` +
@@ -209,7 +268,11 @@ function downloadFile(name, blob) {
 // File menu: save the view configuration of the current tab, or of all tabs
 // (each tab becomes one entry under `tabs:` in a single YAML file).
 export function saveViewConfig(all) {
-  const tabs = all ? state.tabs : [curTab()];
+  const tabs = (all ? state.tabs : [curTab()]).filter((t) => !t.console);
+  if (!tabs.length) {
+    showHint("the Console tab has no view configuration to save");
+    return;
+  }
   const doc = {
     app: "missionviz",
     config_version: 2,
@@ -237,8 +300,10 @@ export async function loadViewConfig(text, filename = "view-config.yaml") {
   if (Number(doc.config_version || 1) > 2)
     throw new Error(`${filename}: unsupported config_version ${doc.config_version}`);
   state.tabs = doc.tabs.map(hydrateTab);
+  ensureConsoleTab();
   state.activeTab = 0;
   state.panes = state.tabs[0].panes;
+  syncConsoleClass();
   saveTabs();
   renderTabbar();
   renderViewports();

@@ -69,7 +69,7 @@ export class RawTopicTool extends PlottingTool {
     if (p.rawText == null) await this.refresh();
     if (p.rawText == null) return;
     const { downloadFile } = await import("../../tabs.js");
-    const safe = topicKey(topic.path.split("/")[2] || "topic", topic.name).replace(/[^\w.-]+/g, "_");
+    const safe = topicKey("topic", topic.label || topic.name).replace(/[^\w.-]+/g, "_");
     downloadFile(`${safe}-ros-messages.txt`, new Blob([p.rawText], { type: "text/plain;charset=utf-8" }));
   }
 

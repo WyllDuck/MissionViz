@@ -470,14 +470,22 @@ export function buildTFTree(rec, absolutePose) {
   }
 
   // ---- edges: one per relative_state topic, in recording order ----
+  // Schema 3.0: a topic path can be connected to several objects, so dedup
+  // edges by topic path (the first occurrence wins) to avoid duplicate edges.
   const edges = [];
   const incoming = new Map(); // target_id -> [edge]
+  const seenPaths = new Set();
   for (const part of parts) {
     if (!part || typeof part !== "object") continue;
     const ownerId = normId(part.id);
     const topics = Array.isArray(part.topics) ? part.topics : [];
     for (const topic of topics) {
       if (!topic || typeof topic !== "object" || topic.type !== "relative_state") continue;
+      const pathKey = typeof topic.path === "string" && topic.path ? topic.path : null;
+      if (pathKey) {
+        if (seenPaths.has(pathKey)) continue;
+        seenPaths.add(pathKey);
+      }
       const series = topic.series && typeof topic.series === "object" ? topic.series : null;
       const referenceId = metaId(series, "reference_id");
       // target defaults to the owner part when the metadata is missing

@@ -44,7 +44,9 @@ def test_raw_topic_tab_persists_identity_not_text():
     assert 'f === "rawTopic" ? { partId: p[f].partId, topicName: p[f].topicName }' in tabs
     assert "delete p.rawText" in tabs and "delete p.rawMeta" in tabs
     opener = read("topicinspect.js")
-    assert 'name: topic.name' in opener
+    # schema 3.0: topic.name is the full-path identity, topic.label the display
+    # name; the tab title uses the display label via topicLabel().
+    assert 'name: topicLabel(topic)' in opener
     assert 'type: "raw"' in opener
     assert "rawTopic: { partId, topicName }" in opener
     tool = read("plotting_tools/rawtopic/rawtopic.js")

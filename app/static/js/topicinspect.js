@@ -1,7 +1,7 @@
 // Open (or reuse) a dedicated view tab containing the raw ROS message inspector
 // for one topic. Called lazily from the topic inspector to avoid module cycles.
-import { state, nextPaneId, findTopic, topicColor, showHint } from "./state.js";
-import { switchTab } from "./tabs.js";
+import { state, nextPaneId, findTopic, topicColor, showHint, topicLabel } from "./state.js";
+import { switchTab, insertTab } from "./tabs.js";
 
 export function openTopicInspector(partId, topicName) {
   const topic = findTopic(partId, topicName);
@@ -16,9 +16,8 @@ export function openTopicInspector(partId, topicName) {
     switchTab(existing);
     return existing;
   }
-  const index = state.tabs.length;
-  state.tabs.push({
-    name: topic.name,
+  const index = insertTab({
+    name: topicLabel(topic),
     color: topicColor(partId, topicName),
     compactPeriods: [],
     panes: [{

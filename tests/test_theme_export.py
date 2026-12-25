@@ -17,7 +17,12 @@ Encodes three requirements:
    export forces the light theme, synchronously rebuilds the scene via
    _draw3d() so every primitive (grid/text) is light-themed, clones it with
    background:null, restores the user theme immediately, then serializes —
-   preserving the exact retained current-view vector geometry.
+   preserving the exact retained current-view vector geometry. The 2D export is
+   WYSIWYG: canvas_svg.js records the exact canvas operations of a forced
+   redraw (including Chart.js's cached Path2D line geometry, built during
+   chart.update() under a recording Path2D substitution) and translates them
+   1:1 to SVG — same axes, legend, grid, curves, points, events, cursor and
+   selection shading as on screen, with no opaque background rect.
 """
 
 import re
@@ -204,14 +209,32 @@ def test_plot3d_svg_export_forces_light_scene_and_restores_same_turn():
     assert body.index("background: null") < body.index("sceneToSvg(scene)")
 
 
-def test_plot2d_svg_export_has_no_opaque_background_rect():
+def test_plot2d_svg_export_is_wysiwyg_and_transparent():
     export = read(JS / "exportpane.js")
-    body = fn_body(export, "exportSvg")
-    assert 'fill="#ffffff"' not in body, "2D SVG export must not paint an opaque white rect"
-    assert "<rect" not in body, "2D SVG export must not emit any background rect"
-    # the vector content itself is unchanged
-    for hook in ["<polyline", "<line", "<text", 'viewBox="0 0 ${W} ${H}"']:
-        assert hook in body, f"2D SVG export lost {hook}"
+    body = fn_body(export, "exportPlot2dSvg")
+    # light-theme normalization around the recorded redraw, restored same turn
+    assert body.index("forceLightTheme()") < body.index("chartToSvg(chart")
+    assert "try {" in body and "finally {" in body
+    assert "restoreUserTheme()" in body[body.index("finally"):]
+    # WYSIWYG: exact canvas-operation recording (not a rebuilt simplified chart)
+    svg = read(JS / "plotting_tools" / "plot2d" / "canvas_svg.js")
+    assert "export function chartToSvg(chart" in svg
+    for hook in ["chart.draw()", 'chart.update("none")', "RecPath2D", "window.Path2D = RecPath2D",
+                 "bezierCurveTo", "fillText", "clipPath", "function parseFont",
+                 'data-missionviz-vector="true"', "viewBox="]:
+        assert hook in svg, f"canvas_svg.js lost {hook}"
+    # the Path2D substitution must wrap the update: Chart.js builds and caches
+    # the dataset line geometry during chart.update(), later draw() reuses it
+    # (semicolon needles skip the header comment mentions)
+    assert svg.index("window.Path2D = RecPath2D") < svg.index('chart.update("none");') < svg.index("chart.draw();")
+    # parseFont must accept Chart.js's "normal 12px 'Helvetica Neue', ..."
+    # shorthand (leading normal keywords), not fall back to 10px sans-serif
+    assert "normal|italic|oblique" in svg and "normal|bold|bolder" in svg
+    # transparent background: the recorder emits only what the chart draws —
+    # no hardcoded opaque full-canvas white rect anywhere in the export path
+    assert 'fill="#ffffff"' not in svg
+    assert 'fill="#fff"' not in svg
+    assert "<image" not in svg
 
 
 def test_scene_to_svg_default_background_behavior_preserved():

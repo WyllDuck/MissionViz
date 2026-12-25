@@ -22,10 +22,53 @@ let watchPageHideWired = false;
 
 // ---------------- catalog / meta ----------------
 
+// Schema 3.0-bag catalog adapter. The server catalog is object-based: a FLAT
+// topic list (free-form paths) plus objects whose "topics" are connected topic
+// paths (a path may appear under several objects). The frontend model stays
+// part-shaped so the existing timeline/plot/globe machinery keeps working:
+//   rec.parts        = catalog objects (object tree via parent)
+//   part.topics      = [intrinsic position topic, ...connected topics]
+//   topic.name       = FULL PATH (unique identity within the object; keys)
+//   topic.label      = display name (rendered in rows/legends/titles)
+//   topic.path       = full path (API fetches)
+// The intrinsic position topic (/mviz/objects/<id>/position, a virtual topic
+// served from the object snapshots) comes FIRST so positionTopic() prefers it
+// over any connected ephemeris topic.
+export function adaptCatalog(cat) {
+  const byPath = new Map((cat.topics || []).map((t) => [t.path, t]));
+  const parts = (cat.objects || []).map((o) => {
+    const topics = [];
+    if (o.position_topic) {
+      topics.push({
+        name: o.position_topic, label: "position", path: o.position_topic,
+        type: o.position_type,
+        ros_type: o.position_type === "ephemeris"
+          ? "missionviz_msgs/EphemerisSample" : "missionviz_msgs/RelativeState",
+        units: "", frame: "",
+        t_start: o.position_t_start ?? o.born,
+        t_end: o.position_t_end ?? o.died ?? cat.duration_s,
+        const: false, interp: "", max_points: 0, intrinsic: true,
+      });
+    }
+    for (const path of o.topics || []) {
+      const t = byPath.get(path);
+      if (!t) continue; // unknown paths are reported in parse_errors server-side
+      topics.push({ ...t, name: t.path, label: t.name || t.path });
+    }
+    return {
+      id: o.id, label: o.label, parent: o.parent, born: o.born, died: o.died,
+      state: o.state, abstract: !!o.abstract, geometry: o.geometry || null,
+      positionTopic: o.position_topic || null, connections: o.connections || null,
+      topics,
+    };
+  });
+  return { ...cat, parts };
+}
+
 export async function fetchCatalog() {
   const res = await fetch("/api/recording");
   if (!res.ok) throw new Error("catalog: HTTP " + res.status);
-  return res.json();
+  return adaptCatalog(await res.json());
 }
 
 export async function fetchMeta() {
@@ -175,17 +218,28 @@ export async function loadSeries(topic, dur, epoch) {
 
 // Fetch every topic's full series once (server-decimated to each topic's
 // max_points), a few in parallel. Recordings are immutable, so the HTTP cache
-// (ETag) makes reloads free. Returns the count of failed topics.
+// (ETag) makes reloads free. Shared topics (one path connected to several
+// objects) are fetched ONCE per path and the series is shared by all entries.
+// Returns the count of failed topic entries.
 export async function loadAllSeries(rec) {
-  const topics = [];
-  for (const p of rec.parts) for (const t of p.topics) topics.push(t);
+  const byPath = new Map();
+  for (const p of rec.parts) for (const t of p.topics) {
+    if (!byPath.has(t.path)) byPath.set(t.path, []);
+    byPath.get(t.path).push(t);
+  }
+  const groups = [...byPath.values()];
   const CHUNK = 8;
-  for (let i = 0; i < topics.length; i += CHUNK) {
+  for (let i = 0; i < groups.length; i += CHUNK) {
     await Promise.all(
-      topics.slice(i, i + CHUNK).map((t) => loadSeries(t, rec.duration_s, rec.epoch).catch((e) => console.error(e)))
+      groups.slice(i, i + CHUNK).map((group) =>
+        loadSeries(group[0], rec.duration_s, rec.epoch)
+          .then(() => { for (const t of group) t.series = group[0].series; })
+          .catch((e) => console.error(e)))
     );
   }
-  return topics.filter((t) => !t.series).length;
+  let failed = 0;
+  for (const group of groups) if (!group[0].series) failed += group.length;
+  return failed;
 }
 
 // ---------------- reload / watch / upload / download ----------------

@@ -8,7 +8,7 @@
 //   topic   -> timebar.js        (topic row in the timeline)
 //   message -> messageinspect.js (one timeline sample's full ROS text)
 //   pane    -> pane.tool.props() (the plot tool's own file in plotting_tools/)
-import { state, partColor } from './state.js';
+import { state, partColor, partDisplayColor, findPart } from './state.js';
 import { renderTimelineRows, renderTimeProps, renderPartProps, renderTopicProps } from './timebar.js';
 import { renderTabProps } from './tabs.js';
 import { rebuildPlotData } from './plotting_tools/plot2d/plot2d.js';
@@ -89,11 +89,16 @@ function applyOverrides() {
     if (p.type === "plot" && p.chart) rebuildPlotData(p);
     if (p.type === "plot3d" && p._draw3d) p._draw3d();
     for (const id in p.byPart || {}) {
+      const part = findPart(id);
       const c = Cesium.Color.fromCssColorString(partColor(id));
+      const mc = Cesium.Color.fromCssColorString(partDisplayColor(part));
       for (const en of p.byPart[id]) {
-        if (en.cylinder) en.cylinder.material = new Cesium.ColorMaterialProperty(c);
-        if (en.cone) en.cone.material = new Cesium.ColorMaterialProperty(c);
-        if (en.box && (state.rec.parts.find((x) => x.id === id)?.model?.kind === "boat" || state.rec.parts.find((x) => x.id === id)?.model?.kind === "building")) en.box.material = new Cesium.ColorMaterialProperty(c);
+        // model materials follow the marker/override color; tracks and
+        // markers keep the palette color
+        if (en.cylinder) en.cylinder.material = new Cesium.ColorMaterialProperty(mc);
+        if (en.cone) en.cone.material = new Cesium.ColorMaterialProperty(mc);
+        if (en.box) en.box.material = new Cesium.ColorMaterialProperty(mc);
+        if (en.ellipsoid) en.ellipsoid.material = new Cesium.ColorMaterialProperty(mc);
         if (en.point) en.point.color = c;
         if (en.polyline && !en._isTF && !en._isHit) en.polyline.material = c;
       }

@@ -3,7 +3,8 @@
 // panes, view3d, plot2d, plot3d, timebar, clock, settings, menubar, theme, toolbar.
 import { state, assignColors, nextPaneId, PALETTE, showHint } from "./state.js";
 import { makeProfilePane, renderViewports } from "./panes.js";
-import { loadTabs, renderTabbar, wireViewConfigInput } from "./tabs.js";
+import { loadTabs, renderTabbar, wireViewConfigInput, ensureConsoleTab } from "./tabs.js";
+import { renderConsole } from "./console.js";
 import { buildSidePanel, renderPinned, renderProperties, wireSidebar, setInspector, toggleSidebar } from "./settings.js";
 import { buildMenubar } from "./menubar.js";
 import { setTerrain } from "./plotting_tools/mapview/view3d.js";
@@ -29,15 +30,19 @@ async function start() {
   const stored = loadTabs();
   if (stored) {
     state.tabs = stored;
-    state.activeTab = Math.min(state.activeTab, stored.length - 1);
   } else {
     state.tabs = [{ name: "Tab 1", color: PALETTE[0], panes: [{ id: nextPaneId(), type: "globe" }] }];
-    state.activeTab = 0;
     const prof = makeProfilePane(); // floating altitude profile, bottom-left over the globe
     if (prof) state.tabs[0].panes.push(prof);
   }
+  ensureConsoleTab(); // permanent rightmost Console tab (parse-error report)
+  state.activeTab = Math.min(state.activeTab, state.tabs.length - 1);
   state.panes = state.tabs[state.activeTab].panes; // live reference to the active tab's panes
   renderTabbar();
+  renderConsole();
+  if ((rec.parse_errors || []).length) {
+    showHint(`${rec.parse_errors.length} bag parse error${rec.parse_errors.length === 1 ? "" : "s"} — see the Console tab (rightmost)`);
+  }
   buildSidePanel(rec);
   buildMenubar();
 

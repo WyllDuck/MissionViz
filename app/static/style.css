@@ -2473,3 +2473,68 @@ button.mini {
 .matrix-table-wrap .hint {
   margin-top: 4px;
 }
+
+/* ---------- permanent Console tab (rightmost): bag parse-error report ---------- */
+#console-view {
+  display: none;
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
+  flex-direction: column;
+  margin: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+#app.console-active #console-view { display: flex; }
+#app.console-active .vp-empty { display: none; }
+
+.console-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel2);
+}
+
+.console-title { font-weight: 700; font-size: 13px; color: var(--text); }
+.console-sub { font-size: 11.5px; color: var(--dim); }
+
+.console-body {
+  flex: 1;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+#tabbar .console-tab { margin-left: auto; }
+#tabbar .console-tab.has-errors { color: var(--text); border-color: #d97706; }
+
+#tabbar .tab-badge {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: #d97706;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* intrinsic object-position topic tag in timeline rows */
+.intr-tag { background: var(--panel2); color: var(--dim); border: 1px solid var(--line); }
+
+/* the HUD overlay belongs to the 3D view; hide it while the Console tab is active */
+#app.console-active #hud,
+#app.console-active #hud-pill { display: none; }

@@ -1,5 +1,5 @@
-import { state, globePanes, findPart, partColor, brighten, MODEL_SCALE, partTFQuat, positionTopic } from './state.js';
-import { frameAllTracks } from './plotting_tools/mapview/view3d.js';
+import { state, globePanes, findPart, partColor, brighten, partTFQuat, positionTopic } from './state.js';
+import { frameAllTracks, geometrySize } from './plotting_tools/mapview/view3d.js';
 import { renderProperties } from './settings.js';
 import { hprToLocal, localToHpr, clampRange } from './cammath.js';
 function setHoverPart(pane, partId) {
@@ -295,8 +295,8 @@ function applyCamera(pane) {
     // them with ENU a second time. Legacy bags retain the ENU∘TF path.
     const tfPose = pane.tfModel?.hasRelative ? pane.tfModel.sample(anchor, t) : null;
     if (tfPose?.orientation) {
-      const q = tfPose.orientation;
-      const R = Cesium.Matrix3.fromQuaternion(new Cesium.Quaternion(q[0], q[1], q[2], q[3]), new Cesium.Matrix3());
+      const q = tfPose.orientation; // [w,x,y,z] -> Cesium (x,y,z,w)
+      const R = Cesium.Matrix3.fromQuaternion(new Cesium.Quaternion(q[1], q[2], q[3], q[0]), new Cesium.Matrix3());
       F = Cesium.Matrix4.fromRotationTranslation(R, pos);
     } else {
       const q = partTFQuat(anchor, t);
@@ -363,8 +363,8 @@ function fitPane(p) {
   if (want && want.pts.length) {
     if (want.pts.length === 1) {
       const partId = [...state.selection][0];
-      const mdl = findPart(partId)?.model;
-      const r = mdl ? Math.max(mdl.body_radius || 1, ((mdl.body_length || 10) + (mdl.nose_length || 0)) / 2) * MODEL_SCALE : 250;
+      const gsize = geometrySize(findPart(partId));
+      const r = gsize ? Math.max(gsize.radius, gsize.length / 2) : 250;
       v.camera.lookAt(want.pts[0], new Cesium.HeadingPitchRange(0, -1.35, r * 3.2));
     } else {
       const bs = Cesium.BoundingSphere.fromPoints(want.pts);

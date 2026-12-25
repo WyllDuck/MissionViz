@@ -15,6 +15,9 @@ function diffSummary(d) {
   const parts = [];
   if (d.added_topics?.length) parts.push(`+${d.added_topics.length} topics (${d.added_topics.slice(0, 3).join(", ")}${d.added_topics.length > 3 ? "…" : ""})`);
   if (d.removed_topics?.length) parts.push(`-${d.removed_topics.length} topics`);
+  if (d.added_objects?.length) parts.push(`+${d.added_objects.length} objects (${d.added_objects.slice(0, 3).join(", ")}${d.added_objects.length > 3 ? "…" : ""})`);
+  if (d.removed_objects?.length) parts.push(`-${d.removed_objects.length} objects`);
+  if (d.n_errors && d.n_errors[0] !== d.n_errors[1]) parts.push(`parse errors ${d.n_errors[0]}→${d.n_errors[1]} (Console tab)`);
   if (d.changed_topics?.length) {
     const c = d.changed_topics[0];
     parts.push(`${d.changed_topics.length} topics changed (e.g. ${c.topic} T+${c.t0[0]}–${c.t1[0]} → T+${c.t0[1]}–${c.t1[1]}, ${c.count[0]}→${c.count[1]} msgs)`);

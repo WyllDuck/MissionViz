@@ -1,4 +1,4 @@
-import { state, globePanes } from './state.js';
+import { state, globePanes, topicRefLabel } from './state.js';
 import { splitV, splitH, singleView, new3DPlotPane } from './panes.js';
 import { zoomToSelection, followNow, setShowTF, refreshSelectionClasses } from './selection.js';
 import { frameAllTracks, setGraticule, setTerrain, setBaseMap, setBuildings, setInfoLayer, LAYER_STYLE } from './plotting_tools/mapview/view3d.js';
@@ -61,11 +61,15 @@ function buildMenubar() {
         { sep: true },
         { label: "New 3D plot pane (drop 3 numeric topics in order)", action: new3DPlotPane },
         { sep: true },
-        ...Object.keys(LAYER_STYLE).map((key) => ({
-          label: `Layer: ${key.split("|")[1]}`,
-          checked: () => !!state.infoLayers[key],
-          action: () => setInfoLayer(key, !state.infoLayers[key]),
-        })),
+        ...Object.keys(LAYER_STYLE).map((key) => {
+          const i = key.indexOf("|");
+          const partId = key.slice(0, i), path = key.slice(i + 1);
+          return {
+            label: `Layer: ${topicRefLabel(partId, path)}`,
+            checked: () => !!state.infoLayers[key],
+            action: () => setInfoLayer(key, !state.infoLayers[key]),
+          };
+        }),
         { sep: true },
         { label: "Settings panel (right)", checked: () => state.showSidebar, action: () => toggleSidebar(!state.showSidebar) },
         { label: "Timeline", checked: () => state.showTimeline, action: () => { state.showTimeline = !state.showTimeline; document.getElementById("app").classList.toggle("hide-timeline", !state.showTimeline); } },

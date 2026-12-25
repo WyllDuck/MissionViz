@@ -122,6 +122,7 @@ function topicDtype(topic) {
   if (!topic) return "unknown";
   if (topic.type === "matrix") return "matrix";
   if (isPositionTopic(topic)) return "position";
+  if (topic.intrinsic && topic.type === "relative_state") return "position";
   if (topic.type === "quaternion" || topic.type === "relative_state") return "quaternion";
   if (["text", "image", "sound", "video", "blob"].includes(topic.type)) return topic.type;
   const v = (topic.series && topic.series.v) || [];
@@ -273,6 +274,22 @@ function findTopic(partId, name) {
   const p = findPart(partId);
   return p && p.topics.find((t) => t.name === name);
 }
+// Display name of a topic entry: the short label when the adapter provided one
+// (topic.name is the full path identity in schema 3.0), else the name itself.
+function topicLabel(t) {
+  return (t && (t.label || t.name)) || "?";
+}
+// Display label for a stored (partId, topicName) reference (pane series, pins,
+// HUD, exports): resolves to the topic's label, falls back to the raw ref.
+function topicRefLabel(partId, name) {
+  const t = findTopic(partId, name);
+  return t ? topicLabel(t) : `${partId}/${name}`;
+}
+// Display label for a stored pane-series/axis ref {partId, topicName, comp?}.
+function refLabel(ref) {
+  if (!ref) return "?";
+  return topicRefLabel(ref.partId, ref.topicName) + (ref.comp ? ":" + ref.comp : "");
+}
 function assignColors(rec) {
   rec.parts.forEach((part, i) => {
     state.parts[part.id] = { color: PALETTE[i % PALETTE.length] };
@@ -307,6 +324,21 @@ function hexToRgba(hex, a) {
 }
 function partColor(partId) {
   return state.overrides[partId]?.color || state.parts[partId]?.color || "#2563eb";
+}
+// Display color of an object's 3D geometry (CSS string): an explicit user
+// color override wins, then the geometry marker's own color, then the palette.
+// Tracks/markers keep the palette color (partColor); only model materials use
+// this. Lazy Cesium-free string so it is safe at module top level.
+function partDisplayColor(part) {
+  if (!part) return "#2563eb";
+  const hex = state.overrides[part.id]?.color;
+  if (hex) return hex;
+  const c = part.geometry?.color;
+  if (c && c.length >= 3) {
+    const a = c.length > 3 ? c[3] : 1;
+    return `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${a})`;
+  }
+  return partColor(part.id);
 }
 function topicColor(partId, name) {
   return state.overrides[topicKey(partId, name)]?.color || partColor(partId);
@@ -364,12 +396,15 @@ function enuAxes(pos) {
   };
 }
 
-// a part's body-frame quaternion (TF topic, w,x,y,z) at time t, clamped to the
-// topic's [t_start, t_end] so dead/not-yet-born parts freeze at the nearest
-// sample instead of returning nothing. null when the part has no TF topic.
+// a part's body-frame quaternion at time t, clamped to the topic's
+// [t_start, t_end] so dead/not-yet-born parts freeze at the nearest
+// sample instead of returning nothing. null when the part has no attitude
+// (quaternion) topic. Schema 3.0: attitude topics are connected topics of
+// type "quaternion" (e.g. /attitude/<id>), found by type — not by name.
 function partTFQuat(partId, t) {
-  const tf = findTopic(partId, "TF");
-  if (!tf || !tf.series || !tf.series.q || !tf.series.t || !tf.series.t.length) return null;
+  const part = findPart(partId);
+  const tf = part && part.topics.find((x) => x.type === "quaternion" && x.series && x.series.q && x.series.t && x.series.t.length);
+  if (!tf) return null;
   const arr = tf.series.t;
   const tc = Math.max(tf.t_start ?? arr[0], Math.min(tf.t_end ?? arr[arr.length - 1], t));
   let lo = 0, hi = arr.length - 1;
@@ -378,8 +413,8 @@ function partTFQuat(partId, t) {
     if (arr[m] <= tc) lo = m; else hi = m;
   }
   const i = Math.abs(arr[lo] - tc) <= Math.abs(arr[hi] - tc) ? lo : hi;
-  const q = tf.series.q[i];
-  return new Cesium.Quaternion(q[0], q[1], q[2], q[3]);
+  const q = tf.series.q[i]; // series rows are [w,x,y,z]; Cesium.Quaternion is (x,y,z,w)
+  return new Cesium.Quaternion(q[1], q[2], q[3], q[0]);
 }
 
 
@@ -387,4 +422,4 @@ export function saveLabelOff() {
   localStorage.setItem("mviz-labeloff", JSON.stringify(state.labelOff));
 }
 
-export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, matrixSampleAt, matrixInline, globePanes, curTab, findPart, findTopic, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partTFQuat, isPositionTopic, positionTopic, eventKey, visibleEvents };
+export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, matrixSampleAt, matrixInline, globePanes, curTab, findPart, findTopic, topicLabel, topicRefLabel, refLabel, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, partDisplayColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partTFQuat, isPositionTopic, positionTopic, eventKey, visibleEvents };

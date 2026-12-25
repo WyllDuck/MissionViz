@@ -38,7 +38,7 @@ This is the stable landing page for the complete, multi-page guide. Task pages l
 - **New user:** [Getting started](wiki/getting-started.md) → [Workspace and selection](wiki/workspace-selection.md) → [Timeline and playback](wiki/timeline-playback.md) → [2D plots](wiki/plot-2d.md).
 - **Trajectory reviewer:** [Recordings and watch mode](wiki/recordings-watch.md) → [Globe and cameras](wiki/globe-cameras.md) → [Trajectory deep dive](wiki/trajectory.md) → [TF tree deep dive](wiki/tf-tree.md).
 - **Telemetry analyst:** [2D plots](wiki/plot-2d.md) → [3D plots](wiki/plot-3d.md) → [Color mapping](wiki/color-mapping.md) → [Themes and exports](wiki/themes-exports.md).
-- **Recording producer:** [Recordings and watch mode](wiki/recordings-watch.md) → [Matrix and ROS inspection](wiki/data-inspection.md) → [Schema 2.0-bag](schema-v2-bag.md) → [Developer Guide](developer-guide.md).
+- **Recording producer:** [Recordings and watch mode](wiki/recordings-watch.md) → [Matrix and ROS inspection](wiki/data-inspection.md) → [Schema 3.0-bag](schema-v3-bag.md) → [Developer Guide](developer-guide.md).
 
 ## Quick start
 
@@ -73,7 +73,7 @@ The demo generator is the separate [MissionViz-examples](https://github.com/Wyll
 4. Use the topic-row circles to select two topics for X-vs-Y, or three numeric topics for a 3D plot. Multi-topic drag order follows recording/timeline order.
 5. Drag across the timeline to select a period; linked views filter or highlight it according to each pane's selection mode.
 6. Click a pane header for its own limits, events, color mapping, camera, and export settings.
-7. Select `vehicle/aero/Cd` for its labeled matrix, choose **Inspect topic** for every raw message, or click one timeline data dot to inspect and copy exactly one ROS message.
+7. Select `/aero/vehicle/Cd` for its labeled matrix, choose **Inspect topic** for every raw message, or click one timeline data dot to inspect and copy exactly one ROS message.
 
 ## Main window regions
 
@@ -88,6 +88,20 @@ The demo generator is the separate [MissionViz-examples](https://github.com/Wyll
 
 All times are seconds relative to the recording epoch and are displayed as `T+…s`. The browser fetches the catalog and then topic series; every linked view shares the same master clock.
 
+## Objects and topic connections (schema 3.0)
+
+Recordings use the object-based **schema 3.0-bag** (legacy part-based 1.0/2.0 bags are refused — regenerate them with the current examples generator).
+
+- **Objects** are defined by a time series of snapshots on the reserved topic `/mviz/objects`. Each object has an id, a display label, a `parent`, a state, an optional position, and optional geometry.
+- **Object tree ≠ position/TF tree.** The `parent` field builds the object tree shown in the timeline; positions and the TF frame tree come from the position data (`EphemerisSample`/`RelativeState`) and can reference different parents. In the demo, the antenna's object parent is `electronics_bay` and the satellite's is `kick_stage`, while their TF references stay `vehicle`.
+- **Abstract vs real objects.** Abstract objects (e.g. the demo's `telecom_net` and `electrical_grid`) carry no position and are never drawn on the globe; real objects carry position in their snapshots, which the reader serves as a virtual topic `/mviz/objects/<id>/position`.
+- **Active / deactivated.** A snapshot with `state = deactivated` ends the object's life; a later active snapshot reactivates it. In the demo the booster deactivates at T+481 s, the fairing halves at T+431.5 s, and the kick stage at T+6000 s.
+- **Shared topics.** Topic membership comes from the reserved per-object subtopic `/mviz/objects/<id>/topics`, not from the topic path. One topic path can be connected to several objects (e.g. `/telecom/link_quality` in the demo), so it appears as a row under each of them in the timeline; the series itself is fetched once per path.
+- **Geometry markers.** An object's 3D shape is an RViz-style `visualization_msgs/Marker` in its snapshots: CUBE/SPHERE/CYLINDER primitives (scale + color + pose offset) or a MESH_RESOURCE file address (glTF/GLB renders directly; STL/DAE need external conversion). Displayed dimensions are exaggerated ×100 so objects stay visible on the globe.
+- **Console tab.** User errors found in the bag (unknown parents, parent cycles, connections to undeclared topics, reserved-namespace topics, invalid state/position values, unsupported geometry, …) are never corrected silently: each is listed as a plain-text line in the permanent rightmost **Console** view tab, which carries an error-count badge; the offending information is ignored.
+
+See [Schema 3.0-bag](schema-v3-bag.md) for the normative format.
+
 ## Deep dives and references
 
 The task pages above are the user path. These references go deeper without replacing it:
@@ -95,7 +109,7 @@ The task pages above are the user path. These references go deeper without repla
 - [Trajectory messages](wiki/trajectory.md) — absolute `EphemerisSample` and relative `RelativeState` fields, frames, units, and examples.
 - [Earth-view TF tree](wiki/tf-tree.md) — RGB frame axes, green parent-child links, graph semantics, separation events, and troubleshooting.
 - [Compact timeline and time UX](wiki/compact-time.md) — compact-period mapping, density/crowding, persistence, and playback edge cases.
-- [Schema 2.0-bag](schema-v2-bag.md) — normative current recording format; [Schema 1.0-bag](schema-v1-bag.md) remains supported for legacy recordings.
+- [Schema 3.0-bag](schema-v3-bag.md) — normative current recording format (object-based); [Schema 2.0-bag](schema-v2-bag.md) and [Schema 1.0-bag](schema-v1-bag.md) are LEGACY (superseded — legacy part-based bags are refused).
 - [Developer Guide](developer-guide.md) — architecture, HTTP API, binary envelopes, frontend modules, testing, CI, and screenshot regeneration.
 - [Documentation home](README.md) — every audience and reference document in one place.
 

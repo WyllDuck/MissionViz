@@ -16,21 +16,10 @@ from rosbags.typesys.msg import normalize_msgtype, denormalize_msgtype
 
 MSG_DIR = Path(__file__).resolve().parent / "msg"
 
-# registration order: dependencies first (RecordingMeta references the rest)
-MSG_NAMES = ("Model", "Part", "Segment", "TopicInfo", "Event", "EphemerisSample", "RelativeState", "RecordingMeta")
-
-# Event.msg v1 (before the optional location fields were added). Bags written
-# before that change serialize the shorter message, and rosbags raises SerdeError
-# on the size mismatch, so old bags are read with this definition instead.
-EVENT_V1_MSG = """\
-# One mission event. Published one message per event on /mviz/events
-# (echo-able with `rostopic echo /mviz/events`).
-std_msgs/Header header # header.stamp = event time (absolute)
-float64 t              # s since recording epoch (convenience copy)
-string name            # e.g. liftoff, staging, SECO
-string kind            # e.g. imported | derived (timeline sublevel)
-string payload_json    # optional JSON payload (parts_died, frame_edges_killed, ...)
-"""
+# registration order: dependencies first (Object references EphemerisSample /
+# RelativeState / visualization_msgs.Marker; RecordingMeta references the rest)
+MSG_NAMES = ("Segment", "TopicInfo", "EphemerisSample", "RelativeState",
+             "Event", "Object", "TopicList", "RecordingMeta")
 
 
 def cdr(name: str) -> str:
@@ -43,23 +32,22 @@ def ros1(name: str) -> str:
     return denormalize_msgtype(name)
 
 
-def register_msgs(typestore, event_msg=None) -> None:
-    """Register every msg/*.msg into an existing rosbags TypeStore.
-
-    `event_msg` overrides the Event definition text (used to read v1 bags that
-    predate the optional location fields — see EVENT_V1_MSG)."""
+def register_msgs(typestore) -> None:
+    """Register every msg/*.msg into an existing rosbags TypeStore."""
     for name in MSG_NAMES:
-        text = event_msg if (name == "Event" and event_msg is not None) else (MSG_DIR / f"{name}.msg").read_text()
+        text = (MSG_DIR / f"{name}.msg").read_text()
         typestore.register(get_types_from_msg(text, cdr(f"missionviz_msgs/{name}")))
 
 
-def get_typestore(event_v1: bool = False):
+def get_typestore():
     """ROS1-noetic TypeStore (std/sensor/geometry/nav/visualization msgs) + missionviz_msgs.
 
-    `event_v1=True` registers the pre-location Event definition, for reading
-    bags written before Event gained `position_kind`/`ephemeris`/`relative`."""
+    Schema 3.0-bag only: bags written with the legacy part-based schema
+    (1.0/2.0, with Part/Model in RecordingMeta) fail deserialization and are
+    refused by the reader with a clear error.
+    """
     ts = _rosbags_typestore(Stores.ROS1_NOETIC)
-    register_msgs(ts, event_msg=EVENT_V1_MSG if event_v1 else None)
+    register_msgs(ts)
     return ts
 
 

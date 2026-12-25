@@ -9,7 +9,8 @@ import { buildSidePanel, renderPinned, renderProperties } from "./settings.js";
 import { renderViewports } from "./panes.js";
 import { setTerrain } from "./plotting_tools/mapview/view3d.js";
 import { applyClockConfig, seek, renderHudTopics } from "./clock.js";
-import { saveTabs } from "./tabs.js";
+import { saveTabs, renderTabbar } from "./tabs.js";
+import { renderConsole } from "./console.js";
 
 // Re-read the recording from the server and swap it in place.
 // Returns the new catalog. Throws on HTTP error.
@@ -93,6 +94,8 @@ export async function reloadData() {
   renderPinned();
   renderProperties();
   renderViewports();         // same pane layout, viewers/charts rebuilt with new data
+  renderConsole();           // parse-error report may have changed
+  renderTabbar();            // console badge count may have changed
   if (state.terrainOn) setTerrain(true, true);
   renderHudTopics();
   applyClockConfig();

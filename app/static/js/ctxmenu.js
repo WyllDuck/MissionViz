@@ -1,4 +1,4 @@
-import { state, topicKey, topicUnitsStr, topicValueAt, isPositionTopic } from './state.js';
+import { state, topicKey, topicUnitsStr, topicValueAt, isPositionTopic, topicLabel } from './state.js';
 let ctxEl = null;
 function closeCtx() {
   if (ctxEl) {
@@ -74,7 +74,7 @@ function topicInfoLines(part, topic) {
       ? "int"
       : "float";
   return [
-    { info: true, head: true, label: `${part.id}/${topic.name}` },
+    { info: true, head: true, label: `${part.id} · ${topicLabel(topic)}` },
     { info: true, label: `type: ${topic.type} · dtype: ${dtype} · units: ${topicUnitsStr(topic, key)}` },
     { info: true, label: `points: ${s.t.length}` },
     { info: true, label: `first emission: T+${s.t[0]} s · last: T+${s.t[s.t.length - 1]} s` },

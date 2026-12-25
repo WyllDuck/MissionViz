@@ -1,8 +1,15 @@
-"""Isolated trajectory/TF schema, bag writer, reader, and wire-codec tests."""
+"""Isolated trajectory/TF schema, bag writer, reader, and wire-codec tests.
+
+Schema 3.0-bag (object-based): synthetic recordings are written with a FLAT
+topic list (free-form paths outside the reserved /mviz/ namespace) plus
+objects whose snapshots carry the position; topics are connected to objects
+via /mviz/objects/<id>/topics. All bags are written under pytest tmp_path.
+"""
 
 import json
 import struct
 from contextlib import contextmanager
+from pathlib import Path
 
 import numpy as np
 from rosbags.rosbag1 import Reader
@@ -27,10 +34,22 @@ RELATIVE_NUMERIC = (
 )
 RELATIVE_STRINGS = ("frame_id", "reference_id", "target_id")
 
+# HARD GUARD: synthetic bags may only be written under pytest tmp_path, never
+# into data/recordings/ (writing there is what clobbered the demo bag).
+_DATA_RECORDINGS = (Path(__file__).resolve().parent.parent / "data" / "recordings").resolve()
 
-def _topic(name, kind, series, frame=""):
+
+def _check_write_target(path):
+    target = Path(path).resolve()
+    assert target != _DATA_RECORDINGS and _DATA_RECORDINGS not in target.parents, (
+        f"refusing to write a test bag inside {_DATA_RECORDINGS}: {target}")
+    return target
+
+
+def _topic(path, name, kind, series, frame=""):
     times = series["t"]
     return {
+        "path": path,
         "name": name,
         "type": kind,
         "units": "",
@@ -42,6 +61,9 @@ def _topic(name, kind, series, frame=""):
 
 
 def _write_recording(path, topics, name="trajectory"):
+    """Write an object-based (3.0-bag) recording: flat topics + one object
+    connected to all of them. `path` must be inside pytest tmp_path."""
+    path = _check_write_target(path)
     duration = max((topic["t_end"] for topic in topics), default=0.0)
     rec = {
         "name": name,
@@ -49,9 +71,15 @@ def _write_recording(path, topics, name="trajectory"):
         "duration_s": duration,
         "events": [],
         "segments": [],
-        "parts": [{
-            "id": "obj", "label": "Object", "parent": None,
-            "born": 0.0, "died": None, "model": None, "topics": topics,
+        "topics": topics,
+        "objects": [{
+            "id": "obj", "label": "Object", "parent": "",
+            "samples": [{
+                "t": 0.0,
+                "position": {"type": "ephemeris", "position": [6.4e6, 0.0, 0.0],
+                             "frame": 1, "frame_id": "ecef", "object_id": "obj"},
+            }],
+            "connections": {"t": [0.0], "topics": [[t["path"] for t in topics]]},
         }],
     }
     write_bag(path, rec)
@@ -115,11 +143,11 @@ def test_message_schema_registration_and_kind_mappings():
 
 
 def test_exact_generic_append_message_roundtrip(tmp_path):
-    path = tmp_path / "exact.bag"
+    path = _check_write_target(tmp_path / "exact.bag")
     covariance = [float(i) + 0.25 for i in range(36)]
     with Rosbag(path, epoch=EPOCH) as bag:
         bag.append(
-            "/mviz/obj/eph", 1.25, msg_type=EPHEMERIS, frame="ICRF",
+            "/obj/eph", 1.25, msg_type=EPHEMERIS, frame="ICRF",
             fields={
                 "position": {"x": 1.0, "y": 2.0, "z": 3.0},
                 "velocity": {"x": 4.0, "y": 5.0, "z": 6.0},
@@ -129,7 +157,7 @@ def test_exact_generic_append_message_roundtrip(tmp_path):
             },
         )
         bag.append(
-            "/mviz/obj/rel", 2.5, msg_type=RELATIVE, frame="BODY",
+            "/obj/rel", 2.5, msg_type=RELATIVE, frame="BODY",
             fields={
                 "reference_id": "ref", "target_id": "target", "frame_type": 1,
                 "position": [1.0, 2.0, 3.0], "velocity": [4.0, 5.0, 6.0],
@@ -138,7 +166,7 @@ def test_exact_generic_append_message_roundtrip(tmp_path):
             },
         )
 
-    eph = _messages(path, "/mviz/obj/eph")[0]
+    eph = _messages(path, "/obj/eph")[0]
     assert (eph.position.x, eph.position.y, eph.position.z) == (1.0, 2.0, 3.0)
     assert (eph.velocity.x, eph.velocity.y, eph.velocity.z) == (4.0, 5.0, 6.0)
     assert (eph.acceleration.x, eph.acceleration.y, eph.acceleration.z) == (7.0, 8.0, 9.0)
@@ -147,7 +175,7 @@ def test_exact_generic_append_message_roundtrip(tmp_path):
     assert eph.header.frame_id == "ICRF"
     assert eph.header.stamp.sec * 10**9 + eph.header.stamp.nanosec == epoch_to_ns(EPOCH) + 1_250_000_000
 
-    rel = _messages(path, "/mviz/obj/rel")[0]
+    rel = _messages(path, "/obj/rel")[0]
     assert (rel.reference_id, rel.target_id, rel.frame_type) == ("ref", "target", 1)
     assert np.array_equal(rel.position, [1.0, 2.0, 3.0])
     assert np.array_equal(rel.velocity, [4.0, 5.0, 6.0])
@@ -175,9 +203,9 @@ def test_ephemeris_nested_writer_broadcast_defaults_window_and_codec(tmp_path):
         # object_id is intentionally omitted: it must be empty.
         "frame_id": [f"frame-{i}" for i in range(n)],
     }
-    _write_recording(path, [_topic("eph", "ephemeris", series, frame="metadata-frame")])
+    _write_recording(path, [_topic("/obj/eph", "eph", "ephemeris", series, frame="metadata-frame")])
 
-    messages = _messages(path, "/mviz/obj/eph")
+    messages = _messages(path, "/obj/eph")
     assert len(messages) == n
     for i, msg in enumerate(messages):
         assert np.array_equal([msg.position.x, msg.position.y, msg.position.z], position[i])
@@ -191,18 +219,19 @@ def test_ephemeris_nested_writer_broadcast_defaults_window_and_codec(tmp_path):
         assert msg.header.frame_id == f"frame-{i}"
 
     with _open_recording(path) as recording:
-        assert recording.catalog["schema_version"] == "2.0-bag"
-        topic = recording.catalog["parts"][0]["topics"][0]
+        assert recording.catalog["schema_version"] == "3.0-bag"
+        topic = recording.catalog["topics"][0]
+        assert topic["path"] == "/obj/eph"
         assert topic["type"] == "ephemeris" and topic["ros_type"] == EPHEMERIS
-        window = recording.read_window("/mviz/obj/eph", 0.0, 4.0, 3)
+        window = recording.read_window("/obj/eph", 0.0, 4.0, 3)
         assert window["count"] == n
         assert list(window["columns"]) == list(EPHEMERIS_NUMERIC + EPHEMERIS_STRINGS)
-        # Legacy stride selection for five samples and max_points=3 is [0,2,4].
+        # Stride selection for five samples and max_points=3 is [0,2,4].
         assert np.array_equal(window["columns"]["t"], [0.0, 2.0, 4.0])
         assert window["columns"]["propagator"] == ["prop-0", "prop-2", "prop-4"]
         assert window["columns"]["frame_id"] == ["frame-0", "frame-2", "frame-4"]
         assert window["columns"]["object_id"] == ["", "", ""]
-        body, media_type = encode_window("/mviz/obj/eph", window["ros_type"], window["columns"])
+        body, media_type = encode_window("/obj/eph", window["ros_type"], window["columns"])
         assert media_type == "application/octet-stream"
         raw_header = _binary_header(body)
         assert raw_header["wire_version"] == 2
@@ -216,7 +245,7 @@ def test_ephemeris_nested_writer_broadcast_defaults_window_and_codec(tmp_path):
         assert np.array_equal(decoded["columns_data"]["x"], position[[0, 2, 4], 0])
 
         # Window bounds are inclusive and decimation applies after windowing.
-        bounded = recording.read_window("/mviz/obj/eph", 1.0, 3.0, 2)
+        bounded = recording.read_window("/obj/eph", 1.0, 3.0, 2)
         assert bounded["count"] == 3
         assert np.array_equal(bounded["columns"]["t"], [1.0, 3.0])
         assert bounded["columns"]["propagator"] == ["prop-1", "prop-3"]
@@ -249,9 +278,9 @@ def test_relative_state_quaternion_covariance_strings_and_codec(tmp_path):
         "target_id": [f"target-{i}" for i in range(n)],
         "frame_id": "body-frame",
     }
-    _write_recording(path, [_topic("rel", "relative_state", series, frame="metadata-frame")])
+    _write_recording(path, [_topic("/obj/rel", "rel", "relative_state", series, frame="metadata-frame")])
 
-    messages = _messages(path, "/mviz/obj/rel")
+    messages = _messages(path, "/obj/rel")
     for i, msg in enumerate(messages):
         assert np.array_equal(msg.position, position[i])
         assert np.array_equal(msg.velocity, velocity[i])
@@ -265,10 +294,11 @@ def test_relative_state_quaternion_covariance_strings_and_codec(tmp_path):
         assert msg.header.frame_id == "body-frame"
 
     with _open_recording(path) as recording:
-        assert recording.catalog["schema_version"] == "2.0-bag"
-        topic = recording.catalog["parts"][0]["topics"][0]
+        assert recording.catalog["schema_version"] == "3.0-bag"
+        topic = recording.catalog["topics"][0]
+        assert topic["path"] == "/obj/rel"
         assert topic["type"] == "relative_state" and topic["ros_type"] == RELATIVE
-        window = recording.read_window("/mviz/obj/rel", 0.0, 4.0, 0)
+        window = recording.read_window("/obj/rel", 0.0, 4.0, 0)
         assert list(window["columns"]) == list(RELATIVE_NUMERIC + RELATIVE_STRINGS)
         assert np.array_equal(window["columns"]["qw"], orientation[:, 0])
         assert np.array_equal(window["columns"]["qx"], orientation[:, 1])
@@ -276,7 +306,7 @@ def test_relative_state_quaternion_covariance_strings_and_codec(tmp_path):
         assert np.array_equal(window["columns"]["qz"], orientation[:, 3])
         for j in range(36):
             assert np.array_equal(window["columns"][f"cov{j}"], covariance[:, j])
-        body, _ = encode_window("/mviz/obj/rel", window["ros_type"], window["columns"])
+        body, _ = encode_window("/obj/rel", window["ros_type"], window["columns"])
         raw_header = _binary_header(body)
         assert [c["name"] for c in raw_header["columns"]] == list(RELATIVE_NUMERIC)
         assert raw_header["string_columns"] == {
@@ -290,31 +320,31 @@ def test_relative_state_quaternion_covariance_strings_and_codec(tmp_path):
         for j in range(36):
             assert np.array_equal(decoded["columns_data"][f"cov{j}"], covariance[:, j])
 
-        decimated = recording.read_window("/mviz/obj/rel", 0.0, 4.0, 3)
+        decimated = recording.read_window("/obj/rel", 0.0, 4.0, 3)
         assert np.array_equal(decimated["columns"]["t"], [0.0, 2.0, 4.0])
         assert decimated["columns"]["target_id"] == ["target-0", "target-2", "target-4"]
         assert np.array_equal(decimated["columns"]["cov35"], covariance[[0, 2, 4], 35])
 
 
 def test_zero_defaults_and_scalar_metadata_for_both_new_types(tmp_path):
-    path = tmp_path / "defaults.bag"
+    path = _check_write_target(tmp_path / "defaults.bag")
     with Rosbag(path, epoch=EPOCH) as bag:
         bag.append_series(
-            "/mviz/obj/eph", EPHEMERIS, t=[0.0, 1.0],
+            "/obj/eph", EPHEMERIS, t=[0.0, 1.0],
             position=[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]],
             frame=1, time_system=2, center_body="Earth", frame_id="ICRF",
         )
         bag.append_series(
-            "/mviz/obj/rel", RELATIVE, t=[0.0, 1.0],
+            "/obj/rel", RELATIVE, t=[0.0, 1.0],
             frame_type=1, reference_id="ref", target_id="target", frame_id="BODY",
         )
 
-    for msg in _messages(path, "/mviz/obj/eph"):
+    for msg in _messages(path, "/obj/eph"):
         assert (msg.velocity.x, msg.velocity.y, msg.velocity.z) == (0.0, 0.0, 0.0)
         assert (msg.acceleration.x, msg.acceleration.y, msg.acceleration.z) == (0.0, 0.0, 0.0)
         assert (msg.frame, msg.time_system) == (1, 2)
         assert (msg.center_body, msg.propagator, msg.object_id, msg.header.frame_id) == ("Earth", "", "", "ICRF")
-    for msg in _messages(path, "/mviz/obj/rel"):
+    for msg in _messages(path, "/obj/rel"):
         assert np.array_equal(msg.position, np.zeros(3))
         assert np.array_equal(msg.velocity, np.zeros(3))
         assert np.array_equal(msg.angular_velocity, np.zeros(3))
@@ -324,46 +354,55 @@ def test_zero_defaults_and_scalar_metadata_for_both_new_types(tmp_path):
         assert (msg.reference_id, msg.target_id, msg.header.frame_id) == ("ref", "target", "BODY")
 
 
-def test_reload_diff_detects_type_and_schema_changes(tmp_path):
-    legacy_path = tmp_path / "legacy-diff.bag"
-    modern_path = tmp_path / "modern-diff.bag"
+def test_diff_detects_topic_type_changes(tmp_path):
+    """Same topic path with a different ros_type/kind must show up in the diff
+    (schema_version is constant "3.0-bag" now — the clean break removed the
+    1.0/2.0 schema versions)."""
+    a_path = tmp_path / "a-diff.bag"
+    b_path = tmp_path / "b-diff.bag"
     times = [0.0, 1.0]
-    _write_recording(legacy_path, [_topic("value", "scalar", {"t": times, "v": [1.0, 2.0]}),])
-    _write_recording(modern_path, [_topic("value", "ephemeris", {
+    _write_recording(a_path, [_topic("/obj/value", "value", "scalar", {"t": times, "v": [1.0, 2.0]})])
+    _write_recording(b_path, [_topic("/obj/value", "value", "ephemeris", {
         "t": times, "position": [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], "frame": 1,
-    }),])
-    with _open_recording(legacy_path) as legacy, _open_recording(modern_path) as modern:
-        diff = legacy.diff(modern)
+    })])
+    with _open_recording(a_path) as a, _open_recording(b_path) as b:
+        diff = a.diff(b)
         assert diff["changed"] is True
-        assert diff["schema_version"] == ["1.0-bag", "2.0-bag"]
-        assert diff["changed_topics"][0]["topic"] == "/mviz/obj/value"
+        assert diff["schema_version"] == ["3.0-bag", "3.0-bag"]
+        assert diff["changed_topics"][0]["topic"] == "/obj/value"
         assert diff["changed_topics"][0]["ros_type"] == ["std_msgs/Float64", EPHEMERIS]
         assert diff["changed_topics"][0]["kind"] == ["scalar", "ephemeris"]
 
 
-def test_legacy_mini_bag_schema_and_envelopes_remain_compatible(tmp_path):
-    path = tmp_path / "legacy.bag"
+def test_legacy_topic_kinds_and_envelopes_remain_compatible(tmp_path):
+    """The legacy *topic kinds* (position_lla/quaternion/scalar/text) still
+    round-trip under schema 3.0-bag with their original wire formats (binary
+    envelope without wire_version for NavSatFix, plain JSON for String).
+
+    What is gone is the legacy *part-based bag structure*: those bags are
+    refused (covered by tests/test_objects_schema.py)."""
+    path = tmp_path / "legacy-kinds.bag"
     topics = [
-        _topic("position", "position_lla", {
+        _topic("/obj/position", "position", "position_lla", {
             "t": [0.0, 1.0, 2.0], "lat": [10.0, 11.0, 12.0],
             "lon": [20.0, 21.0, 22.0], "alt": [30.0, 31.0, 32.0],
         }, frame="LLA"),
-        _topic("TF", "quaternion", {
+        _topic("/obj/TF", "TF", "quaternion", {
             "t": [0.0, 1.0, 2.0],
             "q": [[1.0, 0.0, 0.0, 0.0], [0.9, 0.1, 0.0, 0.0], [0.8, 0.2, 0.0, 0.0]],
         }, frame="body"),
-        _topic("speed", "scalar", {"t": [0.0, 1.0, 2.0], "v": [1.0, 2.0, 3.0]}),
-        _topic("label", "text", {"t": [0.0], "v": ["legacy"]}),
+        _topic("/obj/speed", "speed", "scalar", {"t": [0.0, 1.0, 2.0], "v": [1.0, 2.0, 3.0]}),
+        _topic("/obj/label", "label", "text", {"t": [0.0], "v": ["legacy"]}),
     ]
     _write_recording(path, topics, name="legacy-mini")
     with _open_recording(path) as recording:
-        assert recording.catalog["schema_version"] == "1.0-bag"
-        assert {topic["type"] for topic in recording.catalog["parts"][0]["topics"]} == {
+        assert recording.catalog["schema_version"] == "3.0-bag"
+        assert {topic["type"] for topic in recording.catalog["topics"]} == {
             "position_lla", "quaternion", "scalar", "text",
         }
-        position = recording.read_window("/mviz/obj/position", 0.0, 2.0, 2)
+        position = recording.read_window("/obj/position", 0.0, 2.0, 2)
         assert np.array_equal(position["columns"]["t"], [0.0, 2.0])
-        body, media_type = encode_window("/mviz/obj/position", position["ros_type"], position["columns"])
+        body, media_type = encode_window("/obj/position", position["ros_type"], position["columns"])
         assert media_type == "application/octet-stream"
         assert "string_columns" not in _binary_header(body)
         assert "wire_version" not in _binary_header(body)  # legacy bytes stay unchanged
@@ -371,8 +410,8 @@ def test_legacy_mini_bag_schema_and_envelopes_remain_compatible(tmp_path):
         assert decoded["encoding"] == "bin" and decoded["string_columns"] == {}
         assert np.array_equal(decoded["columns_data"]["alt"], [30.0, 32.0])
 
-        text = recording.read_window("/mviz/obj/label", 0.0, 2.0, 100)
-        body, media_type = encode_window("/mviz/obj/label", text["ros_type"], text["columns"])
+        text = recording.read_window("/obj/label", 0.0, 2.0, 100)
+        body, media_type = encode_window("/obj/label", text["ros_type"], text["columns"])
         assert media_type == "application/json"
         decoded_text = decode_window(body)
         assert decoded_text["encoding"] == "json"

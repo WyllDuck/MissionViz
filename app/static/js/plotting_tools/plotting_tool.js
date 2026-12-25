@@ -3,7 +3,7 @@
 // options, and ParaView-style scalar color mapping. This module must stay acyclic
 // at eval time: panes.js and exportpane.js are loaded lazily inside handlers.
 import * as api from "../api.js";
-import { state, findTopic, sampleScalar, topicKey, topicUnitsStr, shapeSVG, eventKey } from "../state.js";
+import { state, findTopic, sampleScalar, topicKey, topicUnitsStr, shapeSVG, eventKey, topicRefLabel, splitTopicKey } from "../state.js";
 import {
   LUT_NAMES, LUT_LABELS, LUTS, INTERPOLATION_SPACES,
   normalizeControlPoints, normalizeFraction, valueFromFraction,
@@ -75,7 +75,10 @@ export class PlottingTool {
     h +=
       `<div class="prop-row"><span class="k">driver</span><select id="cb-topic" title="color points by the values of this scalar topic">` +
       `<option value="" ${!cb ? "selected" : ""}>— off —</option>` +
-      topics.map((k) => `<option value="${esc(k)}" ${cb && cb.topic === k ? "selected" : ""}>${esc(k.replace("|", "/"))}</option>`).join("") +
+      topics.map((k) => {
+        const { part, topic } = splitTopicKey(k);
+        return `<option value="${esc(k)}" ${cb && cb.topic === k ? "selected" : ""}>${esc(part + " · " + topicRefLabel(part, topic))}</option>`;
+      }).join("") +
       `</select></div>`;
     if (!cb) return h;
 
@@ -451,7 +454,8 @@ export function driverTitleOf(pane) {
   const drv = driverTopicOf(pane);
   if (!cb || !drv) return "";
   const units = topicUnitsStr(drv, cb.topic);
-  return cb.topic.replace("|", "/") + (units ? ` [${Array.isArray(units) ? units.join(",") : units}]` : "");
+  const { part, topic } = splitTopicKey(cb.topic);
+  return part + " · " + topicRefLabel(part, topic) + (units ? ` [${Array.isArray(units) ? units.join(",") : units}]` : "");
 }
 // CSS color for the driver value at time t (null driver -> null = default color).
 export function colorForPane(pane, t) {

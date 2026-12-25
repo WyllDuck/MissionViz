@@ -7,6 +7,7 @@ browser job installs the pinned Playwright/Chromium and runs ``-m browser``.
 import base64
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
 import sys
@@ -214,7 +215,7 @@ def test_compact_playhead_lifetime_scroll_and_transport(page):
 
     lifetime = page.evaluate("""() => {
       const row = [...document.querySelectorAll('.tl-row.topic')]
-        .find((r) => r.dataset.topic === 'kick_stage|thrust');
+        .find((r) => r.dataset.topic === 'kick_stage|/propulsion/kick_stage/thrust');
       const line = row?.querySelector('.topic-line');
       const rect = line?.getBoundingClientRect();
       const lane = document.querySelector('#timeline .tl-lane').getBoundingClientRect();
@@ -292,7 +293,7 @@ def test_matrix_raw_tab_persistence_and_single_message_clipboard(page):
     set_view(page, 0, 10)
     page.evaluate("""() => {
       const row = [...document.querySelectorAll('.tl-row.topic')]
-        .find((r) => r.dataset.topic === 'vehicle|aero/Cd');
+        .find((r) => r.dataset.topic === 'vehicle|/aero/vehicle/Cd');
       row.querySelector('.tl-label').click();
     }""")
     page.wait_for_selector("#prop-inspect")
@@ -303,7 +304,10 @@ def test_matrix_raw_tab_persistence_and_single_message_clipboard(page):
       const pane = state.panes.find((p) => p.type === 'raw');
       return pane && pane.rawText && pane.rawText.includes('Float64MultiArray');
     }""")
-    assert page.evaluate("() => state.tabs[state.activeTab].name") == "aero/Cd"
+    # schema 3.0: the tab title is the topic's display label (catalog name),
+    # while topic.name stays the full-path identity used in rawTopic.
+    assert page.evaluate("() => state.tabs[state.activeTab].name") == "Cd"
+    assert page.evaluate("() => state.panes.find((p) => p.type === 'raw').rawTopic.topicName") == "/aero/vehicle/Cd"
     stored = page.evaluate("() => localStorage.getItem('mviz-tabs')")
     assert "rawTopic" in stored and "rawText" not in stored
 
@@ -330,25 +334,31 @@ def test_matrix_raw_tab_persistence_and_single_message_clipboard(page):
     set_view(page, 0, 10)
     page.wait_for_function("""() => {
       const row = [...document.querySelectorAll('.tl-row.topic')]
-        .find((r) => r.dataset.topic === 'vehicle|speed');
+        .find((r) => r.dataset.topic === 'vehicle|/status/vehicle/speed');
       return row && row.querySelectorAll('.topic-dot').length > 1;
     }""")
-    dots = page.locator('.tl-row.topic[data-topic="vehicle|speed"] .topic-dot')
+    dots = page.locator('.tl-row.topic[data-topic="vehicle|/status/vehicle/speed"] .topic-dot')
     dots.nth(0).click()
     page.wait_for_function("""() => state.inspector.kind === 'message' &&
       document.querySelector('#message-text')?.value.includes('data:')""")
     first = page.locator("#message-text").input_value()
     assert page.locator(".topic-dot.message-sel").count() == 1
+    # One dot = one ROS message. The browser receives a server-decimated series
+    # (max_points cap), so dot times depend on the decimation stride and the
+    # visible window rather than the raw bag sampling: read the second dot's
+    # own timestamp and assert the inspector shows exactly that message.
+    second_t = float(dots.nth(1).get_attribute("data-message-t"))
+    assert second_t > 0
     dots.nth(1).click()
-    page.wait_for_function("""(old) => {
+    page.wait_for_function("""({old, t}) => {
       const area = document.querySelector('#message-text');
-      return state.messageSel?.t === 3 && area && area.value !== old &&
-        area.value.includes('# t: 3.000000000') && !area.value.startsWith('Loading');
-    }""", arg=first)
+      return state.messageSel?.t === t && area && area.value !== old &&
+        area.value.includes(`# t: ${t.toFixed(9)}`) && !area.value.startsWith('Loading');
+    }""", arg={"old": first, "t": second_t})
     second = page.locator("#message-text").input_value()
     assert first != second
     assert page.locator(".topic-dot.message-sel").count() == 1
-    assert page.evaluate("() => state.messageSel.t") == 3
+    assert page.evaluate("() => state.messageSel.t") == second_t
 
     page.click("#message-copy")
     page.wait_for_timeout(100)
@@ -382,10 +392,27 @@ def test_exports_are_light_and_svg_is_transparent(page):
         if fmt == "svg":
             text = night.decode()
             assert "<image" not in text
+            assert 'data-missionviz-vector="true"' in text
             if pane_type == "plot3d":
-                assert 'data-missionviz-vector="true"' in text
+                pass  # marker asserted above; scene SVG has no canvas rects
             else:
-                assert "<rect" not in text
+                # WYSIWYG 2D export records the exact canvas ops, so legit
+                # content rects exist (selection highlight, legend boxes...).
+                # The contract is: no OPAQUE full-canvas background rect.
+                vb = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', text)
+                assert vb, "svg viewBox missing"
+                vw, vh = float(vb.group(1)), float(vb.group(2))
+                for rm in re.finditer(r"<rect\b[^>]*>", text):
+                    tag = rm.group(0)
+                    wm = re.search(r'width="([\d.]+)"', tag)
+                    hm = re.search(r'height="([\d.]+)"', tag)
+                    fm = re.search(r'fill="([^"]+)"', tag)
+                    if not (wm and hm and fm):
+                        continue
+                    w, h, fill = float(wm.group(1)), float(hm.group(1)), fm.group(1)
+                    opaque = fill not in ("none", "transparent") and 'fill-opacity="0' not in tag
+                    assert not (opaque and w * h >= 0.98 * vw * vh), \
+                        f"opaque full-canvas background rect in 2D SVG: {tag}"
         if fmt == "png" and pane_type == "plot3d":
             assert png_corner(page, night) == [255, 255, 255, 255]
 
@@ -403,7 +430,7 @@ def test_exports_are_light_and_svg_is_transparent(page):
 
 def test_viewer_teardown_covers_rebuild_replacement_and_tab_switch(page):
     result = page.evaluate("""async () => {
-      const key = 'earth|sun/elevation_deg';
+      const key = 'earth|/environment/sun/elevation_deg';
       const view = await import('/static/js/plotting_tools/mapview/view3d.js');
       const panes = await import('/static/js/panes.js');
       const tabs = await import('/static/js/tabs.js');

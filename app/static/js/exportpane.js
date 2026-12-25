@@ -1,8 +1,10 @@
-// Per-pane export: PNG/JPG for any pane, CSV for plots, a 2D SVG for 2D plots,
-// and a true current-camera vector SVG for the custom 3D plot.
-import { state, findTopic, topicColor, sampleIndexAt } from "./state.js";
+// Per-pane export: PNG/JPG for any pane, CSV for plots, a WYSIWYG vector SVG
+// for 2D plots (exact canvas-operation recording, see plotting_tools/plot2d/
+// canvas_svg.js), and a true current-camera vector SVG for the custom 3D plot.
+import { state, findTopic, sampleIndexAt, refLabel, showHint } from "./state.js";
 import { plot3dPoints } from "./plotting_tools/plot3d/plot3d.js";
 import { sceneToSvg } from "./plotting_tools/scene.js";
+import { chartToSvg } from "./plotting_tools/plot2d/canvas_svg.js";
 import { downloadFile } from "./tabs.js";
 import { forceLightTheme, restoreUserTheme } from "./theme.js";
 
@@ -180,7 +182,7 @@ function paneRows(p) {
     const pts = plot3dPoints(p) || [];
     const axes = (p.axes || []);
     return {
-      cols: ["t", ...axes.map((a, i) => `axis${i + 1}:${a.partId}/${a.topicName}`)],
+      cols: ["t", ...axes.map((a, i) => `axis${i + 1}:${refLabel(a)}`)],
       rows: pts.map((pt) => [pt.t, ...pt.v]),
     };
   }
@@ -188,7 +190,7 @@ function paneRows(p) {
     const ds = p.chart ? p.chart.data.datasets[0] : null;
     const pts = ds ? ds.data : [];
     return {
-      cols: ["t", `x:${p.xy.x.partId}/${p.xy.x.topicName}`, `y:${p.xy.y.partId}/${p.xy.y.topicName}`],
+      cols: ["t", `x:${refLabel(p.xy.x)}`, `y:${refLabel(p.xy.y)}`],
       rows: pts.map((pt) => [pt.t, pt.x, pt.y]),
     };
   }
@@ -200,7 +202,7 @@ function paneRows(p) {
   for (const s of ser) {
     const t = findTopic(s.partId, s.topicName);
     if (!t || !t.series) continue;
-    cols.push(`${s.partId}/${s.topicName}${s.comp ? ":" + s.comp : ""}`);
+    cols.push(refLabel(s));
     topics.push({ t, s });
   }
   if (!topics.length) return null;
@@ -252,49 +254,37 @@ function exportPlot3dSvg(p) {
   downloadFile(`${(state.rec?.name || "missionviz")}-${p.type}.svg`, new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
 }
 
-// Minimal 2D SVG line/scatter chart from rows {cols, rows} (x = col 1 for XY, else t).
-function exportSvg(p) {
-  const d = paneRows(p);
-  if (!d || !d.rows.length) return;
-  const isXY = p.mode === "xy";
-  const W = 900, H = 560, m = { l: 64, r: 20, t: 34, b: 46 };
-  const xs = d.rows.map((r) => (isXY ? r[1] : r[0]));
-  // per-series y columns: col 2..n
-  const yCols = d.cols.slice(1).map((_, i) => d.rows.map((r) => r[i + 1]));
-  let x0 = Math.min(...xs), x1 = Math.max(...xs);
-  if (x1 - x0 < 1e-12) { x0 -= 1; x1 += 1; }
-  const allY = yCols.flat();
-  let y0 = Math.min(...allY), y1 = Math.max(...allY);
-  if (y1 - y0 < 1e-12) { y0 -= 1; y1 += 1; }
-  const X = (v) => m.l + ((v - x0) / (x1 - x0)) * (W - m.l - m.r);
-  const Y = (v) => m.t + (1 - (v - y0) / (y1 - y0)) * (H - m.t - m.b);
-  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const tick = (v) => (Math.abs(v) >= 1000 ? v.toExponential(2) : v.toPrecision(4));
-  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="sans-serif" font-size="11">`;
-  // Transparent background: no opaque white/dark rect (SVG supports alpha, so
-  // white is only used where transparency is impossible — the raster JPG/PNG).
-  s += `<text x="${W / 2}" y="20" text-anchor="middle" font-size="13" font-weight="bold">${esc((state.rec?.name || "") + " — " + p.type + (isXY ? " (X vs Y)" : ""))}</text>`;
-  // axes
-  s += `<line x1="${m.l}" y1="${m.t}" x2="${m.l}" y2="${H - m.b}" stroke="#999"/><line x1="${m.l}" y1="${H - m.b}" x2="${W - m.r}" y2="${H - m.b}" stroke="#999"/>`;
-  for (let i = 0; i <= 5; i++) {
-    const xv = x0 + ((x1 - x0) * i) / 5;
-    s += `<line x1="${X(xv)}" y1="${H - m.b}" x2="${X(xv)}" y2="${H - m.b + 4}" stroke="#999"/><text x="${X(xv)}" y="${H - m.b + 16}" text-anchor="middle" fill="#666">${tick(xv)}</text>`;
-    const yv = y0 + ((y1 - y0) * i) / 5;
-    s += `<line x1="${m.l - 4}" y1="${Y(yv)}" x2="${m.l}" y2="${Y(yv)}" stroke="#999"/><text x="${m.l - 7}" y="${Y(yv) + 4}" text-anchor="end" fill="#666">${tick(yv)}</text>`;
+// WYSIWYG 2D vector SVG: record the exact canvas operations of a forced
+// synchronous redraw (Chart.js core + cursor/overlay/colorbar plugins) and
+// translate them 1:1 to SVG — the export is identical to the on-screen plot:
+// same size, axes (incl. dual y), limits/zoom, grid, ticks, titles, legend,
+// curve colors/widths/tension/stepped lines, data points, current-time cursor,
+// event lines/bars, selection shading, and the ParaView scalar bar.
+// Like the PNG/JPG and 3D-SVG exports, colors are light-theme normalized
+// (forceLightTheme + synchronous redraw + restore in the same turn); the SVG
+// background stays transparent (SVG supports alpha).
+function exportPlot2dSvg(p) {
+  const chart = p.chart;
+  if (!chart || !chart.ctx) {
+    showHint("nothing to export — the plot has not rendered yet");
+    return;
   }
-  s += `<text x="${(W + m.l - m.r) / 2}" y="${H - 8}" text-anchor="middle" fill="#666">${esc(d.cols[isXY ? 1 : 0])}</text>`;
-  // polylines (one per y column)
-  const colors = yCols.map((_, i) => {
-    const s0 = (p.series || [])[i];
-    return s0 ? topicColor(s0.partId, s0.topicName) : "#2563eb";
-  });
-  yCols.forEach((col, ci) => {
-    const pts = d.rows.map((r) => `${X(isXY ? r[1] : r[0]).toFixed(1)},${Y(r[ci + 1]).toFixed(1)}`).join(" ");
-    s += `<polyline points="${pts}" fill="none" stroke="${colors[ci % colors.length]}" stroke-width="1.4" opacity="0.9"/>`;
-    s += `<text x="${W - m.r}" y="${m.t + 14 + ci * 14}" text-anchor="end" fill="${colors[ci % colors.length]}">${esc(d.cols[ci + 1])}</text>`;
-  });
-  s += "</svg>";
-  downloadFile(`${(state.rec?.name || "missionviz")}-${p.type}.svg`, new Blob([s], { type: "image/svg+xml" }));
+  const base = (state.rec?.name || "missionviz") + "-plot";
+  // Same title text as the on-screen pane header (plotTitle in panes.js).
+  const title = p.mode === "xy" && p.xy
+    ? `${refLabel(p.xy.y)}  vs  ${refLabel(p.xy.x)}`
+    : (p.series || []).map((s) => refLabel(s)).join("  ") || "2D plot";
+  const restore = forceLightTheme();
+  try {
+    // chartToSvg performs the light-theme update + recorded redraw itself
+    // (the update must run under its Path2D substitution — Chart.js caches
+    // the dataset line geometry there).
+    const svg = chartToSvg(chart, { title });
+    downloadFile(`${base}.svg`, new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
+  } finally {
+    if (restore) restoreUserTheme(); // same turn: redraw with the user theme
+    chart.update("none");
+  }
 }
 
 export function exportPane(p, fmt) {
@@ -302,7 +292,8 @@ export function exportPane(p, fmt) {
   else if (fmt === "csv") exportCsv(p);
   else if (fmt === "svg") {
     if (p.type === "plot3d") exportPlot3dSvg(p);
-    else exportSvg(p);
+    else if (p.type === "plot") exportPlot2dSvg(p);
+    else showHint("SVG export is available for 2D and 3D plots (use PNG/JPG for the globe)");
   }
 }
-export { paneRows, exportPlot3dSvg, drawGlobeOverlays };
+export { paneRows, exportPlot3dSvg, exportPlot2dSvg, drawGlobeOverlays };

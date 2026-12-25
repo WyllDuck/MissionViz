@@ -1,7 +1,7 @@
 // general.js — the GENERAL configuration UI (shown when the inspector target is
 // "general", selected through Settings → General settings). settings.js only
 // dispatches here; this module owns the general settings.
-import { state, topicKey, topicColor, topicDtype, topicValueAt, typeIcon, globePanes } from './state.js';
+import { state, topicKey, topicColor, topicDtype, topicValueAt, typeIcon, globePanes, topicLabel } from './state.js';
 import { renderHudTopics } from './clock.js';
 import { renderTimelineRows } from './timebar.js';
 import { applyTheme } from './theme.js';
@@ -10,10 +10,14 @@ import { setShowTF } from './selection.js';
 
 export function buildSidePanel(rec) {
   const nTopics = rec.parts.reduce((a, p) => a + p.topics.length, 0);
+  const nErrors = (rec.parse_errors || []).length;
   document.getElementById("rec-meta").innerHTML =
     `<div><span class="k">name</span> ${rec.name}</div>` +
+    `<div><span class="k">schema</span> ${rec.schema_version || "?"}</div>` +
     `<div><span class="k">duration</span> T+ ${rec.duration_s} s</div>` +
-    `<div><span class="k">parts</span> ${rec.parts.length} · <span class="k">topics</span> ${nTopics} · <span class="k">events</span> ${rec.events.length}</div>`;
+    `<div><span class="k">objects</span> ${rec.parts.length} · <span class="k">topics</span> ${nTopics} · <span class="k">events</span> ${rec.events.length}` +
+    (nErrors ? ` · <span class="k">parse errors</span> <span style="color:#d97706;font-weight:700">${nErrors}</span> (Console tab)` : "") +
+    `</div>`;
 }
 
 export function togglePin(key) {
@@ -36,7 +40,7 @@ export function renderPinned() {
     li.className = "pin-row";
     li.innerHTML =
       `<span class="swatch" style="background:${topicColor(partId, name)}"></span>` +
-      `<span class="pin-name">${partId}/${topic.name}</span>` +
+      `<span class="pin-name" title="${key}">${partId} · ${topicLabel(topic)}</span>` +
       `<span class="pin-val"></span>` +
       `<button class="pin-x" title="Unpin">✕</button>`;
     li.querySelector(".pin-x").addEventListener("click", () => togglePin(key));
@@ -83,7 +87,7 @@ export function renderHudTopicList() {
       lab.innerHTML =
         `<input type="checkbox" ${state.hudTopics.includes(key) ? "checked" : ""}>` +
         `<span class="ticon">${typeIcon(topicDtype(topic))}</span>` +
-        `<span class="ht-pick-name" title="${key}">${key}</span>`;
+        `<span class="ht-pick-name" title="${key}">${part.id} · ${topicLabel(topic)}</span>`;
       lab.querySelector("input").addEventListener("change", (e) => {
         if (e.target.checked) state.hudTopics.push(key);
         else state.hudTopics = state.hudTopics.filter((k) => k !== key);

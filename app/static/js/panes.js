@@ -1,4 +1,4 @@
-import { state, nextPaneId, globePanes, findTopic, isNumericTopic, showHint, topicKey, topicUnitsStr, positionTopic, isPositionTopic } from './state.js';
+import { state, nextPaneId, globePanes, findTopic, isNumericTopic, showHint, topicKey, topicUnitsStr, positionTopic, isPositionTopic, topicRefLabel, refLabel } from './state.js';
 import { fitPane, followNow, selectionPoints, avgOf, frameGlobe, applyEntityVisibility, setShowTF, syncTFControls } from './selection.js';
 import { frameIsometric, drawNED } from './plotting_tools/mapview/view3d.js';
 import { destroyCanvasGlobe } from './plotting_tools/mapview/canvas_globe.js';
@@ -285,7 +285,7 @@ function renderViewports() {
       }
     } else if (p.type === "raw") {
       const ref = p.rawTopic || {};
-      title.textContent = `${ref.partId || "topic"}/${ref.topicName || "ROS messages"}`;
+      title.textContent = ref.partId ? `${ref.partId} · ${topicRefLabel(ref.partId, ref.topicName)}` : "ROS messages";
       p.tool.render(body); // RawTopicTool -> full undecimated ROS message text
     } else if (p.type === "plot3d") {
       title.textContent = `3D plot (${(p.axes || []).length}/3 axes)`;
@@ -495,8 +495,8 @@ function closePane(p) {
 // ---------------- plot panes: multi-curve + dual axis + 3D ordered-drop ----------------
 function plotTitle(p) {
   if (p.mode === "xy" && p.xy)
-    return `${p.xy.y.partId}/${p.xy.y.topicName}${p.xy.y.comp ? ":" + p.xy.y.comp : ""}  vs  ${p.xy.x.partId}/${p.xy.x.topicName}${p.xy.x.comp ? ":" + p.xy.x.comp : ""}`;
-  return (p.series || []).map((s) => `${s.partId}/${s.topicName}${s.comp ? ":" + s.comp : ""}`).join("  ");
+    return `${refLabel(p.xy.y)}  vs  ${refLabel(p.xy.x)}`;
+  return (p.series || []).map((s) => refLabel(s)).join("  ");
 }
 
 // dropping a multi-SELECTION of topics onto a pane auto-activates the plot:

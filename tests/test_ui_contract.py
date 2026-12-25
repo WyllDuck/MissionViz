@@ -214,6 +214,54 @@ def test_tabs_and_panes_hooks():
     assert "data-lim3-auto" in read(JS / "plotting_tools" / "plot3d" / "plot3d.js")
 
 
+def test_console_tab_and_object_catalog_contract():
+    """Schema 3.0-bag (object-based) UI contract: a permanent rightmost Console
+    tab reports the bag's catalog.parse_errors as plain text and is excluded
+    from persisted layouts; the catalog adapter maps objects -> rec.parts with
+    each object's intrinsic virtual position topic first."""
+    # index.html hosts the console panel inside #viewports; style.css styles it
+    html = read(STATIC / "index.html")
+    assert '<div id="console-view"></div>' in html
+    assert html.index('id="viewports"') < html.index('id="console-view"')
+    css = read(STATIC / "style.css")
+    for hook in ["#console-view", "#app.console-active #console-view", ".console-body",
+                 "#tabbar .console-tab", "#tabbar .tab-badge"]:
+        assert hook in css, f"style.css missing console hook {hook}"
+
+    # console.js renders catalog.parse_errors as plain text (errors are reported,
+    # never silently corrected)
+    con = read(JS / "console.js")
+    assert "export function renderConsole" in con and "export function consoleErrorCount" in con
+    assert "parse_errors" in con and 'getElementById("console-view")' in con
+
+    # tabs.js owns the permanent rightmost Console tab (with an error-count
+    # badge) and keeps it out of persisted layouts and non-closable
+    tabs = read(JS / "tabs.js")
+    for fn in ["export function ensureConsoleTab", "export function insertTab",
+               "export function consoleTabIndex"]:
+        assert fn in tabs, f"tabs.js missing {fn}"
+    assert '"Console"' in tabs and "console: true" in tabs
+    assert 'classList.toggle("console-active"' in tabs
+    assert "console-tab" in tabs and "tab-badge" in tabs
+    assert "state.tabs.filter((t) => !t.console)" in tabs  # localStorage mviz-tabs
+    assert "if (state.tabs[i]?.console) return;" in tabs  # permanent: not closable
+    assert ".filter((t) => !t.console)" in tabs  # YAML view configs (saveViewConfig)
+
+    # api.js adaptCatalog maps catalog objects -> rec.parts; part.topics is the
+    # intrinsic virtual position topic FIRST, then the connected topics, with
+    # topic.name = full path (identity) and topic.label = display name
+    api = read(JS / "api.js")
+    assert "export function adaptCatalog" in api
+    assert "(cat.objects || [])" in api
+    assert "intrinsic: true" in api and "position_topic" in api
+    assert "name: t.path, label: t.name || t.path" in api
+
+    # timeline topic rows show the display label; intrinsic position rows carry
+    # an "obj" tag
+    tb = read(JS / "timebar.js")
+    assert "topicLabel(topic)" in tb and "intr-tag" in tb
+
+
 def test_plot_features():
     p2 = read(JS / "plotting_tools" / "plot2d" / "plot2d.js")
     assert "overlayPlugin" in p2 and "applyLimits" in p2 and 'mode === "xy"' in p2
@@ -268,8 +316,12 @@ def test_plot3d_svg_is_current_vector_scene():
     assert "export function sceneToSvg" in renderer
     assert 'data-missionviz-vector="true"' in renderer
     assert "<image" not in renderer
-    # The fixed 900×560 exporter is only for 2D; 3D branches away before it.
-    assert export.index("function exportPlot3dSvg") < export.index("const W = 900, H = 560")
+    # NOTE: the old ordering check against the fixed `const W = 900, H = 560`
+    # 2D exporter is deliberately dropped — the 2D SVG export is being reworked
+    # to a WYSIWYG canvas-op recording (no fixed W/H). The 3D contract above
+    # (dedicated exportPlot3dSvg dispatch + live sceneToSvg vector scene) is
+    # rewrite-agnostic and still enforced. Re-add a 2D/3D separation check once
+    # the WYSIWYG export settles.
 
 
 def test_camera_follow_contract():
@@ -551,14 +603,24 @@ def test_server_routes():
 
 def test_missionviz_msgs_package():
     pkg = ROOT / "missionviz_msgs"
-    for name in ["RecordingMeta", "Part", "Model", "Segment", "Event", "TopicInfo", "EphemerisSample", "RelativeState"]:
+    # schema 3.0-bag (object-based): Part.msg/Model.msg are gone, Object.msg and
+    # TopicList.msg carry the object tree and the per-object topic connections.
+    for name in ["RecordingMeta", "Segment", "Event", "TopicInfo", "EphemerisSample",
+                 "RelativeState", "Object", "TopicList"]:
         assert (pkg / "msg" / f"{name}.msg").exists(), f"msg/{name}.msg missing"
+    for gone in ["Part", "Model"]:
+        assert not (pkg / "msg" / f"{gone}.msg").exists(), f"msg/{gone}.msg should be deleted"
     assert (pkg / "package.xml").exists()
     assert "class Rosbag" in read(pkg / "rosbag.py")
-    assert "def write_bag" in read(pkg / "bagio.py")
+    bagio = read(pkg / "bagio.py")
+    assert "def write_bag" in bagio
+    for hook in ["OBJECTS_TOPIC", "def connections_topic", "def position_topic"]:
+        assert hook in bagio, f"bagio.py missing {hook}"
     assert not (pkg / "examples" / "write_demo_bag.py").exists()  # moved to the examples submodule
     ts = read(pkg / "types.py")
     assert "ROS1_NOETIC" in ts and "register_msgs" in ts
+    for name in ["Object", "TopicList"]:
+        assert f'"{name}"' in ts, f"types.py MSG_NAMES missing {name}"
 
 
 def test_example_generator_submodule():

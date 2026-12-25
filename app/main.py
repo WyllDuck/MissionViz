@@ -1,9 +1,12 @@
 """MissionViz server.
 
-Serves one ROS1 .bag recording (see missionviz_msgs/ and app/bagstore.py):
-  GET  /api/recording              typed topic catalog (JSON, no series) — rostopic list/info
+Serves one ROS1 .bag recording (schema 3.0-bag, object-based — see
+missionviz_msgs/ and app/bagstore.py):
+  GET  /api/recording              typed catalog (JSON, no series): flat topic
+                                   list + objects + connections + parse_errors
   GET  /api/meta                   recording summary
   GET  /api/topics/<path>?t0&t1&max_points   windowed series, binary column envelope
+                                   (real topics and virtual /mviz/objects/<id>/position)
   GET  /api/topic-text/<path>     full undecimated ROS message text for a topic
   GET  /api/topic-message/<path>?t=<s>       one complete ROS message at time t
   GET  /api/recording/bag          download the current .bag
@@ -56,7 +59,7 @@ def load_bag(path) -> BagRecording:
 RECORDING = load_bag(os.environ.get("MVIZ_BAG", DEFAULT_BAG))
 CACHE = LRU(capacity=64)
 
-app = FastAPI(title="MissionViz", version="1.0.0")
+app = FastAPI(title="MissionViz", version="3.0.0")
 
 
 @app.middleware("http")
@@ -96,7 +99,7 @@ if os.environ.get("MVIZ_WATCH", "1") != "0":
 
 @app.get("/api/recording")
 def get_recording() -> dict:
-    """The typed topic catalog: parts > topics (metadata only, no series), events, segments."""
+    """The typed catalog: flat topics, objects (+ connections), events, segments, parse_errors."""
     return RECORDING.catalog
 
 
@@ -138,8 +141,8 @@ def get_topic(request: Request, path: str, t0: float = 0.0, t1: float | None = N
     if win is None:
         try:
             win = RECORDING.read_window(topic, t0, t1, max_points)
-        except KeyError:
-            raise HTTPException(404, f"unknown topic: {topic}")
+        except KeyError as exc:
+            raise HTTPException(404, str(exc.args[0]) if exc.args else f"unknown topic: {topic}")
         CACHE.put(key, win)
     # Complex responses include topic/type/wire version so an immutable response
     # cannot be reused by an incompatible decoder. Legacy ETags stay unchanged.

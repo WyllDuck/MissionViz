@@ -1,4 +1,4 @@
-import { state, curTab, partColor, topicColor, topicKey, allTopicKeys, splitTopicKey, topicUnitsStr, topicValueAt, findPart, findTopic, SHAPES, shapeSVG, globePanes, hexToRgba, PALETTE, topicDtype, typeIcon, isPositionTopic } from './state.js';
+import { state, curTab, partColor, topicColor, topicKey, allTopicKeys, splitTopicKey, topicUnitsStr, topicValueAt, findPart, findTopic, topicLabel, SHAPES, shapeSVG, globePanes, hexToRgba, PALETTE, topicDtype, typeIcon, isPositionTopic } from './state.js';
 import { onPartClick, selectOnly, zoomToSelection, setPartVisible, setTrace, refreshSelectionClasses, updateGlobeSelection, setHoverPart } from './selection.js';
 import { showCtx, topicInfoLines, partInfoLines } from './ctxmenu.js';
 import { togglePin, setInspector, saveOverride, propRow, renderPinned } from './settings.js';
@@ -853,6 +853,15 @@ function renderTimelineRows() {
     const head = row("part");
     head.dataset.part = part.id;
     if (part.parent) head.dataset.hasparent = "1";
+    // object-tree depth indentation (parents may nest deeper than one level)
+    let depth = 0;
+    const seen = new Set([part.id]);
+    for (let pp = part.parent; pp && !seen.has(pp); ) {
+      depth++; seen.add(pp);
+      const parent = rec.parts.find((x) => x.id === pp);
+      pp = parent && parent.parent;
+    }
+    if (depth > 1) head.querySelector(".tl-label").style.paddingLeft = `${28 + (depth - 1) * 18}px`;
     const headLab = head.querySelector(".tl-label");
     headLab.innerHTML =
       `<span class="part-toggle" title="contract / expand">${contracted ? "▸" : "▾"}</span>` +
@@ -923,7 +932,7 @@ function renderTimelineRows() {
       if (topic.const) r.classList.add("const"); // constant variable -> 45° gray zebra
       const lab = r.querySelector(".tl-label");
       const dtype = topicDtype(topic);
-      lab.innerHTML = `<span class="tsel" title="click: select / deselect this topic\nrow click: select only this one · ctrl+click: toggle · shift+click: range"></span><span class="ticon" title="type: ${topic.type} · dtype: ${dtype}${topic.const ? " · constant" : ""}${topic.interp === "step" ? " · step (sparse samples)" : ""}">${typeIcon(dtype)}</span><span class="tname">${topic.name}</span><span class="units">${topicUnitsStr(topic, key)}</span>${topic.const ? '<span class="const-tag">const</span>' : ""}`;
+      lab.innerHTML = `<span class="tsel" title="click: select / deselect this topic\nrow click: select only this one · ctrl+click: toggle · shift+click: range"></span><span class="ticon" title="type: ${topic.type} · dtype: ${dtype}${topic.const ? " · constant" : ""}${topic.interp === "step" ? " · step (sparse samples)" : ""}${topic.intrinsic ? " · object position (from /mviz/objects snapshots)" : ""}">${typeIcon(dtype)}</span><span class="tname" title="${topic.path || topic.name}">${topicLabel(topic)}</span><span class="units">${topicUnitsStr(topic, key)}</span>${topic.const ? '<span class="const-tag">const</span>' : ""}${topic.intrinsic ? '<span class="const-tag intr-tag" title="intrinsic object position stream">obj</span>' : ""}`;
       lab.draggable = true;
       lab.title = `${topic.type} · ${dtype} · [T+${topic.t_start}s, T+${topic.t_end}s] — drag onto a view to plot (a multi-selection plots 2 topics X-vs-Y / 3 topics as 3D), right-click for details`;
       lab.addEventListener("dragstart", (e) => {
@@ -958,7 +967,7 @@ function renderTimelineRows() {
               openTopicInspector(part.id, topic.name);
             } },
             { label: "Plot in new pane", action: () => plotTopicInNewPane(part.id, topic.name) },
-            { label: "Copy topic path", action: () => navigator.clipboard && navigator.clipboard.writeText(`${part.id}/${topic.name}`) },
+            { label: "Copy topic path", action: () => navigator.clipboard && navigator.clipboard.writeText(topic.path || topic.name) },
           ],
         ]);
       });
@@ -1100,23 +1109,31 @@ function renderTimeProps(el) {
   });
 }
 
-// PART target: part-specific settings (timeline owns part rows)
+// PART target: object-specific settings (timeline owns object rows)
 function renderPartProps(el, partId) {
   const part = findPart(partId);
   if (!part) {
-    el.innerHTML = '<div class="hint">part not found</div>';
+    el.innerHTML = '<div class="hint">object not found</div>';
     return;
   }
+  const geom = part.geometry;
+  const geomText = geom
+    ? `${geom.type_name} scale=[${geom.scale.map((v) => +v.toFixed(2)).join(", ")}] m` +
+      (geom.mesh_resource ? ` · ${geom.mesh_resource}` : "")
+    : "—";
   el.innerHTML =
     `<div class="prop-head">${part.id}</div>` +
     propRow("label", part.label) +
-    propRow("parent", part.parent ?? "—") +
+    propRow("parent (object tree)", part.parent ?? "—") +
+    propRow("state", part.state || (part.died == null ? "active" : "deactivated")) +
+    propRow("abstract", part.abstract ? "yes (no position, not drawn on the map)" : "no") +
     propRow("born / died", `T+${part.born}s / ${part.died == null ? "—" : "T+" + part.died + "s"}`) +
-    propRow("topics", part.topics.length) +
-    propRow("model", part.model ? `cyl L=${part.model.body_length}m r=${part.model.body_radius}m + cone ${part.model.nose_length}m` : "—") +
+    propRow("position", part.positionTopic ? `${part.positionTopic} (${part.topics[0]?.type || ""})` : "—") +
+    propRow("geometry", geomText) +
+    propRow("connected topics", part.topics.filter((t) => !t.intrinsic).length) +
     `<div class="prop-row"><span class="k">color</span><input type="color" id="prop-color" value="${partColor(partId)}"></div>` +
     `<div class="prop-row"><span class="k">visible</span><input type="checkbox" id="prop-vis" ${(state.partVis[partId] ?? true) ? "checked" : ""}></div>` +
-    `<div class="prop-row"><span class="k">trace</span><input type="checkbox" id="prop-trace" ${(state.trace[partId] ?? true) ? "checked" : ""} title="show this part's trajectory on the globe"></div>`;
+    `<div class="prop-row"><span class="k">trace</span><input type="checkbox" id="prop-trace" ${(state.trace[partId] ?? true) ? "checked" : ""} title="show this object's trajectory on the globe"></div>`;
   el.querySelector("#prop-color").addEventListener("change", (e) => saveOverride(partId, { color: e.target.value }));
   el.querySelector("#prop-vis").addEventListener("change", (e) => setPartVisible(partId, e.target.checked));
   el.querySelector("#prop-trace").addEventListener("change", (e) => setTrace(partId, e.target.checked));
@@ -1154,7 +1171,8 @@ function renderTopicProps(el, partId, topicName) {
     ? matrixTableHtml(topic, state.currentT, key)
     : propRow("value @ cursor", s.t.length ? topicValueAt(topic, state.currentT, key) : "—");
   el.innerHTML =
-    `<div class="prop-head">${key}</div>` +
+    `<div class="prop-head">${topicLabel(topic)}</div>` +
+    propRow("object", partId) +
     propRow("path", topic.path || "") +
     propRow("ros type", topic.ros_type || "") +
     propRow("type", topic.type) +
