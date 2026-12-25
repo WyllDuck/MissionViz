@@ -71,16 +71,6 @@
       "settleMs": 2000
     },
     {
-      "name": "globe-tf",
-      "file": "ui-globe-tf.png",
-      "width": 1600,
-      "height": 1000,
-      "capture": "pane:globe",
-      "theme": "light",
-      "requiresGlobe": true,
-      "settleMs": 2500
-    },
-    {
       "name": "globe-color",
       "file": "ui-globe-color.png",
       "width": 1600,

@@ -36,15 +36,14 @@ selection counter (left) and density/theme/bag/reload controls (right).*
 
 | Symptom | What to check |
 |---|---|
-| Pane says **Map (fallback)** or **2D globe (fallback)** | WebGL/WebGL2 is unavailable or blocked. Enable graphics acceleration/WebGL in the browser, then reload. MissionViz tries a Leaflet map first, then a 2D canvas globe; timeline and plots remain usable either way. Fallback renderers do **not** draw the TF overlay. |
+| Pane says **Map (fallback)** or **2D globe (fallback)** | WebGL/WebGL2 is unavailable or blocked. Enable graphics acceleration/WebGL in the browser, then reload. MissionViz tries a Leaflet map first, then a 2D canvas globe; timeline and plots remain usable either way. |
 | Globe is bare; tiles, terrain, or buildings missing | Those layers need internet (OSM tiles, Esri satellite, ArcGIS terrain, Overpass buildings). Select **Bare** for deliberate offline use. Online failure is not data loss — MissionViz falls back to the ellipsoid and shows a hint. |
 | 3D buildings never appear | Overpass is flaky under load: MissionViz tries ≥4 mirrors with retries, detects error pages returned with HTTP 200, applies a 30 s failure cooldown, and caches a bounding box only after success. Wait and pan/zoom to retrigger; check network connectivity. |
-| TF axes/links invisible | Check all three gates: the **master switch** (General → Display → TF tree, or View → TF tree), the pane's **Frames chip**, and each **part's show-on-globe checkbox**. At whole-Earth zoom the default 100 m axes are tiny — zoom in or raise **Axis length (m)**. Links additionally require the current time to be inside the edge's active window and before any link-kill event. See [tf-tree.md §13](tf-tree.md#13-troubleshooting). |
 | A part has no track or model | The part needs a position/ephemeris topic (or a TF parent edge for TF-only frames). Parts with `model: null` and no absolute/legacy position are timeline-only. |
 | Camera won't follow a dead stage | Expected behavior is that following **survives** past the last sample (sampling clamps to the topic's `[t_start, t_end]`). If the part vanishes entirely, check its visibility checkbox and trace toggle. |
 
 Deep dives: [Globe and cameras §13](globe-cameras.md#13-troubleshooting) and
-[tf-tree.md §13](tf-tree.md#13-troubleshooting).
+[TF frame graph §7](tf-tree.md#7-troubleshooting).
 
 ## 3. Timeline and playback
 

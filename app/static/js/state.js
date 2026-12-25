@@ -21,9 +21,6 @@ const state = {
   overrides: JSON.parse(localStorage.getItem("mviz-props") || "{}"),
   contracted: new Set(JSON.parse(localStorage.getItem("mviz-collapsed") || "[]")),
   partVis: {},
-  showTF: localStorage.getItem("mviz-tf-tree") === "1", // master TF-tree switch (axes + green links)
-  tfAxisLength: Math.max(0.1, parseFloat(localStorage.getItem("mviz-tf-axis")) || 100), // metres
-  tfLinkWidth: Math.max(1, parseFloat(localStorage.getItem("mviz-tf-link-width")) || 4),
   showGraticule: true, terrainOn: false,
   selected: null, // { kind: 'part'|'topic', partId, topicName? }
   messageSel: null, // exactly one timeline ROS message: {partId, topicName, t, index}

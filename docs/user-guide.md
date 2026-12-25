@@ -23,7 +23,7 @@ This is the stable landing page for the complete, multi-page guide. Task pages l
 | [Getting started](wiki/getting-started.md) | Docker, Podman, or development startup; online/offline operation; the demo; a first guided tour. |
 | [Recordings and watch mode](wiki/recordings-watch.md) | Parts, topics, segments, events, trajectory/TF/matrix data; open, download, reload, and atomic notebook updates. |
 | [Workspace and selection](wiki/workspace-selection.md) | Panes, splitting, floating/docking, the single-target inspector, pins, HUD, part/topic selection, and overrides. |
-| [Globe and cameras](wiki/globe-cameras.md) | Base maps, terrain, buildings, tracks, models, info layers, TF overlays, NED/ENU/ECEF, and every camera mode. |
+| [Globe and cameras](wiki/globe-cameras.md) | Base maps, terrain, buildings, tracks, models, info layers, NED/ENU/ECEF, and every camera mode. |
 | [2D plots](wiki/plot-2d.md) | Multi-curve time plots, dual Y axes, X-vs-Y plots, cursors, limits, events, and period filtering/highlighting. |
 | [3D plots](wiki/plot-3d.md) | Ordered RGB axes, the matplotlib-style cube, labels/units/ticks, rotation/zoom, events, and exact-current-view SVG. |
 | [Color mapping](wiki/color-mapping.md) | ParaView-style transfer functions, interpolation, ranges, special values, discrete colors, and scalar bars. |
@@ -36,7 +36,7 @@ This is the stable landing page for the complete, multi-page guide. Task pages l
 ### Suggested learning paths
 
 - **New user:** [Getting started](wiki/getting-started.md) → [Workspace and selection](wiki/workspace-selection.md) → [Timeline and playback](wiki/timeline-playback.md) → [2D plots](wiki/plot-2d.md).
-- **Trajectory reviewer:** [Recordings and watch mode](wiki/recordings-watch.md) → [Globe and cameras](wiki/globe-cameras.md) → [Trajectory deep dive](wiki/trajectory.md) → [TF tree deep dive](wiki/tf-tree.md).
+- **Trajectory reviewer:** [Recordings and watch mode](wiki/recordings-watch.md) → [Globe and cameras](wiki/globe-cameras.md) → [Trajectory deep dive](wiki/trajectory.md) → [TF frame graph deep dive](wiki/tf-tree.md).
 - **Telemetry analyst:** [2D plots](wiki/plot-2d.md) → [3D plots](wiki/plot-3d.md) → [Color mapping](wiki/color-mapping.md) → [Themes and exports](wiki/themes-exports.md).
 - **Recording producer:** [Recordings and watch mode](wiki/recordings-watch.md) → [Matrix and ROS inspection](wiki/data-inspection.md) → [Schema 3.0-bag](schema-v3-bag.md) → [Developer Guide](developer-guide.md).
 
@@ -107,7 +107,7 @@ See [Schema 3.0-bag](schema-v3-bag.md) for the normative format.
 The task pages above are the user path. These references go deeper without replacing it:
 
 - [Trajectory messages](wiki/trajectory.md) — absolute `EphemerisSample` and relative `RelativeState` fields, frames, units, and examples.
-- [Earth-view TF tree](wiki/tf-tree.md) — RGB frame axes, green parent-child links, graph semantics, separation events, and troubleshooting.
+- [Earth-view TF frame graph](wiki/tf-tree.md) — the functional frame graph behind relative-object positions and camera attach: graph semantics, separation events, and troubleshooting.
 - [Compact timeline and time UX](wiki/compact-time.md) — compact-period mapping, density/crowding, persistence, and playback edge cases.
 - [Schema 3.0-bag](schema-v3-bag.md) — normative current recording format (object-based); [Schema 2.0-bag](schema-v2-bag.md) and [Schema 1.0-bag](schema-v1-bag.md) are LEGACY (superseded — legacy part-based bags are refused).
 - [Developer Guide](developer-guide.md) — architecture, HTTP API, binary envelopes, frontend modules, testing, CI, and screenshot regeneration.

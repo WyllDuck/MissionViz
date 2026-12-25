@@ -64,7 +64,7 @@ container. Post-processing only — no simulation, no live streams, no control.
 │   ├── ctxmenu.js                    # right-click context menu (+ color picker rows)
 │   ├── selection.js                  # part selection / follow / camera modes / entity visibility
 │   ├── panes.js                      # pane grid, split/close, float/dock, drag&drop of topics onto panes
-│   ├── view3d.js                     # Cesium globe pane: tracks, models, TF axes, NED, layers, OSM/terrain
+│   ├── view3d.js                     # Cesium globe pane: tracks, models, NED, layers, OSM/terrain
 │   ├── plot2d.js                     # Chart.js 2D plot panes (multi-curve, dual axis, cursor+current points)
 │   ├── plot3d.js                     # 3D plot panes (3 ordered numeric topics, green/blue/red axes)
 │   ├── timebar.js                    # bottom timeline: parts/topics rows, segments, event sublevels, time zoom/selection
@@ -198,7 +198,7 @@ catalog/series model; display sites render `topicLabel()`/`refLabel()`.
 
 - `state` (in `state.js`) holds everything: rec, epoch, panes, selection, timeSel (rubber-band period),
   tView (zoomed time window), pinned, overrides (color/units per part|topic), contracted parts,
-  partVis, showTF, showGraticule, terrainOn, infoLayers, compactTL, theme, mode/rate.
+  partVis, showGraticule, terrainOn, infoLayers, compactTL, theme, mode/rate.
 - **Panes** (`state.panes`, grid in `#viewports`): `type: "globe"` (Cesium viewer) or `"plot"`.
   `renderViewports()` tears down and rebuilds all panes (destroys viewers/charts) — called on
   split/close/revert/drop. Plot pane = one Chart.js line chart (`buildPlotInto`).
@@ -299,9 +299,11 @@ catalog/series model; display sites render `topicLabel()`/`refLabel()`.
   addresses are stored but need external conversion), dimensions = marker.scale ×
   `MODEL_SCALE=100` display exaggeration, marker pose offset in the body frame, marker color
   unless the user overrode the object color), orientation = ENU ∘ attitude quaternion topic,
-  TF X(red)/Y(green)/Z(blue) arrow polylines (`_isTF`), invisible fat hit-polyline for hover
-  (`_isHit`). Relative-position-only objects (electronics_bay, antenna) get no model/track —
-  the settings-enabled TF tree reconstructs their frames from the relative edges. Hover track/marker/timeline row cross-highlights (`setHoverPart`). Camera modes per pane
+  invisible fat hit-polyline for hover (`_isHit`). Objects whose position is a
+  RelativeState (position_type `relative_state`, e.g. electronics_bay/antenna) are
+  drawn through the functional TF graph (`tfGraphCartesian`: parent pose ∘ relative
+  transform) — track, marker, model, and label like any positioned object. Hover
+  track/marker/timeline row cross-highlights (`setHoverPart`). Camera modes per pane
   (`applyCamera` in `selection.js`; FIT/FRM/ATC/FRZ buttons in `panes.js`; full UI in the globe pane's
   props in `view3d.js`): `free` (independent world camera used by Home/Top), `follow` (orbit:
   `viewer.trackedEntity = followEnt`), `frame` (FRM — rigid in the anchor's ENU frame), `attach`
@@ -347,7 +349,7 @@ catalog/series model; display sites render `topicLabel()`/`refLabel()`.
 `mviz-theme` (`system`/`light`/`night`), `mviz-mode`, `mviz-pins`, `mviz-props`, `mviz-collapsed`,
 `mviz-layers`, `mviz-basemap`, `mviz-buildings`, `mviz-compact`, `mviz-density`, `mviz-sidebar`,
 `mviz-search`, `mviz-evorder`, `mviz-evstyle`, `mviz-evkind`, `mviz-labeloff`, `mviz-ned`, `mviz-autorefresh`,
-`mviz-tf-tree`, `mviz-tf-axis`, `mviz-tf-link-width`, `mviz-tabs`, `mviz-hud`, `mviz-hudpos`, and
+`mviz-tabs`, `mviz-hud`, `mviz-hudpos`, and
 `mviz-hudmin`. The Console tab's operation log lives in **sessionStorage** `mviz-console-log`
 (capped at 200 entries; survives the page reload after a bag upload, cleared with the tab's
 "clear log" button). View tabs/YAML config v2 also carry per-tab
@@ -514,7 +516,7 @@ browse click <ref> --tab <id> · browse fill <ref> <text> --tab <id> · browse t
    event markers, topic dots `.in-sel`, lifetime lines `.in-sel`).
 8. ✅ Data points in all views: timeline dots (density pill stride), plot `pointRadius: 2.5`,
    globe track sample points (`pane.trackPts`, ≤150/part, tagged `_isTrackPt`).
-9. ✅ KSP-style view options on each globe pane: Iso Home/Top/Orbit tabs + Labels/Traces/Points/Frames
+9. ✅ KSP-style view options on each globe pane: Iso Home/Top/Orbit tabs + Labels/Traces/Points
    chips (`pane.opts`, applied by `applyEntityVisibility`).
 10. ✅ Event shapes: sublevel per event `kind`, 8 SVG shapes + color picker (right-click legend chip
     or marker), legend chips drag&drop to reorder (`mviz-evorder`), collapsed/compact shows top 4
@@ -529,10 +531,10 @@ browse click <ref> --tab <id> · browse fill <ref> <text> --tab <id> · browse t
     overflow-safe bag status. Pytest, Node, and real-Chromium suites cover the interactions,
     including a byte-identical downloaded SVG/retained-scene comparison.
 12. ✅ Schema-2 trajectory/TF + compact timeline: additive `EphemerisSample`/`RelativeState`
-    storage, settings-controlled RGB/green TF overlay, visible-window crowd bars, gentler zoom,
+    storage, functional TF graph (relative-object poses, camera attach), visible-window crowd bars, gentler zoom,
     dedicated event handles, piecewise 40 px compact periods with per-tab/YAML persistence, and
     dateline-safe bounding-sphere camera fitting. Firefox WebDriver BiDi verified real-mouse
-    gestures, reload/YAML round trips, TF visibility, and direct-WebGL globe rendering; pure
+    gestures, reload/YAML round trips, relative-object positioning, and direct-WebGL globe rendering; pure
     trajectory/TF/timeline-map/YAML suites run in CI. Deep guides: `docs/wiki/`.
 13. ✅ Matrix/raw inspection + theme/export: labeled `Float64MultiArray` tables, undecimated raw-topic
     tabs, exactly one copyable timeline-message selection, timeline regression tests, System/Light/Dark

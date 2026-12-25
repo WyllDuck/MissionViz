@@ -6,7 +6,6 @@ import { renderHudTopics } from './clock.js';
 import { renderTimelineRows } from './timebar.js';
 import { applyTheme } from './theme.js';
 import { setBaseMap, setTerrain, setGraticule, setBuildings, frameAllTracks } from './plotting_tools/mapview/view3d.js';
-import { setShowTF } from './selection.js';
 
 export function buildSidePanel(rec) {
   const nTopics = rec.parts.reduce((a, p) => a + p.topics.length, 0);
@@ -128,31 +127,6 @@ export function wireGeneral() {
   if (chkG) {
     chkG.checked = state.showGraticule;
     chkG.addEventListener("change", () => setGraticule(chkG.checked));
-  }
-  const chkTF = document.getElementById("chk-tf-tree");
-  if (chkTF) {
-    chkTF.checked = state.showTF;
-    chkTF.addEventListener("change", () => setShowTF(chkTF.checked));
-  }
-  const tfAxis = document.getElementById("tf-axis-length");
-  if (tfAxis) {
-    tfAxis.value = state.tfAxisLength;
-    tfAxis.addEventListener("change", () => {
-      state.tfAxisLength = Math.max(0.1, parseFloat(tfAxis.value) || 100);
-      tfAxis.value = state.tfAxisLength;
-      localStorage.setItem("mviz-tf-axis", String(state.tfAxisLength));
-      globePanes().forEach((p) => p.updateTFTree?.());
-    });
-  }
-  const tfLink = document.getElementById("tf-link-width");
-  if (tfLink) {
-    tfLink.value = state.tfLinkWidth;
-    tfLink.addEventListener("change", () => {
-      state.tfLinkWidth = Math.max(1, parseFloat(tfLink.value) || 4);
-      tfLink.value = state.tfLinkWidth;
-      localStorage.setItem("mviz-tf-link-width", String(state.tfLinkWidth));
-      globePanes().forEach((p) => p.updateTFTree?.());
-    });
   }
   const chkB = document.getElementById("chk-bld");
   if (chkB) {

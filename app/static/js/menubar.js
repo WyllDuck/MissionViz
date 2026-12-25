@@ -1,6 +1,6 @@
 import { state, globePanes, topicRefLabel } from './state.js';
 import { splitV, splitH, singleView, new3DPlotPane } from './panes.js';
-import { zoomToSelection, followNow, setShowTF, refreshSelectionClasses } from './selection.js';
+import { zoomToSelection, followNow, refreshSelectionClasses } from './selection.js';
 import { frameAllTracks, setGraticule, setTerrain, setBaseMap, setBuildings, setInfoLayer, LAYER_STYLE } from './plotting_tools/mapview/view3d.js';
 import { downloadBag } from './api.js';
 import { toggleCompact, setTView, renderTimelineRows } from './timebar.js';
@@ -51,7 +51,6 @@ function buildMenubar() {
         { label: "Zoom to all", action: () => globePanes().forEach((p) => frameAllTracks(p.viewer)) },
         { sep: true },
         { label: "Follow selection", checked: () => state.follow, action: () => { state.follow = !state.follow; followNow(); } },
-        { label: "TF tree (axes + green links)", checked: () => state.showTF, action: () => setShowTF(!state.showTF) },
         { label: "Graticule (lat/lon grid)", checked: () => state.showGraticule, action: () => setGraticule(!state.showGraticule) },
         { label: "Terrain (ArcGIS, needs internet)", checked: () => state.terrainOn, action: () => setTerrain(!state.terrainOn) },
         { label: "Base map: OpenStreetMap", checked: () => state.baseMap === "osm", action: () => setBaseMap("osm") },

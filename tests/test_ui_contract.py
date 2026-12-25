@@ -473,7 +473,7 @@ def test_osm_buildings_feature():
 
 
 def test_trajectory_tf_feature():
-    """Schema-2 trajectory decoding + settings-controlled RViz-style TF tree."""
+    """Trajectory decoding + functional TF graph (display overlay removed)."""
     api = read(JS / "api.js")
     for hook in ["normalizeComplexSeries", "header.string_columns", "missionviz_msgs/EphemerisSample",
                  "missionviz_msgs/RelativeState", "computeIcrfToFixedMatrix", "computeTemeToFixedMatrix",
@@ -482,23 +482,30 @@ def test_trajectory_tf_feature():
     trajectory = read(JS / "trajectory.js")
     for hook in ["export function ecefToLla", "export function positionTopic", "export function isPositionTopic"]:
         assert hook in trajectory, f"trajectory.js missing {hook}"
+    # The RViz-style TF display overlay (RGB axes, frame labels, green links) and
+    # all its controls/persistence were removed: object labels identify objects.
     html = read(STATIC / "index.html")
     for hook in ['id="chk-tf-tree"', 'id="tf-axis-length"', 'id="tf-link-width"']:
-        assert hook in html, f"index.html missing TF control {hook}"
+        assert hook not in html, f"index.html still has removed TF control {hook}"
     general = read(JS / "general.js")
-    assert "setShowTF(chkTF.checked)" in general
-    assert 'localStorage.setItem("mviz-tf-axis"' in general
-    assert 'localStorage.setItem("mviz-tf-link-width"' in general
+    assert "setShowTF" not in general and "mviz-tf-axis" not in general
+    assert "mviz-tf-link-width" not in general
     selection = read(JS / "selection.js")
-    assert 'localStorage.setItem("mviz-tf-tree"' in selection
-    assert "function syncTFControls" in selection and "p.updateTFTree?.()" in selection
+    assert "setShowTF" not in selection and "mviz-tf-tree" not in selection
+    assert "syncTFControls" not in selection and "updateTFTree" not in selection
+    menubar = read(JS / "menubar.js")
+    assert "setShowTF" not in menubar and "TF tree" not in menubar
     view = read(JS / "plotting_tools" / "mapview" / "view3d.js")
-    for hook in ["buildTFTree(state.rec, absolutePoseAt)", "function buildTFTreeOverlay",
-                 "function updateTFTreeVisibility", "_isTFLink", "_isTFAxis", "tfLinkColor",
-                 "Cesium.ArcType.NONE", "function tfAxisColor"]:
-        assert hook in view, f"view3d.js missing TF-tree hook {hook}"
-    # Project gotcha: no Cesium objects may be constructed at module top level.
-    assert "const TF_AXIS_CSS" in view and "const TF_LINK_CSS" in view
+    for hook in ["function buildTFTreeOverlay", "function updateTFTreeVisibility",
+                 "_isTFLink", "_isTFAxis", "_isTF", "tfLinkColor", "function tfAxisColor",
+                 "TF_AXIS_CSS", "TF_LINK_CSS"]:
+        assert hook not in view, f"view3d.js still has removed TF display hook {hook}"
+    # The functional TF graph is retained: relative-object pose composition,
+    # located-event positioning, and body-frame camera attach all use it.
+    for hook in ["buildTFTree(state.rec, absolutePoseAt)", "pane.tfModel",
+                 "function tfCartesian", "function tfQuaternion", "function tfGraphCartesian",
+                 'tp.intrinsic && tp.type === "relative_state"']:
+        assert hook in view, f"view3d.js missing functional TF hook {hook}"
     tree = read(JS / "plotting_tools" / "mapview" / "tf_tree.js")
     for hook in ["export function buildTFTree", "export function quatSlerp", "function edgeActive",
                  "function linkPositions", "killTime"]:

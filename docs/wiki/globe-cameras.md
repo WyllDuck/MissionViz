@@ -8,7 +8,7 @@ renderer falls back when WebGL is missing, and every camera mode and control
 (Follow/orbit, FRM, ATC, FRZ, FIT, Iso/Top/Orbit, the NED widget). It is written
 for trajectory, attitude, and assembly reviewers. For the message formats
 behind the tracks, see the [trajectory deep dive](trajectory.md); for the TF
-overlay's graph semantics, see the [TF tree deep dive](tf-tree.md).
+frame-graph semantics, see the [TF frame graph deep dive](tf-tree.md).
 
 ## Contents
 
@@ -16,7 +16,7 @@ overlay's graph semantics, see the [TF tree deep dive](tf-tree.md).
 2. [Base maps, terrain, and graticule](#2-base-maps-terrain-and-graticule)
 3. [OSM 3D buildings](#3-osm-3d-buildings)
 4. [Info layers](#4-info-layers)
-5. [TF overlay](#5-tf-overlay)
+5. [TF frame graph](#5-tf-frame-graph)
 6. [Fallback renderers when WebGL is unavailable](#6-fallback-renderers-when-webgl-is-unavailable)
 7. [Camera modes](#7-camera-modes)
 8. [Camera controls at a glance](#8-camera-controls-at-a-glance)
@@ -39,7 +39,6 @@ part that has a position topic, the pane builds:
 | **Track points** | Up to 150 sampled data points per part (stride = `ceil(samples/150)`), drawn as small dots with a light outline. They are also the targets of [color mapping](color-mapping.md) and period filtering. |
 | **Current-position marker + label** | A larger dot with the part ID label, placed at the master-clock time. |
 | **3D model** | A primitive model chosen by the part's `model.kind`: `rocket`, `fairing`, `satellite`, `boat`, or `building`. |
-| **TF body axes** | Red/green/blue frame axes when frames are enabled (see [§5](#5-tf-overlay)). |
 
 Position sampling prefers schema-2 `EphemerisSample` topics: ECEF samples are
 used directly, ICRF and TEME samples are rotated into the Earth-fixed frame at
@@ -143,24 +142,21 @@ current playback time (clamped to 0–0.8):
 
 Persisted as JSON in `mviz-layers`.
 
-## 5. TF overlay
+## 5. TF frame graph
 
-The RViz-style TF overlay draws a label and red/green/blue X/Y/Z axes with
-arrowheads at every frame origin, plus glowing green parent-child links built
-from `RelativeState` messages. Three synchronized gates control it: the
-persisted **master switch** (General → Display or the View menu), the pane's
-**Frames chip**, and each part's show-on-globe checkbox. Axis length (default
-100 m) and link width (default 4 px) are adjustable in General settings.
+*Functional only — nothing is drawn.* MissionViz does **not** draw RViz-style frame axes, origin labels, or
+parent-child links on the globe — the object labels identify every object. A
+functional frame graph is still built from `RelativeState` topics
+(`plotting_tools/mapview/tf_tree.js`): objects whose position is relative
+(`position_type: relative_state`, e.g. `electronics_bay`/`antenna`) are drawn
+like any other positioned object — track, marker, model, and label — with their
+samples composed through the graph (parent pose ∘ relative transform); located
+events whose position is relative to a frame are placed through the graph too,
+and the ATC body-frame camera samples the same graph.
 
-![Globe pane with the TF tree overlay enabled, showing RGB frame axes and green parent-child links](../images/ui-globe-tf.png)
-
-*The TF overlay on the globe: per-frame origin labels, red/green/blue X/Y/Z
-axes with arrowheads, and glowing green parent-child links. The overlay is
-built by the Cesium renderer only — fallback renderers do not draw it.*
-
-The full graph semantics, kill-edge behavior at separation events, and the ATC
-camera's use of the same graph are covered in the
-[TF tree deep dive](tf-tree.md).
+The graph semantics, kill-edge behavior at separation events, and
+troubleshooting are covered in the
+[TF frame graph deep dive](tf-tree.md).
 
 ## 6. Fallback renderers when WebGL is unavailable
 
@@ -174,8 +170,8 @@ the pane degrades in place instead of breaking the app:
 3. **Unavailable message** — an explanatory note; the timeline, plots, and
    settings remain usable (pane title: **3D view unavailable**).
 
-The fallback renderers show tracks and positions but **not** TF axes/links,
-3D models, or info-layer shells. If a pane says *Map (fallback)* or *2D globe
+The fallback renderers show tracks and positions but **not** 3D models or
+info-layer shells. If a pane says *Map (fallback)* or *2D globe
 (fallback)*, check the browser's WebGL/graphics-acceleration settings and
 reload. The globe pane's inspector shows a matching explanation instead of the
 camera controls when a fallback is active.
@@ -208,7 +204,7 @@ teleports.
 | **Iso (home)** | Globe pane, bottom-center view tabs | Frames all tracks from a true isometric direction (45° heading, −35.264° pitch) and switches to **Free** mode. |
 | **Top view** | Same tab row | Top-down view over the selection (3,000 km range), or the whole globe when nothing is selected; switches to **Free** mode. |
 | **Orbit** | Same tab row | Returns to **Follow** mode on the current anchor. |
-| **Labels / Traces / Points / Frames chips** | Same tab row, right of the tabs | Per-pane visibility toggles for part labels, trajectory polylines, track points, and TF frames. The Frames chip also reflects the master TF switch; clicking it while the master switch is off turns the master switch on everywhere. |
+| **Labels / Traces / Points chips** | Same tab row, right of the tabs | Per-pane visibility toggles for object labels, trajectory polylines, and track points. |
 | **NED widget** | Globe pane corner | Orientation indicator; click opens the convention chooser (§10). |
 | **Mode / follow / look at / fixed rot.** | Pane inspector (click the pane header) | The full camera model (§7, §9). |
 | **Reset cameras** | Pane inspector | Returns every globe pane to Follow mode, clears look-at and fixed rotation, and re-fits all tracks. |
@@ -301,7 +297,6 @@ bounding-sphere fit is dateline-independent and also accounts for altitude.
 | Base map | `mviz-basemap` |
 | OSM buildings | `mviz-buildings` |
 | Info layers | `mviz-layers` |
-| TF master switch, axis length, link width | `mviz-tf-tree`, `mviz-tf-axis`, `mviz-tf-link-width` |
 
 Two related toggles are deliberately **session-only**: each part's
 show-on-globe visibility and its trace on/off state are not written to local
@@ -321,7 +316,7 @@ the stale reference is dropped.
 | FRM/ATC seems to snap the camera far away | The offset is captured once on engage and clamped to 500 m–8 km; re-engage the mode from the view you want to keep. |
 | Iso/Top framing looks wrong after using ATC | Home/Top release the camera to Free mode first; if a stale anchor frame persists, press **Reset cameras**. |
 | Tracks vanish after selecting a period | Period selection filters globe tracks and track points to `[t0, t1]`; clear the selection on the timeline to restore them. |
-| TF axes/links missing | See the [TF tree troubleshooting](tf-tree.md#13-troubleshooting) — check the master switch, the pane's Frames chip, and per-part visibility. Fallback renderers never draw the overlay. |
+| A relative/TF-only object is misplaced | See the [TF frame graph troubleshooting](tf-tree.md#7-troubleshooting) — check that the parent has an absolute position and the relative edge is inside its active window. |
 | Clicking the NED widget does not change the convention | It opens a chooser menu rather than cycling; pick NED, ENU, or ECEF from the menu. |
 | Part visibility or trace resets on reload | Those two toggles are session-only by design (§12); re-apply them after a reload. |
 | Settings reset | Preferences are browser-local `localStorage`; clearing site data resets them. |

@@ -35,7 +35,7 @@ The [User Guide landing page](user-guide.md) adds a quick start, learning paths,
 ## Deep dives
 
 - [Trajectory messages](wiki/trajectory.md) — absolute and relative trajectory messages, frames, units, and examples.
-- [Earth-view TF tree](wiki/tf-tree.md) — RViz-style frame axes, parent-child links, graph behavior, and camera attachment.
+- [Earth-view TF frame graph](wiki/tf-tree.md) — the functional frame graph behind relative-object positions, located events, and camera attachment.
 - [Compact timeline and time UX](wiki/compact-time.md) — compact periods, time mapping, density/crowding, and playback edge cases.
 
 ## Technical references

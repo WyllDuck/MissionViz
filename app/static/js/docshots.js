@@ -19,7 +19,7 @@ import { state, nextPaneId, globePanes, findTopic } from "./state.js";
 import { renderViewports, autoLayout, floatPane } from "./panes.js";
 import { seek, renderHudTopics } from "./clock.js";
 import { applyTheme } from "./theme.js";
-import { frameGlobe, selectOnly, setShowTF, partPositionAt } from "./selection.js";
+import { frameGlobe, selectOnly, partPositionAt } from "./selection.js";
 import { setBaseMap, setTerrain, setGraticule, setInfoLayer } from "./plotting_tools/mapview/view3d.js";
 import { setTView, renderTimeSel, renderTimelineRows, invalidateTimelineMap, toggleTopicCircle } from "./timebar.js";
 import { setInspector, renderPinned } from "./settings.js";
@@ -226,59 +226,6 @@ const SHOTS = {
     setGraticule(true);
     setInfoLayer("earth|/environment/sun/elevation_deg", true);
     frameGlobeIfPresent();
-    hideToast();
-  },
-
-  // TF tree overlay: master switch on, then a TF-only scene for this capture —
-  // every Cesium entity that is NOT part of the real TF overlay (models,
-  // markers, tracks) is hidden, keeping the genuine RGB frame axes, frame
-  // labels, and green parent-child links. This is the app's real TF overlay
-  // with unrelated scene entities hidden for the capture, not a mock. Paused
-  // at T+0, where every absolute topic has an exact first sample and the
-  // booster/fairing/satellite links are active. Close local camera + small
-  // axis length so the demo's 6–18 m frame offsets and links separate visibly
-  // (models are drawn at MODEL_SCALE=100 and would otherwise dominate).
-  "globe-tf": async () => {
-    setPanes([{ type: "globe" }]);
-    hideEmptyHud();
-    setShowTF(true);
-    pauseAt(0);
-    const g = globePane();
-    if (g) {
-      state.tfAxisLength = 6;
-      localStorage.setItem("mviz-tf-axis", "6");
-      g.camMode = "free"; // hold the camera still for the capture
-      g.viewer.trackedEntity = undefined;
-      g.viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
-      const pos = partPositionAt("vehicle", state.currentT);
-      if (pos) g.viewer.camera.lookAt(pos, new Cesium.HeadingPitchRange(0.7, -0.35, 120));
-      // Apply the hide AFTER the final seek/camera update so nothing recomputes
-      // entity visibility during the render settle (all clocks stay paused).
-      for (const en of g.viewer.entities.values) {
-        if (!en._isTFTree) en.show = false;
-      }
-      g.updateTFTree?.();
-      // Capture-only label layout: keep every real frame/axis/link, but move
-      // frame names apart and show the X/Y/Z text legend on the vehicle only.
-      // This avoids illegible stacks for frames whose recorded origins are
-      // only a few metres apart; it does not alter positions or graph edges.
-      const labelOffsets = {
-        vehicle: [0, 24], electronics_bay: [95, 22], booster: [72, 12],
-        fairing_a: [72, -18], fairing_b: [-72, -18], satellite: [0, -32],
-      };
-      for (const frame of g.tfTree?.frames || []) {
-        for (const en of frame.entities) {
-          if (en.label) en.label.disableDepthTestDistance = Number.POSITIVE_INFINITY;
-          if (en._tfRole === "label") {
-            const [x, y] = labelOffsets[frame.id] || [0, -20];
-            en.label.pixelOffset = new Cesium.Cartesian2(x, y);
-          } else if (frame.id !== "vehicle" && en._tfRole === "axis" && en.label) {
-            en.show = false;
-          }
-        }
-      }
-    }
-    pauseClocks();
     hideToast();
   },
 
@@ -566,7 +513,6 @@ const SHOTS = {
   "theme-preference": async () => {
     baseline();
     applyTheme("system");
-    setShowTF(true);
     pauseAt(480.2);
     setInspector({ kind: "general" });
     hideToast();

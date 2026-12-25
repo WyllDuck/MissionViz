@@ -100,7 +100,7 @@ function applyOverrides() {
         if (en.box) en.box.material = new Cesium.ColorMaterialProperty(mc);
         if (en.ellipsoid) en.ellipsoid.material = new Cesium.ColorMaterialProperty(mc);
         if (en.point) en.point.color = c;
-        if (en.polyline && !en._isTF && !en._isHit) en.polyline.material = c;
+        if (en.polyline && !en._isHit) en.polyline.material = c;
       }
     }
   }

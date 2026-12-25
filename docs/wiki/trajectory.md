@@ -218,7 +218,7 @@ unless a header is supplied, which keeps the two in sync by default.
 | `target_id` | `RelativeState` | The **child** object/frame being located relative to `reference_id`. |
 
 These IDs — not the static `Part.parent` metadata — define the TF graph edges
-used by the [Earth-view TF tree](tf-tree.md). A `RelativeState` topic whose
+used by the [Earth-view TF frame graph](tf-tree.md). A `RelativeState` topic whose
 `reference_id` is missing cannot be used for pose reconstruction (the edge is
 still listed, but unusable). When `target_id` is missing, the browser falls
 back to the topic's owner part.
@@ -380,7 +380,7 @@ Notes:
   offsets and orientation, and it is what makes **TF-only frames** — frames
   with no absolute topic of their own, such as the demo's `electronics_bay` and
   `antenna` — appear on the globe through their absolute vehicle parent. See the
-  [TF tree guide](tf-tree.md) for how the graph is built and drawn.
+  [TF frame graph guide](tf-tree.md) for how the graph is built and used.
 
 ## 15. Legacy compatibility
 
@@ -466,7 +466,7 @@ To inspect the raw ROS messages behind any series in the UI — every
 undecimated message and nested field — see
 [Matrix and ROS inspection](data-inspection.md). For the full graph semantics
 (interpolation, lifetime clamping, link hiding), see the
-[TF tree guide](tf-tree.md).
+[TF frame graph guide](tf-tree.md).
 
 ![Raw topic inspector showing the vehicle/ephemeris topic with every recorded EphemerisSample message and its nested fields](../images/ui-raw-topic.png)
 
@@ -479,7 +479,7 @@ undecimated message and nested field — see
 |---|---|
 | Globe track missing for a part with an ephemeris topic | Confirm the topic type is `ephemeris` and the series loaded; check `frame` codes (0/1/2) and that `header.frame_id` matches the data. |
 | Positions look rotated/offset | ICRF (0) and TEME (2) samples are rotated at each sample time; verify the frame code matches the data you published. ECEF (1) is used directly. |
-| A TF-only child never appears | Its `reference_id` parent must have absolute ephemeris in the bag, and the relative edge must be within its active window; see [tf-tree.md](tf-tree.md#13-troubleshooting). |
+| A TF-only object has no position | Its `reference_id` parent must have an absolute position in the bag, and the relative edge must be within its active window; see [tf-tree.md](tf-tree.md#7-troubleshooting). |
 | Quaternion looks wrong (90° off, or tumbling) | Check the order: ROS disk `(x,y,z,w)` vs wire/browser `[w,x,y,z]`. Producers pass `[w,x,y,z]` rows to the builder. |
 | Strings misaligned with numbers after zoom/decimation | Numeric and string columns are decimated with identical indices; if you see misalignment, report it — it indicates a bug, not expected behavior. |
 | Browser rejects a topic response | The envelope `wire_version` is newer than the browser supports (> 2); update the webapp or re-export with an older wire version. |
@@ -492,4 +492,4 @@ envelope definitions, continue with
 
 ---
 
-[← Wiki index](README.md) · [Next: Earth-view TF tree →](tf-tree.md)
+[← Wiki index](README.md) · [Next: Earth-view TF frame graph →](tf-tree.md)

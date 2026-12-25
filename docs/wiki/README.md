@@ -13,7 +13,7 @@ The pages are ordered as a practical learning path. Every page links back here a
 | 1 | [Getting started](getting-started.md) | New users and evaluators: Docker/Podman/local startup, online versus offline operation, the demo recording, and a first tour. |
 | 2 | [Recordings and watch mode](recordings-watch.md) | Recording reviewers and notebook users: parts/topics/segments/events, legacy and schema-2 data, matrix topics, open/download, manual reload, and atomic SSE watch updates. |
 | 3 | [Workspace and selection](workspace-selection.md) | All users: menus, first-run versus new empty tabs, split/float/dock/resize, inspector targets, pins/HUD, part/topic selection, and overrides. |
-| 4 | [Globe and cameras](globe-cameras.md) | Trajectory, attitude, and assembly reviewers: base maps, terrain, buildings, tracks/models, info layers, TF overlays, NED/ENU/ECEF, and Follow/FRM/ATC/FRZ/FIT. |
+| 4 | [Globe and cameras](globe-cameras.md) | Trajectory, attitude, and assembly reviewers: base maps, terrain, buildings, tracks/models, info layers, NED/ENU/ECEF, and Follow/FRM/ATC/FRZ/FIT. |
 | 5 | [2D plots](plot-2d.md) | Telemetry reviewers: the canonical drop rules, multi-curve and dual-axis plots, X-vs-Y, cursors/current-time markers, limits, events, and selection modes. |
 | 6 | [3D plots](plot-3d.md) | Phase-space reviewers: ordered green/blue/red axes, validation, the matplotlib-style cube, labels/units/ticks, interaction, events, and exact-current-view SVG. |
 | 7 | [Color mapping](color-mapping.md) | Users comparing scalar values: ParaView-style presets and control points, RGB/HSV/Lab interpolation, linear/log mapping, ranges, special values, and scalar bars. |
@@ -30,7 +30,7 @@ These existing pages remain at stable URLs for readers who want the model and ed
 | Deep dive | When to read it |
 |---|---|
 | [Trajectory messages](trajectory.md) | Absolute `EphemerisSample` and relative `RelativeState` messages, coordinate frames, units, quaternion order, lifetimes, and producer/consumer examples. |
-| [Earth-view TF tree](tf-tree.md) | The RViz-style globe overlay: RGB axes, glowing green links, graph construction, kill edges, camera attachment, and troubleshooting. |
+| [Earth-view TF frame graph](tf-tree.md) | The functional frame graph behind relative-object positions, located events, and body-frame camera attach: graph construction, kill edges, and troubleshooting. |
 | [Compact timeline and time UX](compact-time.md) | Compact-period gestures and piecewise time mapping, crowd aggregation, gentler zoom, event drag handles, persistence, and playback behavior. |
 
 ## Core project documentation

@@ -256,4 +256,4 @@ fixes across the whole application, see [Troubleshooting](troubleshooting.md).
 
 ---
 
-[← Earth-view TF tree](tf-tree.md) · [Wiki index](README.md) · [Next: Timeline and playback (task page) →](timeline-playback.md)
+[← Earth-view TF frame graph](tf-tree.md) · [Wiki index](README.md) · [Next: Timeline and playback (task page) →](timeline-playback.md)

@@ -47,7 +47,7 @@ requirements.md.
 |---|---|---|
 | OpenStreetMap base map (like the screenshot) | ✅ | `OpenStreetMapImageryProvider` (constructor API in Cesium 1.148), OSM/Bare pills, bare-ellipsoid fallback offline |
 | Additional map features: inclination/trajectory/profile overlays | ✅ | tracks + track data points, terrain with depth, graticule; info layers are **six hardcoded whole-ellipsoid tint shells** (`LAYER_STYLE` in `view3d.js`: sun illumination night shading, sun elevation dusk glow, humidity, wind speed, pressure, temperature) — not per-region data overlays |
-| KSP-style 3D view options | ✅ | bottom-center house **Iso** Home (true 45° / −35.264° free camera), Top view/Orbit tabs + Labels/Traces/Points/Frames chips per globe pane |
+| KSP-style 3D view options | ✅ | bottom-center house **Iso** Home (true 45° / −35.264° free camera), Top view/Orbit tabs + Labels/Traces/Points chips per globe pane |
 | NED indicator, changeable standard on click | ✅ | click the widget → an NED / ENU / ECEF **chooser menu** opens (it does not cycle directly); choice persisted as `mviz-ned` (`panes.js` context menu, `drawNED` in `view3d.js` uses the camera `viewMatrix`) |
 | Floating views over the globe; 3D view reclaims the freed space | ✅ | ⤢ button next to ✕ (draggable, resizable, docks back); `layoutGrid()` re-expands remaining panes (verified: globe 255→511 px wide when the plot floats) |
 | Per-part trace on/off | ✅ | part context menu + inspector "trace" checkbox; part visibility (`partVis`) and trace state are **session-only** — deliberately not persisted across reloads |
@@ -109,7 +109,7 @@ requirements.md.
 | Request | Status | Where |
 |---|---|---|
 | Absolute `EphemerisSample` and relative/TF `RelativeState` messages (introduced as additive schema 2.0-bag; **superseded by schema 3.0-bag** — clean break, legacy bags now refused) | ✅ | `missionviz_msgs/msg/`, `bagio.py`, `rosbag.py`, `app/bagstore.py`, `app/encode.py`; 9 ephemeris + 5 relative-state demo topics + object snapshot positions |
-| Settings-activated RViz-style TF tree with RGB axes/labels and flashy green parent-child links | ✅ | `plotting_tools/mapview/tf_tree.js` + `view3d.js`; Firefox verified 81 axis and 12 link entities, all hidden by the master toggle |
+| RViz-style TF display overlay (RGB frame axes/labels, green parent-child links) | ❌ Removed | Display overlay removed at user request — object labels identify objects on the globe. The functional TF graph (`plotting_tools/mapview/tf_tree.js`) is retained for relative-object poses, located events, and ATC camera attach |
 | Selected-topic counter bottom-left; density pills bottom-right | ✅ | `index.html`, `timebar.js`, `general.js`, bottom-bar CSS |
 | Crowded dots aggregate and zoom restores clickable dots | ✅ | dot stride from visible-window samples + 8 px crowd threshold; adjacent samples merge into **non-interactive crowd bars** (deliberately no per-sample hover tooltip), zooming back in restores individual clickable dots; Firefox full-window bars and five-second zoom dots |
 | Gentler zoom and dedicated event-kind drag handle | ✅ | bounded exponential wheel zoom, frozen-start Ctrl+drag, `.ev-drag-handle` |

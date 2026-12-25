@@ -16,7 +16,7 @@ function setHoverPart(pane, partId) {
   if (partId && pane.byPart[partId]) {
     const col = partColor(partId);
     for (const en of pane.byPart[partId]) {
-      if (en.polyline && !en._isTF) {
+      if (en.polyline) {
         en._origWidth = en.polyline.width;
         en._origMat = en.polyline.material;
         en.polyline.width = 7;
@@ -37,7 +37,7 @@ function wireHover(pane) {
   for (const id in pane.byPart) for (const en of pane.byPart[id]) en._partId = id;
   // invisible fat polyline per part makes the thin track easy to hover
   for (const id in pane.byPart) {
-    const track = pane.byPart[id].find((e) => e.polyline && !e._isTF);
+    const track = pane.byPart[id].find((e) => e.polyline);
     if (track) {
       const hit = viewer.entities.add({
         polyline: {
@@ -91,8 +91,6 @@ function refreshSelectionClasses() {
 // central per-part entity visibility: part on/off × trace × pane option chips
 // (labels / traces / points) × current time selection (data points and
 // track are restricted to the selected period when one exists).
-// TF axes follow only the global TF-tree switch (General settings) — the
-// per-pane Frames option was removed.
 function applyEntityVisibility(p, partId) {
   const vis = state.partVis[partId] ?? true;
   const trace = state.trace[partId] ?? true;
@@ -100,8 +98,7 @@ function applyEntityVisibility(p, partId) {
   const labels = opts.labels ?? true, traces = opts.traces ?? true, points = opts.points ?? true;
   const inSel = (t) => !state.timeSel || (t >= state.timeSel.t0 - 1e-9 && t <= state.timeSel.t1 + 1e-9);
   for (const en of p.byPart[partId] || []) {
-    if (en._isTF) en.show = vis && state.showTF;
-    else if (en._isTrack || en._isHit) en.show = vis && trace && traces;
+    if (en._isTrack || en._isHit) en.show = vis && trace && traces;
     else if (en._isTrackPt) en.show = vis && points && inSel(en._t);
     else if (en._isMarker) {
       en.show = vis;
@@ -109,27 +106,16 @@ function applyEntityVisibility(p, partId) {
     } else en.show = vis;
   }
 }
-function syncTFControls() {
-  const chk = document.getElementById("chk-tf-tree");
-  if (chk) chk.checked = state.showTF;
-}
-function refreshPaneTF(p) {
+function refreshPaneVisibility(p) {
   for (const id in p.byPart || {}) applyEntityVisibility(p, id);
-  p.updateTFTree?.();
 }
 function setPartVisible(partId, on) {
   state.partVis[partId] = on;
-  for (const p of state.panes) if (p.byPart) refreshPaneTF(p);
+  for (const p of state.panes) if (p.byPart) refreshPaneVisibility(p);
 }
 function setTrace(partId, on) {
   state.trace[partId] = on;
-  for (const p of state.panes) if (p.byPart) refreshPaneTF(p);
-}
-function setShowTF(on) {
-  state.showTF = !!on;
-  localStorage.setItem("mviz-tf-tree", state.showTF ? "1" : "0");
-  for (const p of state.panes) refreshPaneTF(p);
-  syncTFControls();
+  for (const p of state.panes) if (p.byPart) refreshPaneVisibility(p);
 }
 // when a period is selected, globe tracks show only the data inside it
 function updateGlobeSelection() {
@@ -395,4 +381,4 @@ function zoomToSelection(ids) {
 }
 
 
-export { setHoverPart, wireHover, onPartClick, selectOnly, refreshSelectionClasses, applyEntityVisibility, setPartVisible, setTrace, setShowTF, syncTFControls, updateGlobeSelection, selectionPoints, partPositionAt, anchorPartId, anchorPos, avgOf, followNow, followTick, followFrameTick, applyCamera, fitPane, frameGlobe, zoomToSelection };
+export { setHoverPart, wireHover, onPartClick, selectOnly, refreshSelectionClasses, applyEntityVisibility, setPartVisible, setTrace, updateGlobeSelection, selectionPoints, partPositionAt, anchorPartId, anchorPos, avgOf, followNow, followTick, followFrameTick, applyCamera, fitPane, frameGlobe, zoomToSelection };

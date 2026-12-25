@@ -126,7 +126,7 @@ Details:
 
 | Type | Tool | Notes |
 |---|---|---|
-| **globe** | `MapViewTool` (CesiumJS) | 3D Earth view with tracks, models, TF axes, camera modes (FIT/FRM/ATC/FRZ), Iso/Top/Orbit views, Labels/Traces/Points/Frames chips, NED widget. Falls back to a Leaflet map, then a 2D canvas globe, if WebGL is unavailable |
+| **globe** | `MapViewTool` (CesiumJS) | 3D Earth view with tracks, models, camera modes (FIT/FRM/ATC/FRZ), Iso/Top/Orbit views, Labels/Traces/Points chips, NED widget. Falls back to a Leaflet map, then a 2D canvas globe, if WebGL is unavailable |
 | **plot** | `Plot2DTool` (Chart.js) | Multi-curve time plots and X-vs-Y plots, dual Y axes, cursor + current-time markers |
 | **plot3d** | `Plot3DTool` (custom canvas) | Three ordered numeric axes, matplotlib-style cube, drag-rotate / wheel-zoom, current-time ring; no WebGL needed |
 | **raw** | `RawTopicTool` | Read-only tab with every undecimated ROS message as plain text; **Refresh** and **Download .txt** actions; opened via **Inspect topic** — reuses an existing tab for the same topic instead of duplicating it |
@@ -213,9 +213,6 @@ one of the persisted choices (`mviz-theme`).*
 | `mviz-basemap` | `osm` / `sat` / `bare` | `osm` |
 | `mviz-buildings` | OSM 3D buildings on/off | off |
 | `mviz-layers` | Info-layer switches — six hardcoded whole-ellipsoid tint shells (sun illumination, sun elevation, humidity, wind speed, pressure, temperature) | none |
-| `mviz-tf-tree` | TF overlay master switch | off |
-| `mviz-tf-axis` | TF axis length in metres (min 0.1) | `100` |
-| `mviz-tf-link-width` | TF link width in px (min 1) | `4` |
 | `mviz-evorder`, `mviz-evstyle` | Event sublevel order; per-kind shape/color | recording order; palette defaults |
 | `mviz-ned` | NED widget convention `ned` / `enu` / `ecef` | `ned` |
 | `mviz-autorefresh` | Auto in-place reload on bag change | off |

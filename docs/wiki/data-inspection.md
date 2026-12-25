@@ -29,7 +29,7 @@ target's UI:
 
 | Inspector target | How to select it | What you can edit/see |
 |---|---|---|
-| **General** | **Settings → General settings** (also un-minimizes the panel) | Theme (System/Light/Dark), base map, terrain, graticule, TF tree, buildings, HUD topic picker, recording summary, pinned topics |
+| **General** | **Settings → General settings** (also un-minimizes the panel) | Theme (System/Light/Dark), base map, terrain, graticule, buildings, HUD topic picker, recording summary, pinned topics |
 | **View tab** | Click a view tab | Tab name and color; layout persists in `mviz-tabs` / YAML |
 | **Time** | Click the TIME row | Compact mode and the visible time window |
 | **Part** | Click a part name in the timeline | Color, globe visibility, trace, metadata |
