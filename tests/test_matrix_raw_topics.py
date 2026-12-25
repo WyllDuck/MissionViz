@@ -23,8 +23,8 @@ from missionviz_msgs.matrix import MATRIX_ROS_TYPE
 EPOCH = "2026-01-01T00:00:00Z"
 
 # HARD GUARD: synthetic bags may only be written under pytest tmp_path, never
-# into data/recordings/ (writing there is what clobbered the demo bag).
-_DATA_RECORDINGS = (Path(__file__).resolve().parent.parent / "data" / "recordings").resolve()
+# into generator/cases/launch/ (writing there is what clobbered the demo bag).
+_DATA_RECORDINGS = (Path(__file__).resolve().parent.parent / "generator" / "cases" / "launch").resolve()
 
 
 def _check_write_target(path):

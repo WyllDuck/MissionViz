@@ -30,9 +30,9 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 │   │   ├── bagio.py                  # dict-style write_bag wrapper and kind/type mappings
 │   │   └── matrix.py                 # Float64MultiArray layout/label codec
 │   └── cases/launch/                 # demo generator cases
-│       ├── make_bag.py               # regenerate data/recordings/*.bag
-│       └── write_demo_bag.py         # invented multipart launch scenario
-├── data/recordings/*.bag             # recordings; the demo bag is the default
+│       ├── make_bag.py               # regenerate the case recording
+│       ├── write_demo_bag.py         # invented multipart launch scenario
+│       └── invented-ascent-multipart.bag  # committed demo recording (the app default)
 ├── app/
 │   ├── main.py                       # FastAPI routes, active recording, upload/reload/watch
 │   ├── bagstore.py                   # rosbags Reader wrapper: catalog, windows, diffs
@@ -134,7 +134,7 @@ browser start()
   └─ master clock / fallback clock  onTick → globe, plots, timeline, pins, HUD, cameras
 ```
 
-At server import/startup, `app/main.py` opens the bag selected by `MVIZ_BAG` (default `data/recordings/invented-ascent-multipart.bag`), creates a 64-entry window cache, and starts the watcher unless `MVIZ_WATCH=0`. The active `BagRecording` owns a `rosbags.rosbag1.Reader`; a lock serializes reader access because the reader is not thread-safe.
+At server import/startup, `app/main.py` opens the bag selected by `MVIZ_BAG` (default `generator/cases/launch/invented-ascent-multipart.bag`), creates a 64-entry window cache, and starts the watcher unless `MVIZ_WATCH=0`. The active `BagRecording` owns a `rosbags.rosbag1.Reader`; a lock serializes reader access because the reader is not thread-safe.
 
 The browser initially fetches the catalog and then all topic series in chunks of eight. Each topic uses its catalog `max_points`, falling back to 2,000. The resulting `topic.series` objects are shared by all views; views do not independently re-fetch data for every frame.
 
@@ -257,7 +257,7 @@ Use the append-style builder when messages are computed incrementally:
 ```python
 from missionviz_msgs import Rosbag
 
-with Rosbag("data/recordings/mission.bag", epoch="2026-01-01T00:00:00Z") as bag:
+with Rosbag("mission.bag", epoch="2026-01-01T00:00:00Z") as bag:
     bag.append(
         "/mviz/meta", t=0.0, latching=True,
         msg_type="missionviz_msgs/RecordingMeta",
@@ -344,7 +344,7 @@ curl -s 'http://127.0.0.1:8000/api/topics/mviz/objects/vehicle/position?t0=0&t1=
 curl -s 'http://127.0.0.1:8000/api/topics/telecom/link_quality?t0=0&t1=600' -o link.bin
 curl -s 'http://127.0.0.1:8000/api/topic-text/aero/vehicle/Cd'
 curl -s 'http://127.0.0.1:8000/api/topic-message/propulsion/vehicle/thrust?t=3.0'
-curl -s -X POST --data-binary @data/recordings/invented-ascent-multipart.bag \
+curl -s -X POST --data-binary @generator/cases/launch/invented-ascent-multipart.bag \
   'http://127.0.0.1:8000/api/recording?filename=invented-ascent-multipart.bag'
 ```
 

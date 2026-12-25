@@ -60,7 +60,7 @@ Event:         header, t, name, kind, payload_json
 
 The demo generator lives in the [MissionViz-Generator](https://github.com/WyllDuck/MissionViz-Generator)
 submodule. From the app root, run `git submodule update --init generator` followed by
-`python generator/cases/launch/make_bag.py` → `data/recordings/invented-ascent-multipart.bag`
+`python generator/cases/launch/make_bag.py` → `generator/cases/launch/invented-ascent-multipart.bag`
 (invented ascent + staging + SECO + ~1.1 orbits). The original schema-1 demo had
 10 parts, 48 topics, and 13 events; the current schema-2 demo adds trajectory/TF
 topics as described in [schema v2.0-bag](schema-v2-bag.md). The prebuilt bag

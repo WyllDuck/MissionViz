@@ -41,8 +41,8 @@ one ROS1 .bag recording → FastAPI server → browser webapp (CesiumJS globe + 
   [Online and offline behavior](#online-and-offline-behavior).
 
 The repository ships a demo recording,
-`data/recordings/invented-ascent-multipart.bag` (an invented multipart ascent
-to orbit: 11 parts, 66 topics, 13 events, 7 segments, 6,000 s), so you can
+`generator/cases/launch/invented-ascent-multipart.bag` (an invented multipart
+ascent to orbit: 13 objects, 62 topics, 13 events, 7 segments, 6,000 s), so you can
 explore immediately before opening your own file.
 
 ## MissionViz in one picture
@@ -73,7 +73,7 @@ globe, plots, playhead, pinned values, and HUD together.
 From the repository root:
 
 ```bash
-# Docker Compose (builds the image, publishes port 8000, mounts ./data/recordings)
+# Docker Compose (builds the image, publishes port 8000, mounts ./generator/cases/launch)
 docker compose up --build
 
 # Plain Docker
@@ -94,13 +94,13 @@ What the container gives you:
 - A two-stage image: a Node stage vendors **Cesium 1.148.1**, **Chart.js
   4.6.3**, and **Leaflet 1.9.4** from npm at build time; the runtime stage is
   `python:3.14-slim` with the pinned Python dependencies.
-- The Compose file mounts `./data/recordings` into the container at
-  `/app/data/recordings` and sets `MVIZ_BAG` (default
-  `/app/data/recordings/invented-ascent-multipart.bag`), so a notebook on the
+- The Compose file mounts `./generator/cases/launch` into the container at
+  `/app/generator/cases/launch` and sets `MVIZ_BAG` (default
+  `/app/generator/cases/launch/invented-ascent-multipart.bag`), so a notebook on the
   host can replace the recording while the server runs — the basis of the
   [atomic reload and watch workflow](recordings-watch.md#atomic-reload-and-watch-mode).
 - To use a different recording, set `MVIZ_BAG` or drop the file into
-  `./data/recordings`.
+  `./generator/cases/launch`.
 
 ## Run a development server
 

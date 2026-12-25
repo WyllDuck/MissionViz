@@ -1,10 +1,10 @@
-"""Tests against the ROS1 .bag backend (data/recordings/invented-ascent-multipart.bag,
+"""Tests against the ROS1 .bag backend (generator/cases/launch/invented-ascent-multipart.bag,
 schema 3.0-bag, object-based).
 
 SAFETY (hard requirement): no test in this file ever writes to
-data/recordings/ or to the app's active RECORDING.path. Every synthetic bag
+generator/cases/launch/ or to the app's active RECORDING.path. Every synthetic bag
 is written under pytest tmp_path through _write_bag_safe(), which REFUSES any
-target inside data/recordings/ or over the recording the app started with.
+target inside generator/cases/launch/ or over the recording the app started with.
 Tests that need the server to reload a changed file point app.main.RECORDING
 at a tmp_path bag (see _recording_at) and rewrite only that tmp file.
 """
@@ -29,13 +29,13 @@ EPOCH = "2026-01-01T00:00:00Z"
 # Read-only references captured at import, before any test swaps recordings.
 _ORIGINAL_BAG_PATH = Path(main_mod.RECORDING.path).resolve()
 _ORIGINAL_NAME = main_mod.RECORDING.catalog["name"]
-_DATA_RECORDINGS = (Path(__file__).resolve().parent.parent / "data" / "recordings").resolve()
+_DATA_RECORDINGS = (Path(__file__).resolve().parent.parent / "generator" / "cases" / "launch").resolve()
 
 
 def _write_bag_safe(path, rec):
     """Write a synthetic bag to `path` (must be inside pytest tmp_path).
 
-    HARD GUARD: refuse to write inside data/recordings/ or over the recording
+    HARD GUARD: refuse to write inside generator/cases/launch/ or over the recording
     the app started with — writing there is what clobbered the demo bag.
     NB: do not use write_bag()'s return value (see missionviz_msgs/bagio.py:
     its loop variable shadows the path parameter); use the path passed in.
@@ -48,7 +48,7 @@ def _write_bag_safe(path, rec):
 
 
 def _check_write_target(path):
-    """Resolve `path` and refuse anything inside data/recordings/."""
+    """Resolve `path` and refuse anything inside generator/cases/launch/."""
     target = Path(path).resolve()
     assert target != _DATA_RECORDINGS and _DATA_RECORDINGS not in target.parents, (
         f"refusing to write a test bag inside {_DATA_RECORDINGS}: {target}")
@@ -61,7 +61,7 @@ def _recording_at(path):
 
     /api/reload re-reads RECORDING.path and the watcher polls it, so tests can
     rewrite `path` (always a tmp_path file written via _write_bag_safe) and
-    drive reload/watcher behavior without ever touching data/recordings/.
+    drive reload/watcher behavior without ever touching generator/cases/launch/.
     """
     previous = main_mod.RECORDING
     main_mod.RECORDING = BagRecording(path)
@@ -629,7 +629,7 @@ def test_reload_endpoint_and_diff(tmp_path):
 def test_watcher_detects_file_change(tmp_path):
     # SAFETY: the watcher polls the app's RECORDING.path, which this test
     # points at a TMP copy via _recording_at; the mini bag is written only to
-    # that tmp file. data/recordings/ is never written.
+    # that tmp file. generator/cases/launch/ is never written.
     watched = tmp_path / "watched.bag"
     _write_bag_safe(watched, _mini_rec("watched", extra_topic=False))
     with _recording_at(watched):

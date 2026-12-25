@@ -24,7 +24,7 @@ For startup options, see [Getting started](getting-started.md).
 One recording = one **ROS1 `.bag` file** (rosbag v2.0 format, lz4-compressed
 chunks), read and written with the pure-Python
 [rosbags](https://pypi.org/project/rosbags/) library — **no ROS install
-needed**. The conventional location is `data/recordings/<name>.bag`; the
+needed**. The demo recording lives at `generator/cases/launch/invented-ascent-multipart.bag` (in the MissionViz-Generator submodule); the
 server opens one active file at startup (path from the `MVIZ_BAG` environment
 variable).
 
@@ -177,7 +177,7 @@ Watch mode supports a **notebook/recompute workflow**: you regenerate the
      gets a **badge**, and you choose when to reload.
 
 Point the server at a notebook-written bag with `MVIZ_BAG=/path/to.bag` on the
-dev server, or with the Compose volume (`./data/recordings` is mounted into
+dev server, or with the Compose volume (`./generator/cases/launch` is mounted into
 the container) so the host can replace the file while the container runs.
 **Restart is not routinely required**: an atomically replaced active bag is
 picked up by the watcher or ⟳. Restart only to point `MVIZ_BAG` at a

@@ -55,7 +55,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_MANIFEST = Path(__file__).resolve().parent / "doc_images_manifest.json"
-DEMO_BAG = ROOT / "data" / "recordings" / "invented-ascent-multipart.bag"
+DEMO_BAG = ROOT / "generator" / "cases" / "launch" / "invented-ascent-multipart.bag"
 
 # The four original user-guide figures: stable setup names and output paths
 # referenced by docs/user-guide.md. The manifest must keep these mappings;

@@ -13,7 +13,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 COPY generator/missionviz_msgs ./generator/missionviz_msgs
-COPY data ./data
+COPY generator/cases/launch/*.bag ./generator/cases/launch/
 COPY --from=weblibs /build/node_modules/cesium/Build/Cesium ./app/static/cesium
 COPY --from=weblibs /build/node_modules/chart.js/dist/chart.umd.js ./app/static/chartjs/chart.umd.js
 COPY --from=weblibs /build/node_modules/leaflet/dist/leaflet.js ./app/static/leaflet/leaflet.js

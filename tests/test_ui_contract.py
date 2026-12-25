@@ -671,15 +671,18 @@ def test_requirements_and_demo_bag():
     req = read(ROOT / "requirements.txt")
     for dep in ["rosbags", "lz4", "fastapi", "uvicorn", "numpy"]:
         assert dep in req, f"requirements.txt missing {dep}"
-    bags = list((ROOT / "data" / "recordings").glob("*.bag"))
-    assert bags, "no prebuilt demo .bag in data/recordings/"
+    bags = list((ROOT / "generator" / "cases" / "launch").glob("*.bag"))
+    assert bags, "no prebuilt demo .bag in generator/cases/launch/"
 
 
 def test_dockerfile_and_ci():
     df = read(ROOT / "Dockerfile")
     assert "python:3.14-slim" in df
     assert "COPY generator/missionviz_msgs" in df
-    assert "COPY generator/cases" not in df  # only the package is copied, not the demo cases
+    # the case recording is bundled (the app's default bag); the generator
+    # scripts themselves are not copied into the image
+    assert "COPY generator/cases/launch/*.bag" in df
+    assert "make_bag.py" not in df and "write_demo_bag" not in df
     assert "EXPOSE 8000" in df
     ci = read(ROOT / ".github" / "workflows" / "ci.yml")
     assert "pytest" in ci and "node --check" in ci and "build" in ci

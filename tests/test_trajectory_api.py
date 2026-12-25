@@ -35,8 +35,8 @@ RELATIVE_NUMERIC = (
 RELATIVE_STRINGS = ("frame_id", "reference_id", "target_id")
 
 # HARD GUARD: synthetic bags may only be written under pytest tmp_path, never
-# into data/recordings/ (writing there is what clobbered the demo bag).
-_DATA_RECORDINGS = (Path(__file__).resolve().parent.parent / "data" / "recordings").resolve()
+# into generator/cases/launch/ (writing there is what clobbered the demo bag).
+_DATA_RECORDINGS = (Path(__file__).resolve().parent.parent / "generator" / "cases" / "launch").resolve()
 
 
 def _check_write_target(path):

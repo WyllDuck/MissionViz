@@ -17,7 +17,7 @@ missionviz_msgs/ and app/bagstore.py):
   GET  / + /static/*               webapp
 
 The bag is opened once at startup (path from MVIZ_BAG, default
- data/recordings/invented-ascent-multipart.bag — regenerate with
+ generator/cases/launch/invented-ascent-multipart.bag — regenerate with
  `git submodule update --init generator && python generator/cases/launch/make_bag.py`). Series are read lazily per window and cached
  (app/cache.py); the browser receives compact binary columns, not JSON arrays.
 """
@@ -47,7 +47,7 @@ from app.encode import encode_window, wire_version_for  # noqa: E402
 from app.watcher import BagWatcher, format_sse  # noqa: E402
 
 STATIC_DIR = BASE_DIR / "static"
-DEFAULT_BAG = _ROOT / "data" / "recordings" / "invented-ascent-multipart.bag"
+DEFAULT_BAG = _ROOT / "generator" / "cases" / "launch" / "invented-ascent-multipart.bag"
 DEFAULT_MAX_POINTS = 2000  # per-topic series cap served to the browser (LOD)
 
 

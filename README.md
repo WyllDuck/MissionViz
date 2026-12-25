@@ -14,7 +14,7 @@ MissionViz reviews recordings after they have been produced. It does **not** run
 - **[Complete multi-page guide](docs/wiki/README.md)** — twelve cross-linked guides covering setup, recordings, workspace, globe/cameras, plots, color mapping, timeline, raw inspection, layouts, themes/exports, and troubleshooting.
 - **[Developer Guide](docs/developer-guide.md)** — architecture, data model, HTTP API, binary wire protocol, frontend modules, testing/CI, and screenshot automation.
 - **[Documentation home](docs/README.md)** — audience-based index, deep dives, technical references, and historical design documents.
-- **[Schema 2.0-bag](docs/schema-v2-bag.md)** — current normative recording format; **[Schema 1.0-bag](docs/schema-v1-bag.md)** documents supported legacy recordings.
+- **[Schema 3.0-bag](docs/schema-v3-bag.md)** — current normative recording format; **[Schema 2.0-bag](docs/schema-v2-bag.md)** and **[Schema 1.0-bag](docs/schema-v1-bag.md)** document legacy formats (refused at load).
 
 The guide includes real application screenshots stored in [`docs/images/`](docs/images/). They are regenerated from the real UI by the Doc images workflow; see [Automated documentation images](docs/developer-guide.md#65-automated-documentation-images).
 
@@ -27,7 +27,7 @@ Use it to learn the interface before opening your own recording. The demo genera
 ## Run with Docker or Podman
 
 ```bash
-# Docker Compose; mounts ./data/recordings for notebook/reload workflows
+# Docker Compose; mounts ./generator/cases/launch for notebook/reload workflows
 docker compose up --build
 
 # Plain Docker
@@ -46,8 +46,8 @@ The image vendors CesiumJS 1.148.1, Chart.js 4.6.3, and Leaflet 1.9.4. No Cesium
 To select another recording with Compose, place it in the mounted recordings directory and set the **container** path:
 
 ```bash
-cp /absolute/path/to/recording.bag data/recordings/
-MVIZ_BAG=/app/data/recordings/recording.bag docker compose up --build
+cp /absolute/path/to/recording.bag generator/cases/launch/
+MVIZ_BAG=/app/generator/cases/launch/recording.bag docker compose up --build
 ```
 
 Or use **File → Open recording…** in the webapp. **File → Download recording (.bag)** downloads the active recording.
@@ -121,9 +121,9 @@ GitHub Actions runs the Python 3.11–3.14 matrix, recursive JavaScript syntax c
 
 ```text
 ├── app/                     # FastAPI server, bag reader/cache/encoder, static webapp
-├── missionviz_msgs/         # ROS message package and atomic bag producer APIs
-├── examples/                # separate demo-generator submodule (not in the image)
-├── data/recordings/*.bag    # prebuilt recordings
+├── generator/               # MissionViz-Generator submodule: missionviz_msgs/ package
+│                            # + cases/launch/ (demo generator + committed demo .bag,
+│                            #   the app's default recording)
 ├── docs/                    # user/developer guides, wiki, schemas, real UI images
 ├── scripts/                 # deterministic documentation-image driver/manifest
 ├── tests/                   # pytest, real-Chromium workflows, and Node suites

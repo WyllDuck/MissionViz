@@ -6,6 +6,6 @@ services:
     volumes:
       # so a notebook on the host can recompute the .bag and the running
       # container picks it up (⟳ button / auto-refresh in the UI)
-      - ./data/recordings:/app/data/recordings
+      - ./generator/cases/launch:/app/generator/cases/launch
     environment:
-      - MVIZ_BAG=${MVIZ_BAG:-/app/data/recordings/invented-ascent-multipart.bag}
+      - MVIZ_BAG=${MVIZ_BAG:-/app/generator/cases/launch/invented-ascent-multipart.bag}

@@ -98,7 +98,7 @@ Deep dive: [tabs-layouts-preferences.md](tabs-layouts-preferences.md).
 | Bag pill shows **Bag error** | The displayed data could not be verified against the bag — click the pill/⟳ for the error message; check that the file on disk is complete (producers must write atomically: temp file + rename). |
 | Selections/pins disappeared after a reload | In-place reload keeps layout, plots, theme, and selections **whose topics still exist**; references to vanished topics are dropped deliberately. A selected ROS message survives only if the exact sample time still exists. |
 | ⟳ vs File → Reload | ⟳ re-reads data from disk and swaps it **in place** (no page reload); **File → Reload** reloads the whole page; uploading a recording also reloads the page after success. |
-| Watch mode never fires | The producer must replace the bag **atomically** (the supplied `Rosbag` builder writes `<name>.bag.tmp` then renames) so the watcher never reads a half-written file; the container must see the file via the `./data/recordings` volume or `MVIZ_BAG`. |
+| Watch mode never fires | The producer must replace the bag **atomically** (the supplied `Rosbag` builder writes `<name>.bag.tmp` then renames) so the watcher never reads a half-written file; the container must see the file via the `./generator/cases/launch` volume or `MVIZ_BAG`. |
 
 ## 7. Message inspection and clipboard
 
