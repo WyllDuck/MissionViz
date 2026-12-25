@@ -42,10 +42,10 @@ Recording = ROS1 bag (schema v1.0/v2.0-bag), topics under `/mviz/...`:
 - Topic flags in `TopicInfo`: `units`, `frame`, `const` (single sample → gray zebra row), `interp: "step"` (sparse),
   `max_points` (server decimation cap, default 2000).
 
-Demo data: initialize the MissionViz-examples submodule with `git submodule update --init examples`,
-then `python examples/make_bag.py` regenerates `data/recordings/invented-ascent-multipart.bag`
-(11 parts incl. Earth + TF-only electronics bay/antenna, 66 topics, 13 events, 7 segments; booster impact T+481, fairing T+432, max-Q T+36).
-The generator uses the app's core `missionviz_msgs` package; only the demo script and wrapper moved.
+Demo data: initialize the MissionViz-Generator submodule with `git submodule update --init generator`,
+then `python generator/cases/launch/make_bag.py` regenerates `data/recordings/invented-ascent-multipart.bag`
+(13 objects incl. Earth + relative-position electronics bay/antenna + abstract telecom/electrical grids, 62 topics, 13 events, 7 segments; booster impact T+481, fairing T+432, max-Q T+36).
+The `missionviz_msgs` package (message definitions + rosbag generation code) lives in that submodule at `generator/missionviz_msgs/`; the app imports it from there.
 **After regenerating, restart the server** (the bag is opened once at startup).
 
 Server: `GET /api/recording` (typed catalog JSON, no series), `GET /api/topics/<path>?t0&t1&max_points`

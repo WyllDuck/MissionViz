@@ -627,7 +627,8 @@ def test_server_routes():
 
 
 def test_missionviz_msgs_package():
-    pkg = ROOT / "missionviz_msgs"
+    # missionviz_msgs lives in the MissionViz-Generator submodule (generator/).
+    pkg = ROOT / "generator" / "missionviz_msgs"
     # schema 3.0-bag (object-based): Part.msg/Model.msg are gone, Object.msg and
     # TopicList.msg carry the object tree and the per-object topic connections.
     for name in ["RecordingMeta", "Segment", "Event", "TopicInfo", "EphemerisSample",
@@ -641,20 +642,29 @@ def test_missionviz_msgs_package():
     assert "def write_bag" in bagio
     for hook in ["OBJECTS_TOPIC", "def connections_topic", "def position_topic"]:
         assert hook in bagio, f"bagio.py missing {hook}"
-    assert not (pkg / "examples" / "write_demo_bag.py").exists()  # moved to the examples submodule
+    assert not (ROOT / "missionviz_msgs").exists()  # app-side copy removed; import from generator/
+    # the demo cases live in the generator repo under cases/launch/
+    assert (ROOT / "generator" / "cases" / "launch" / "make_bag.py").exists()
+    assert (ROOT / "generator" / "cases" / "launch" / "write_demo_bag.py").exists()
     ts = read(pkg / "types.py")
     assert "ROS1_NOETIC" in ts and "register_msgs" in ts
     for name in ["Object", "TopicList"]:
         assert f'"{name}"' in ts, f"types.py MSG_NAMES missing {name}"
 
 
-def test_example_generator_submodule():
-    """The demo generator is separate; app CI need not initialize its working tree."""
+def test_generator_submodule():
+    """missionviz_msgs + the demo cases live in the MissionViz-Generator submodule.
+
+    The app imports missionviz_msgs from generator/, so CI and the Docker build
+    check the submodule out (actions/checkout with submodules: true)."""
     assert not (ROOT / "scripts" / "make_bag.py").exists()
+    assert not (ROOT / "examples").exists()  # old submodule path removed
     modules = read(ROOT / ".gitmodules")
-    assert '[submodule "examples"]' in modules
-    assert "path = examples" in modules
-    assert "url = https://github.com/WyllDuck/MissionViz-examples.git" in modules
+    assert '[submodule "generator"]' in modules
+    assert "path = generator" in modules
+    assert "url = https://github.com/WyllDuck/MissionViz-Generator.git" in modules
+    ci = read(ROOT / ".github" / "workflows" / "ci.yml")
+    assert "submodules: true" in ci
 
 
 def test_requirements_and_demo_bag():
@@ -668,8 +678,8 @@ def test_requirements_and_demo_bag():
 def test_dockerfile_and_ci():
     df = read(ROOT / "Dockerfile")
     assert "python:3.14-slim" in df
-    assert "COPY missionviz_msgs" in df
-    assert "COPY examples" not in df  # generator submodule is not part of the app image
+    assert "COPY generator/missionviz_msgs" in df
+    assert "COPY generator/cases" not in df  # only the package is copied, not the demo cases
     assert "EXPOSE 8000" in df
     ci = read(ROOT / ".github" / "workflows" / "ci.yml")
     assert "pytest" in ci and "node --check" in ci and "build" in ci

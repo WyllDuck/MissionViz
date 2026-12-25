@@ -18,7 +18,7 @@ missionviz_msgs/ and app/bagstore.py):
 
 The bag is opened once at startup (path from MVIZ_BAG, default
  data/recordings/invented-ascent-multipart.bag — regenerate with
- `git submodule update --init examples && python examples/make_bag.py`). Series are read lazily per window and cached
+ `git submodule update --init generator && python generator/cases/launch/make_bag.py`). Series are read lazily per window and cached
  (app/cache.py); the browser receives compact binary columns, not JSON arrays.
 """
 
@@ -36,8 +36,10 @@ from fastapi.staticfiles import StaticFiles
 
 BASE_DIR = Path(__file__).resolve().parent
 _ROOT = BASE_DIR.parent
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
+# missionviz_msgs lives in the MissionViz-Generator submodule (generator/).
+for _p in (str(_ROOT), str(_ROOT / "generator")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from app.bagstore import BagRecording  # noqa: E402
 from app.cache import LRU  # noqa: E402
@@ -52,7 +54,7 @@ DEFAULT_MAX_POINTS = 2000  # per-topic series cap served to the browser (LOD)
 def load_bag(path) -> BagRecording:
     path = Path(path)
     if not path.exists():
-        raise RuntimeError(f"recording bag not found: {path} (run `git submodule update --init examples && python examples/make_bag.py`)")
+        raise RuntimeError(f"recording bag not found: {path} (run `git submodule update --init generator && python generator/cases/launch/make_bag.py`)")
     return BagRecording(path)
 
 

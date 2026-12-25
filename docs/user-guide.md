@@ -58,12 +58,12 @@ Open **http://127.0.0.1:8000**. `127.0.0.1` avoids IPv6/port-forwarding problems
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-git submodule update --init examples
-.venv/bin/python examples/make_bag.py       # optional: regenerate the demo
+git submodule update --init generator
+.venv/bin/python generator/cases/launch/make_bag.py   # optional: regenerate the demo
 .venv/bin/uvicorn app.main:app --port 8000
 ```
 
-The demo generator is the separate [MissionViz-examples](https://github.com/WyllDuck/MissionViz-examples) submodule; it is not required to run the prebuilt recording or the container image.
+The demo generator and the `missionviz_msgs` schema/writer package live in the separate [MissionViz-Generator](https://github.com/WyllDuck/MissionViz-Generator) submodule (`generator/`); the app imports the package from there, and the prebuilt recording and container image already contain everything needed to run.
 
 ### First five-minute tour
 

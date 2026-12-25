@@ -107,8 +107,8 @@ What the container gives you:
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-git submodule update --init examples          # fetch the demo generator
-.venv/bin/python examples/make_bag.py        # regenerate the demo .bag
+git submodule update --init generator          # fetch MissionViz-Generator (schema + demo generator)
+.venv/bin/python generator/cases/launch/make_bag.py  # regenerate the demo .bag
 .venv/bin/uvicorn app.main:app --port 8000
 ```
 
@@ -133,9 +133,10 @@ Things to know about the dev route:
 - **Without the vendored web libraries**, `index.html` falls back to pinned
   CDN copies of Cesium/Chart.js/Leaflet. That fallback needs internet access
   once; the container image is the reproducible, self-contained option.
-- The demo generator lives in the public
-  [MissionViz-examples](https://github.com/WyllDuck/MissionViz-examples)
-  submodule (`examples/`) and imports the app-side `missionviz_msgs` package.
+- The demo generator and the `missionviz_msgs` package live in the public
+  [MissionViz-Generator](https://github.com/WyllDuck/MissionViz-Generator)
+  submodule (`generator/`); the app imports the package from there
+  (`app/__init__.py` puts `generator/` on `sys.path`).
 
 ## Online and offline behavior
 

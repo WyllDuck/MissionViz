@@ -89,7 +89,7 @@ vehicle parent without absolute topics of their own.
 messages but loads four browser samples, making raw-versus-decimated inspection
 visible. The Sun crosses from night to day at T+3667.5, wind stays positive,
 and boat RPM remains a varying numeric channel. Regenerate it with
-`git submodule update --init examples && python examples/make_bag.py`; the writer
+`git submodule update --init generator && python generator/cases/launch/make_bag.py`; the writer
 publishes the file atomically (tmp + rename), so a running server picks it up via
 [reload/watch](#atomic-reload-and-watch-mode) — restart only to change the
 `MVIZ_BAG` path.

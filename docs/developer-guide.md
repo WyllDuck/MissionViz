@@ -22,15 +22,16 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 ├── requirements.txt                  # pinned server and test dependencies
 ├── AGENTS.md                         # compressed project context and hard-won gotchas
 ├── .github/workflows/ci.yml          # pytest matrix, JS checks/unit tests, Chromium workflows, image build
-├── missionviz_msgs/                  # core ROS1 schema, reader, and producer APIs
-│   ├── msg/*.msg                     # RecordingMeta, Segment, Event, TopicInfo, EphemerisSample, RelativeState, Object, TopicList (Part/Model removed in schema 3.0)
-│   ├── types.py                      # rosbags TypeStore registration and type-name conversion
-│   ├── rosbag.py                     # append-style Rosbag builder; atomic publish
-│   ├── bagio.py                      # dict-style write_bag wrapper and kind/type mappings
-│   └── matrix.py                     # Float64MultiArray layout/label codec
-├── examples/                         # MissionViz-examples submodule (demo generator)
-│   ├── make_bag.py                   # regenerate data/recordings/*.bag
-│   └── write_demo_bag.py             # invented multipart launch scenario
+├── generator/                        # MissionViz-Generator submodule (standalone rosbag generation system)
+│   ├── missionviz_msgs/              # core ROS1 schema, reader, and producer APIs (imported by the app)
+│   │   ├── msg/*.msg                 # RecordingMeta, Segment, Event, TopicInfo, EphemerisSample, RelativeState, Object, TopicList (Part/Model removed in schema 3.0)
+│   │   ├── types.py                  # rosbags TypeStore registration and type-name conversion
+│   │   ├── rosbag.py                 # append-style Rosbag builder; atomic publish
+│   │   ├── bagio.py                  # dict-style write_bag wrapper and kind/type mappings
+│   │   └── matrix.py                 # Float64MultiArray layout/label codec
+│   └── cases/launch/                 # demo generator cases
+│       ├── make_bag.py               # regenerate data/recordings/*.bag
+│       └── write_demo_bag.py         # invented multipart launch scenario
 ├── data/recordings/*.bag             # recordings; the demo bag is the default
 ├── app/
 │   ├── main.py                       # FastAPI routes, active recording, upload/reload/watch
@@ -622,8 +623,8 @@ Workflow permissions are `contents: read`, `packages: write`, and `actions: read
 ```bash
 # Fetch the demo generator and regenerate the recording atomically.
 # Use the bottom ⟳/auto-refresh for the active file; restart for MVIZ_BAG/startup changes.
-git submodule update --init examples
-.venv/bin/python examples/make_bag.py
+git submodule update --init generator
+.venv/bin/python generator/cases/launch/make_bag.py
 .venv/bin/uvicorn app.main:app --port 8000
 
 # Build and run the self-contained image
@@ -634,7 +635,7 @@ podman run -d --name missionviz -p 8000:8000 localhost/missionviz-mvp
 docker compose up --build
 ```
 
-When changing the bag schema or catalog, update `missionviz_msgs/msg/*.msg`, `types.py` registration if necessary, `bagio.py`/`rosbag.py`, `bagstore.py`, frontend consumers, and `tests/test_api.py` together. When changing UI behavior, update the relevant source contract in `tests/test_ui_contract.py` and the human-readable `docs/requirements.md` where appropriate.
+When changing the bag schema or catalog, update `generator/missionviz_msgs/msg/*.msg` (in the MissionViz-Generator repo), `types.py` registration if necessary, `bagio.py`/`rosbag.py`, `bagstore.py`, frontend consumers, and `tests/test_api.py` together. When changing UI behavior, update the relevant source contract in `tests/test_ui_contract.py` and the human-readable `docs/requirements.md` where appropriate.
 
 ### 6.2 Hard-won implementation rules
 

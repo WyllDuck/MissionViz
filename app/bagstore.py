@@ -42,8 +42,10 @@ from rosbags.typesys.msg import denormalize_msgtype
 from rosbags.typesys.base import Nodetype
 
 _ROOT = Path(__file__).resolve().parent.parent
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
+# missionviz_msgs lives in the MissionViz-Generator submodule (generator/).
+for _p in (str(_ROOT), str(_ROOT / "generator")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from missionviz_msgs.bagio import (  # noqa: E402
     KIND_FOR_ROS_TYPE, META_TOPIC, EVENTS_TOPIC, OBJECTS_TOPIC,

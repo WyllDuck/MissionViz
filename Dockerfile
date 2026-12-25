@@ -12,7 +12,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
-COPY missionviz_msgs ./missionviz_msgs
+COPY generator/missionviz_msgs ./generator/missionviz_msgs
 COPY data ./data
 COPY --from=weblibs /build/node_modules/cesium/Build/Cesium ./app/static/cesium
 COPY --from=weblibs /build/node_modules/chart.js/dist/chart.umd.js ./app/static/chartjs/chart.umd.js
