@@ -118,11 +118,31 @@ function drawGlobeOverlays(ctx, p, base) {
 // BEFORE the async toBlob (try/finally, so errors still restore): the tmp
 // canvas already holds the pixels, so no async interval is spent in the wrong
 // theme and there is no visible flicker or race.
+//
+// Exports are also SUPERSAMPLED: every raster export re-renders at
+// EXPORT_SCALE× the on-screen pixel density (a true re-render at the higher
+// backing resolution — vector-crisp text/lines, never an upscaled blur), then
+// the render state is restored in the same turn. Each renderer has a density
+// hook: Chart.js via helpers.retinaScale, Cesium via viewer.resolutionScale,
+// the custom 3D plot and the 2D canvas globe via pane._exportScale. The scale
+// is capped so very large HiDPI panes cannot exhaust canvas memory.
+const EXPORT_SCALE = 2;        // supersample factor on top of the screen density
+const MAX_EXPORT_PIXELS = 36e6; // ~6000×6000 cap for the transient canvases
+
+function exportScaleFor(wCss, hCss, dpr) {
+  const base = Math.max(1, wCss * hCss * dpr * dpr);
+  return Math.max(1, Math.min(EXPORT_SCALE, Math.sqrt(MAX_EXPORT_PIXELS / base)));
+}
+
 function exportImage(p, fmt) {
   const base = (state.rec?.name || "missionviz") + "-" + p.type;
   const restore = forceLightTheme();
+  const dpr = window.devicePixelRatio || 1;
   let tmp = null;
   let sceneState = null;
+  let chartRatio = null;   // Chart.js pixel ratio to restore
+  let globeScale = null;   // Cesium resolutionScale to restore
+  let hadExportScale = false;
   if (p.type === "globe" && p.viewer) {
     // Cesium's default sky box/stars are independent of scene.backgroundColor:
     // without this explicit capture state they remain black in a "light" export.
@@ -140,7 +160,31 @@ function exportImage(p, fmt) {
     scene.backgroundColor = Cesium.Color.WHITE;
   }
   try {
-    const c = paneCanvas(p); // globe: renders the current (now light) frame
+    // --- supersample setup: re-render at EXPORT_SCALE× the screen density ---
+    let scale = 1;
+    if (p.type === "plot" && p.chart) scale = exportScaleFor(p.chart.width, p.chart.height, dpr);
+    else if (p.type === "globe" && p.viewer) scale = exportScaleFor(p.viewer.canvas.clientWidth, p.viewer.canvas.clientHeight, dpr);
+    else if (p._canvas3) scale = exportScaleFor(p._canvas3.clientWidth, p._canvas3.clientHeight, dpr);
+    else if (p._canvasGlobeCanvas) scale = exportScaleFor(p._canvasGlobeCanvas.clientWidth, p._canvasGlobeCanvas.clientHeight, Math.min(2, dpr));
+    if (scale > 1.01) {
+      if (p.type === "plot" && p.chart && window.Chart?.helpers?.retinaScale) {
+        chartRatio = p.chart.currentDevicePixelRatio || dpr;
+        Chart.helpers.retinaScale(p.chart, chartRatio * scale);
+        p.chart.draw(); // synchronous redraw at the higher backing resolution
+      } else if (p.type === "globe" && p.viewer) {
+        globeScale = p.viewer.resolutionScale || 1;
+        p.viewer.resolutionScale = globeScale * scale;
+        p.viewer.resize();
+      } else if (p._canvas3 && p._draw3d) {
+        hadExportScale = true;
+        p._exportScale = scale;
+        p._draw3d(); // repaint the 3D scene at the higher backing density
+      } else if (p._canvasGlobeDraw) {
+        hadExportScale = true;
+        p._exportScale = scale; // paneCanvas re-runs _canvasGlobeDraw itself
+      }
+    }
+    const c = paneCanvas(p); // globe: renders the current (now light, hi-res) frame
     if (!c) return;
     // Both formats are composited onto white: JPEG has no alpha ("JPG stays
     // white"), and PNG exports deliberately get an opaque white background too
@@ -152,8 +196,23 @@ function exportImage(p, fmt) {
     x.fillStyle = "#ffffff";
     x.fillRect(0, 0, tmp.width, tmp.height);
     x.drawImage(c, 0, 0);
-    if (p.type === "globe" && p.viewer) drawGlobeOverlays(x, p, tmp); // labels + NED
+    if (p.type === "globe" && p.viewer) drawGlobeOverlays(x, p, tmp); // labels + NED (scale-aware)
   } finally {
+    // restore the render density BEFORE the theme restore redraws at normal
+    // density — all in this same turn, so nothing intermediate is painted
+    if (chartRatio != null && p.chart && window.Chart?.helpers?.retinaScale) {
+      Chart.helpers.retinaScale(p.chart, chartRatio);
+      p.chart.update("none");
+    }
+    if (globeScale != null && p.viewer) {
+      p.viewer.resolutionScale = globeScale;
+      p.viewer.resize();
+    }
+    if (hadExportScale) {
+      delete p._exportScale;
+      if (p._draw3d) p._draw3d();
+      else if (p._canvasGlobeDraw) p._canvasGlobeDraw();
+    }
     if (sceneState) {
       const s = sceneState;
       if (s.skyBox) s.skyBox.show = s.skyShow;
@@ -165,7 +224,7 @@ function exportImage(p, fmt) {
     if (sceneState && p.viewer?.scene === sceneState.scene) p.viewer.render();
   }
   if (fmt === "jpg") {
-    tmp.toBlob((b) => b && downloadFile(`${base}.jpg`, b), "image/jpeg", 0.92);
+    tmp.toBlob((b) => b && downloadFile(`${base}.jpg`, b), "image/jpeg", 0.95);
   } else {
     tmp.toBlob((b) => b && downloadFile(`${base}.png`, b), "image/png");
   }

@@ -157,8 +157,31 @@ def test_png_jpg_export_forces_light_and_restores_same_turn():
     assert "restoreUserTheme()" in body[body.index("finally"):]
     assert body.count("restoreUserTheme()") == 1, "restore only in the finally, never in a callback"
     # toBlob only downloads the already-composited tmp canvas
-    assert 'tmp.toBlob((b) => b && downloadFile(`${base}.jpg`, b), "image/jpeg", 0.92)' in body  # JPG stays white
+    assert 'tmp.toBlob((b) => b && downloadFile(`${base}.jpg`, b), "image/jpeg", 0.95)' in body  # JPG stays white
     assert 'tmp.toBlob((b) => b && downloadFile(`${base}.png`, b), "image/png")' in body
+
+
+def test_png_jpg_export_is_supersampled_and_restores_density():
+    """Raster exports re-render at EXPORT_SCALE× the on-screen pixel density
+    (true re-render, not an upscale) and restore the render density in the
+    same turn, before the theme restore redraws at normal density."""
+    export = read(JS / "exportpane.js")
+    body = fn_body(export, "exportImage")
+    assert "EXPORT_SCALE = 2" in export and "MAX_EXPORT_PIXELS" in export  # capped supersampling
+    assert "exportScaleFor" in export
+    # density hooks per renderer, all restored inside the finally
+    assert "Chart.helpers.retinaScale" in body      # 2D Chart.js plots
+    assert "resolutionScale" in body                # Cesium globe
+    assert "_exportScale" in body                   # custom 3D plot + 2D canvas globe
+    assert body.index("finally") < body.index("restoreUserTheme()")
+    fin = body[body.index("finally"):]
+    assert fin.index("retinaScale") < fin.index("restoreUserTheme()")
+    assert fin.index("resolutionScale") < fin.index("restoreUserTheme()")
+    # the density hooks exist in the renderers
+    p3 = read(JS / "plotting_tools" / "plot3d" / "plot3d.js")
+    assert "pane._exportScale" in p3
+    cg = read(JS / "plotting_tools" / "mapview" / "canvas_globe.js")
+    assert "pane._exportScale" in cg
 
 
 def test_png_jpg_export_still_exports_all_pane_types():

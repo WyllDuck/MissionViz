@@ -93,7 +93,7 @@ export function renderCanvasGlobe(container, pane) {
     if (pane._canvasGlobe?.canvas !== canvas) return;
     const W = Math.max(1, container.clientWidth || 600);
     const H = Math.max(1, container.clientHeight || 400);
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = Math.min(2, window.devicePixelRatio || 1) * (pane._exportScale || 1); // _exportScale: transient export supersampling
     const pixelW = Math.round(W * dpr);
     const pixelH = Math.round(H * dpr);
     if (canvas.width !== pixelW || canvas.height !== pixelH) {

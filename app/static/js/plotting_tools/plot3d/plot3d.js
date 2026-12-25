@@ -139,7 +139,9 @@ function buildPlot3dInto(body, pane) {
 function drawPlot3d(pane) {
   const canvas = pane._canvas3;
   if (!canvas) return null;
-  const dpr = window.devicePixelRatio || 1;
+  // pane._exportScale is set transiently by the PNG/JPG export to supersample
+  // the backing store (restored in the same turn — see exportpane.js)
+  const dpr = (window.devicePixelRatio || 1) * (pane._exportScale || 1);
   const W = canvas.clientWidth, H = canvas.clientHeight;
   if (!W || !H) return null;
   const bw = Math.round(W * dpr), bh = Math.round(H * dpr);

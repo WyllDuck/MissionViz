@@ -334,6 +334,9 @@ catalog/series model; display sites render `topicLabel()`/`refLabel()`.
   carry NO `title` tooltips (old tag method removed; click seeks, right-click opens shape/color).
   Globe PNG/JPG exports composite these DOM overlays + the NED widget onto the WebGL capture
   (`drawGlobeOverlays` in `exportpane.js`) — a bare canvas readback loses them.
+  PNG/JPG exports are SUPERSAMPLED: `exportImage` re-renders at 2× the on-screen pixel density
+  (Chart.js `helpers.retinaScale`, Cesium `viewer.resolutionScale`, `pane._exportScale` for the
+  custom 3D plot / 2D canvas globe), capped by `MAX_EXPORT_PIXELS`, all restored in the same turn.
 - **Side panel** (right, 380 px): recording info, pinned topics with live values, editable properties of
   the selected part/topic. Color/unit/pin overrides persist; `partVis` and trace toggles are
   session-only. Matrix tables, one-message text, and full-topic raw inspection have their own modules.
