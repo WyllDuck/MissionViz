@@ -877,6 +877,11 @@ input[type="checkbox"]:disabled {
   border-bottom: 1px solid var(--line);
   padding: 2px 6px 0;
   overflow-x: auto;
+  scrollbar-width: none; /* scrollable but no visible bar — the wheel scrolls laterally */
+}
+
+#tabbar::-webkit-scrollbar {
+  display: none;
 }
 
 #tabbar .tab {
@@ -2503,7 +2508,7 @@ button.mini {
 .console-sub { font-size: 11.5px; color: var(--dim); }
 
 .console-body {
-  flex: 1;
+  flex: 1 1 42%;
   margin: 0;
   padding: 10px 12px;
   overflow: auto;
@@ -2513,7 +2518,53 @@ button.mini {
   color: var(--text);
   white-space: pre-wrap;
   word-break: break-word;
+  border-top: 1px solid var(--line);
 }
+
+/* operation log — terminal style, newest entry at the bottom */
+.console-sec {
+  padding: 8px 12px 2px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.console-clear { margin-left: auto; align-self: center; }
+
+.console-log {
+  flex: 1 1 58%;
+  min-height: 90px;
+  overflow-y: auto;
+  padding: 2px 12px 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.console-line {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 1px 0;
+}
+
+.console-time { flex: 0 0 auto; color: var(--dim); }
+
+.console-kind {
+  flex: 0 0 46px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+.console-kind.ok { color: #2e9e4f; }
+.console-kind.warn { color: #c77700; }
+.console-kind.error { color: var(--danger); }
+.console-kind.info { color: var(--dim); }
+
+.console-msg { white-space: pre-wrap; word-break: break-word; color: var(--text); }
+.console-dim { color: var(--dim); }
 
 #tabbar .console-tab { margin-left: auto; }
 #tabbar .console-tab.has-errors { color: var(--text); border-color: #d97706; }

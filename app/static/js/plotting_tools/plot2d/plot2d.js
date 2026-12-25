@@ -75,7 +75,7 @@ const cursorPlugin = {
 // overlay drawn on top of the plot: the selected period (shaded, with the segment
 // name when the selection came from a segment) when the pane is in "highlight"
 // mode, plus event markers (vertical lines vs time, or rings on the nearest point
-// in X-vs-Y mode) when pane.showEvents is on
+// in X-vs-Y mode) for the events selected in the pane's event tree
 const overlayPlugin = {
   id: "paneOverlay",
   afterDraw(chart) {
@@ -103,7 +103,7 @@ const overlayPlugin = {
         ctx.restore();
       }
     }
-    if (pane.showEvents && state.rec) {
+    if (state.rec) {
       const evs = visibleEvents(state.rec.events, pane.evSel ?? null);
       if (pane.mode === "xy") {
         // X-vs-Y has no time axis: ring the plotted point nearest each event time

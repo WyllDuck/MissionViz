@@ -153,18 +153,17 @@ function updateLabelOverlay(pane) {
       });
     }
   }
-  // located events picked in the event tree (colors = timebar kind colors)
-  if (pane.showEvents) {
-    for (const ev of visibleEvents(state.rec.events || [], pane.evSel ?? null)) {
-      if (!ev.position) continue;
-      const pos = eventCartesian(pane, ev);
-      if (!pos) continue;
-      const st = state.evStyle[ev.kind] || {};
-      items.push({
-        key: "ev:" + eventKey(ev), kind: "event", text: ev.name, pos, color: st.color || "#888888",
-        title: `${ev.name} @ T+${Number(ev.t).toFixed(1)}s (${ev.kind || "event"}) — drag to move the label, double-click to reset`,
-      });
-    }
+  // located events picked in the event tree (colors = timebar kind colors);
+  // the tree lists located events only, and the loop guards anyway
+  for (const ev of visibleEvents(state.rec.events || [], pane.evSel ?? null)) {
+    if (!ev.position) continue;
+    const pos = eventCartesian(pane, ev);
+    if (!pos) continue;
+    const st = state.evStyle[ev.kind] || {};
+    items.push({
+      key: "ev:" + eventKey(ev), kind: "event", text: ev.name, pos, color: st.color || "#888888",
+      title: `${ev.name} @ T+${Number(ev.t).toFixed(1)}s (${ev.kind || "event"}) — drag to move the label, double-click to reset`,
+    });
   }
   // project the visible anchors and compute each label's desired box
   const size = 12, padX = 6, padY = 3;
@@ -435,7 +434,7 @@ function buildTFTreeOverlay(viewer, pane) {
 
 function updateTFTreeVisibility(pane) {
   if (!pane.tfTree) return;
-  const master = state.showTF && (pane.opts?.frames ?? true);
+  const master = state.showTF;
   for (const frame of pane.tfTree.frames) {
     const show = master && (state.partVis[frame.id] ?? true);
     for (const entity of frame.entities) entity.show = show;

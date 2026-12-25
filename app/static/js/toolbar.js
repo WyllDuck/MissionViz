@@ -3,6 +3,7 @@ import { applyTheme } from './theme.js';
 import { applyClockConfig, seek, updateHud } from './clock.js';
 import { renderTimeSel, prevMarker, nextMarker } from './timebar.js';
 import { uploadBag } from './api.js';
+import { consoleLog } from './console.js';
 
 function syncModeControls() {
   const modeSel = document.getElementById("sel-mode");
@@ -137,8 +138,12 @@ function wireFileInput() {
     // recordings are ROS1 .bag files now — upload the raw bytes (via api.js)
     try {
       await uploadBag(f);
+      // logged BEFORE the reload: the log persists in sessionStorage, so the
+      // entry is still in the Console tab after the page comes back up
+      consoleLog("ok", `Uploaded "${f.name}" (${(f.size / 1048576).toFixed(1)} MB) — reloading the app…`);
       location.reload();
     } catch (e) {
+      consoleLog("error", `Upload of "${f.name}" failed: ${e.message}`);
       alert("Could not load recording: " + e.message);
     }
     input.value = "";

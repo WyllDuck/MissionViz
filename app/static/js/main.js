@@ -4,7 +4,7 @@
 import { state, assignColors, nextPaneId, PALETTE, showHint } from "./state.js";
 import { makeProfilePane, renderViewports } from "./panes.js";
 import { loadTabs, renderTabbar, wireViewConfigInput, ensureConsoleTab } from "./tabs.js";
-import { renderConsole } from "./console.js";
+import { renderConsole, consoleLog } from "./console.js";
 import { buildSidePanel, renderPinned, renderProperties, wireSidebar, setInspector, toggleSidebar } from "./settings.js";
 import { buildMenubar } from "./menubar.js";
 import { setTerrain } from "./plotting_tools/mapview/view3d.js";
@@ -26,6 +26,10 @@ async function start() {
   state.epoch = Cesium.JulianDate.fromIso8601(rec.epoch);
   state.tView = { t0: 0, t1: rec.duration_s };
   assignColors(rec);
+  // Console tab = operation terminal: log the load (survives in sessionStorage)
+  consoleLog("ok", `Loaded recording "${rec.name}" — schema ${rec.schema_version || "?"}, ${rec.parts.length} objects, ${(rec.topics || []).length} topics, ${(rec.events || []).length} events, ${(rec.parse_errors || []).length} parse errors`);
+  if ((rec.parse_errors || []).length)
+    consoleLog("warn", `${rec.parse_errors.length} bag parse error${rec.parse_errors.length === 1 ? "" : "s"} — see the parse report below`);
   // view tabs: restore the saved layout, else one default tab with globe + profile plot
   const stored = loadTabs();
   if (stored) {
@@ -76,6 +80,7 @@ async function start() {
     }
   } catch (err) {
     console.warn("3D view initialization failed; continuing without it:", err);
+    consoleLog("warn", "3D view initialization failed: " + (err?.message || err));
     showHint("3D view unavailable — timeline, plots, and settings are still available");
   }
   state.started = true;
@@ -90,9 +95,10 @@ window.MV = { state, seek, selectOnly, setTrace, renderTimelineRows, toggleCompa
 
 function reportStartupError(err) {
   console.error("MissionViz startup failed:", err);
+  consoleLog("error", "Startup failed: " + (err?.message || err));
   const status = document.getElementById("status");
   if (status) status.textContent = "Startup failed: " + (err?.message || err);
-  showHint("MissionViz could not finish startup — see the browser console");
+  showHint("MissionViz could not finish startup — see the Console tab (rightmost)");
 }
 
 if (window.Cesium) {

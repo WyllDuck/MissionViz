@@ -150,7 +150,8 @@ function addData(primitives, camera, points, options, theme, scene) {
       stroke: theme.panel, strokeWidth: 0.35, opacity: dimmed ? 0.18 : 1,
     });
   }
-  if (options.showEvents) {
+  // events selected in the pane's event tree (the tree is the only control)
+  if ((options.events || []).length) {
     const offs = options.eventLabelOff || {};
     const right = options.labelRight ?? camera.width - 4;
     const labels = [];

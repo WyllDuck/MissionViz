@@ -176,7 +176,6 @@ function drawPlot3d(pane) {
     currentT: state.currentT || 0,
     highlight: pane.selMode === "highlight" && !!state.timeSel,
     timeSel: state.timeSel,
-    showEvents: pane.showEvents,
     eventLabelOff: pane.evLabelOff || (pane.evLabelOff = {}),
     // only the events selected in the event tree; each carries its timebar
     // shape + color and a stable key for the draggable label offset

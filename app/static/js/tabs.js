@@ -6,7 +6,7 @@ import { state, curTab, nextPaneId, findTopic, PALETTE, showHint } from "./state
 import { renderViewports } from "./panes.js";
 import { setInspector } from "./settings.js";
 import { toYaml, fromYaml } from "./yaml.js"; // pure serializer/parser, node-tested
-import { renderConsole, consoleErrorCount } from "./console.js";
+import { renderConsole, consoleErrorCount, consoleLog } from "./console.js";
 
 const LS_KEY = "mviz-tabs";
 
@@ -35,7 +35,7 @@ function syncConsoleClass() {
 }
 
 // ---------------- pane (de)serialization ----------------
-const PANE_FIELDS = ["type", "series", "axes", "xy", "mode", "floating", "fpos", "opts", "camMode", "camAttach", "camLookAt", "camRot", "showPoints", "selMode", "showEvents", "limits", "limits3", "colorBy", "rawTopic", "evLabelOff", "evSel", "evBars"];
+const PANE_FIELDS = ["type", "series", "axes", "xy", "mode", "floating", "fpos", "opts", "camMode", "camAttach", "camLookAt", "camRot", "showPoints", "selMode", "limits", "limits3", "colorBy", "rawTopic", "evLabelOff", "evSel", "evBars"];
 
 function paneToConfig(p) {
   const c = {};
@@ -184,6 +184,26 @@ export function renderTabbar() {
     b.addEventListener("click", () => switchTab(ci));
     bar.appendChild(b);
   }
+  // Lateral scrolling: the bar hides its scrollbar, so translate the wheel
+  // into horizontal scrolling to reach off-screen tabs (wired once — the
+  // bar element itself persists across renders).
+  if (!bar.dataset.wheelWired) {
+    bar.dataset.wheelWired = "1";
+    bar.addEventListener("wheel", (e) => {
+      if (bar.scrollWidth <= bar.clientWidth) return; // no overflow: leave the wheel alone
+      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (!d) return;
+      bar.scrollLeft += d;
+      e.preventDefault();
+    }, { passive: false });
+  }
+  // keep the active tab visible when switching to an off-screen tab
+  const act = bar.querySelector(".tab.active");
+  if (act && bar.clientWidth) {
+    const br = bar.getBoundingClientRect(), ar = act.getBoundingClientRect();
+    if (ar.left < br.left) bar.scrollLeft -= br.left - ar.left + 4;
+    else if (ar.right > br.right) bar.scrollLeft += ar.right - br.right + 4;
+  }
 }
 
 export function addTab() {
@@ -283,6 +303,7 @@ export function saveViewConfig(all) {
   const base = (all ? "missionviz-view" : (curTab().name || "tab").replace(/[^\w-]+/g, "_")) || "tab";
   downloadFile(`${base}.yaml`, new Blob([yaml], { type: "text/yaml" }));
   showHint(`saved view config (${tabs.length} tab${tabs.length > 1 ? "s" : ""}) → ${base}.yaml`);
+  consoleLog("ok", `Saved view config → ${base}.yaml (${tabs.length} tab${tabs.length > 1 ? "s" : ""})`);
 }
 
 // File > Open view config: JSON or the MissionViz YAML subset emitted by
@@ -310,6 +331,7 @@ export async function loadViewConfig(text, filename = "view-config.yaml") {
   await refreshTimeline();
   setInspector({ kind: "tab" });
   showHint(`loaded view config “${filename}” (${state.tabs.length} tab${state.tabs.length === 1 ? "" : "s"})`);
+  consoleLog("ok", `Loaded view config "${filename}" (${state.tabs.length} tab${state.tabs.length === 1 ? "" : "s"})`);
   return state.tabs;
 }
 
@@ -324,6 +346,7 @@ export function wireViewConfigInput() {
     } catch (err) {
       console.error(err);
       showHint(err.message || "Could not load view config");
+      consoleLog("error", `View config "${file.name}" failed: ${err.message || err}`);
     } finally {
       input.value = "";
     }

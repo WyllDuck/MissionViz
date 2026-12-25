@@ -206,9 +206,14 @@ catalog/series model; display sites render `topicLabel()`/`refLabel()`.
   the active tab's array (never reassign it — mutate in place with splice; `switchTab` re-points it).
   New tabs are EMPTY (no 3D view; the empty area accepts topic drops) and are inserted BEFORE the
   permanent **Console tab** (rightmost, non-closable, excluded from mviz-tabs/YAML persistence;
-  shows `catalog.parse_errors` as plain text with an error-count badge — `js/console.js`).
+  works as an operation terminal — timestamped log of recording loads, ⟳ reloads, disk-change
+  watches, uploads, view-config ops and failures via `consoleLog(kind, text)`, sessionStorage
+  `mviz-console-log` — plus the `catalog.parse_errors` plain-text report with an error-count
+  badge — `js/console.js`).
   Name/color edited in the settings panel ("View tab" section). Persisted in `mviz-tabs`; File ▸
   "Save view config" exports one YAML file (`tabs:` list, one entry per tab) via `tabs.js toYaml`.
+  The bar hides its scrollbar (`scrollbar-width: none`); the mouse wheel scrolls it laterally and
+  the active tab is kept in view (`renderTabbar` in `tabs.js`).
 - **Timeline** (`#timeline`, bottom) owns the objects/topics list: sticky rows time/segments/events,
   then object rows (contract chevron, visibility checkbox, name = select/follow; object-tree
   depth indentation) and topic rows (draggable onto panes, lifetime line + data-point dots,
@@ -340,7 +345,9 @@ catalog/series model; display sites render `topicLabel()`/`refLabel()`.
 `mviz-layers`, `mviz-basemap`, `mviz-buildings`, `mviz-compact`, `mviz-density`, `mviz-sidebar`,
 `mviz-search`, `mviz-evorder`, `mviz-evstyle`, `mviz-evkind`, `mviz-labeloff`, `mviz-ned`, `mviz-autorefresh`,
 `mviz-tf-tree`, `mviz-tf-axis`, `mviz-tf-link-width`, `mviz-tabs`, `mviz-hud`, `mviz-hudpos`, and
-`mviz-hudmin`. View tabs/YAML config v2 also carry per-tab
+`mviz-hudmin`. The Console tab's operation log lives in **sessionStorage** `mviz-console-log`
+(capped at 200 entries; survives the page reload after a bag upload, cleared with the tab's
+"clear log" button). View tabs/YAML config v2 also carry per-tab
 `compactPeriods` ({id,name,t0,t1,width,collapsed}), per-pane `evSel` (event-visualization
 selection, null = all) and `evLabelOff`, plus raw-topic identities, never fetched raw text.
 Persistence is deliberate, not universal: `partVis`/trace, rate, graticule/terrain, timeline

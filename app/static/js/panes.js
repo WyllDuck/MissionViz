@@ -1,5 +1,5 @@
 import { state, nextPaneId, globePanes, findTopic, isNumericTopic, showHint, topicKey, topicUnitsStr, positionTopic, isPositionTopic, topicRefLabel, refLabel } from './state.js';
-import { fitPane, followNow, selectionPoints, avgOf, frameGlobe, applyEntityVisibility, setShowTF, syncTFControls } from './selection.js';
+import { fitPane, followNow, selectionPoints, avgOf, frameGlobe, applyEntityVisibility } from './selection.js';
 import { frameIsometric, drawNED } from './plotting_tools/mapview/view3d.js';
 import { destroyCanvasGlobe } from './plotting_tools/mapview/canvas_globe.js';
 import { destroyLeafletMap } from './plotting_tools/mapview/leaflet_map.js';
@@ -85,10 +85,9 @@ function renderViewports() {
   layoutGrid();
   vp.querySelectorAll(".pane").forEach((el) => el.remove());
 
-  // per-pane option defaults (selection mode, events overlay, axis limits)
+  // per-pane option defaults (selection mode, event selection, axis limits)
   for (const p of state.panes) {
     if (p.selMode === undefined) p.selMode = "filter";   // "filter" = show only the selected period · "highlight" = all data + shaded selection
-    if (p.showEvents === undefined) p.showEvents = false;
     if (p.evSel === undefined) p.evSel = null; // per-pane event selection: null = all, else eventKey[]
     if (p.evBars === undefined) p.evBars = false; // 2D plots: horizontal event bars instead of vertical lines
     if (p.limits === undefined) p.limits = null;         // 2D: {x:{auto,min,max}, y:{...}, y1:{...}}
@@ -144,9 +143,9 @@ function renderViewports() {
       title.textContent = "3D view";
       el.querySelector(".float").style.display = "none";
       p.camMode = p.camMode || "follow";
-      // Frames is a per-pane secondary filter; the persisted global TF-tree
-      // switch is independent, so pane creation order cannot hide the overlay.
-      p.opts = p.opts || { labels: true, traces: true, points: true, frames: true };
+      // per-pane option chips (labels / traces / points); the TF axes follow
+      // only the persisted global TF-tree switch in the General settings
+      p.opts = p.opts || { labels: true, traces: true, points: true };
       p.tool.render(body); // MapViewTool -> initGlobeInto
       if (!p.viewer) title.textContent = p.leafletMap ? "Map (fallback)" : p.canvasGlobe ? "2D globe (fallback)" : "3D view unavailable";
       if (p.viewer) {
@@ -214,8 +213,7 @@ function renderViewports() {
         `<span class="vt-sep"></span>` +
         `<button class="chip" data-c="labels" title="Part labels">Labels</button>` +
         `<button class="chip" data-c="traces" title="Trajectories (traces)">Traces</button>` +
-        `<button class="chip" data-c="points" title="Data points along the tracks">Points</button>` +
-        `<button class="chip" data-c="frames" title="Part reference frames (TF axes)">Frames</button>`;
+        `<button class="chip" data-c="points" title="Data points along the tracks">Points</button>`;
       el.appendChild(vt);
       p.viewTabs = vt;
       vt.querySelector('[data-v="home"]').addEventListener("click", () => {
@@ -240,17 +238,11 @@ function renderViewports() {
       });
       vt.querySelectorAll(".chip").forEach((chip) => {
         const c = chip.dataset.c;
-        chip.classList.toggle("active", c === "frames" ? state.showTF && (p.opts.frames ?? true) : (p.opts[c] ?? true));
+        chip.classList.toggle("active", p.opts[c] ?? true);
         chip.addEventListener("click", () => {
-          if (c === "frames" && !state.showTF) {
-            p.opts.frames = true;
-            setShowTF(true); // also synchronizes General + View + every pane chip
-          } else {
-            p.opts[c] = !(p.opts[c] ?? true);
-            if (c !== "frames") chip.classList.toggle("active", p.opts[c]);
-            for (const id in p.byPart || {}) applyEntityVisibility(p, id);
-            if (c === "frames") { p.updateTFTree?.(); syncTFControls(); }
-          }
+          p.opts[c] = !(p.opts[c] ?? true);
+          chip.classList.toggle("active", p.opts[c]);
+          for (const id in p.byPart || {}) applyEntityVisibility(p, id);
           saveTabs();
         });
       });

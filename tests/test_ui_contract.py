@@ -197,8 +197,10 @@ def test_tabs_and_panes_hooks():
     assert "Save view config" in menubar
     # pane settings UI is owned by the plot tools / PlottingTool base, not settings.js
     base = read(JS / "plotting_tools" / "plotting_tool.js")
-    for hook in ["data-exp", "pp-selmode", "pp-events", "pp-evdisplay"]:
+    for hook in ["data-exp", "pp-selmode", "pp-evdisplay", "evt-all"]:
         assert hook in base, f"plotting_tool.js missing {hook}"
+    # the events tree is the only event control (no master show/hide checkbox)
+    assert "pp-events" not in base
     assert "data-lim-auto" in read(JS / "plotting_tools" / "plot2d" / "plot2d.js")
     # 2D plots: horizontal event bars with label-style arrows (kind colors,
     # per-pane selection) alongside the vertical-lines display
@@ -229,10 +231,21 @@ def test_console_tab_and_object_catalog_contract():
         assert hook in css, f"style.css missing console hook {hook}"
 
     # console.js renders catalog.parse_errors as plain text (errors are reported,
-    # never silently corrected)
+    # never silently corrected) AND works as an operation terminal: a
+    # timestamped log (sessionStorage-backed) of bag loads/reloads/watches/
+    # uploads/view-config ops and failures
     con = read(JS / "console.js")
     assert "export function renderConsole" in con and "export function consoleErrorCount" in con
+    assert "export function consoleLog" in con
     assert "parse_errors" in con and 'getElementById("console-view")' in con
+    assert "sessionStorage" in con and "mviz-console-log" in con
+    for hook in [".console-log", ".console-line", ".console-kind", ".console-sec"]:
+        assert hook in css, f"style.css missing console log hook {hook}"
+    # the operation sites log to the Console tab
+    assert "consoleLog(" in read(JS / "main.js")       # startup load + failures
+    assert "consoleLog(" in read(JS / "watch.js")      # ⟳ reload + disk-change watch
+    assert "consoleLog(" in read(JS / "toolbar.js")    # bag upload
+    assert "consoleLog(" in read(JS / "tabs.js")       # view config save/load
 
     # tabs.js owns the permanent rightmost Console tab (with an error-count
     # badge) and keeps it out of persisted layouts and non-closable
@@ -267,7 +280,7 @@ def test_plot_features():
     assert "overlayPlugin" in p2 and "applyLimits" in p2 and 'mode === "xy"' in p2
     assert "colorbarPlugin" in p2 and "colorLegendPrimitives" in p2
     p3 = read(JS / "plotting_tools" / "plot3d" / "plot3d.js")
-    assert "limits3" in p3 and "showEvents" in p3 and "inSel" in p3
+    assert "limits3" in p3 and "inSel" in p3
     assert "buildPlot3dScene" in p3 and "drawPrimitives" in p3 and "topicUnitsStr" in p3
     scene = read(JS / "plotting_tools" / "plot3d" / "scene3d.js")
     assert "event.name" in scene and "selectAxisEdges" in scene and "addCube" in scene

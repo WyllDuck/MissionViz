@@ -69,7 +69,7 @@ function baseline(theme = "light") {
 // specs use the same shapes the UI builds on drop: {type:"globe"} |
 // {type:"plot", series:[{partId,topicName,comp?,axis?,hidden?}]} |
 // {type:"plot3d", axes:[{partId,topicName}]} — plus optional pane options
-// (mode/xy for X-vs-Y, colorBy for value colors, showEvents, floating...).
+// (mode/xy for X-vs-Y, colorBy for value colors, evSel, floating...).
 function setPanes(specs) {
   state.panes.splice(0, state.panes.length, ...specs.map((s) => ({ id: nextPaneId(), ...s })));
   autoLayout();
@@ -220,7 +220,7 @@ const SHOTS = {
   // shell avoids z-fighting between coincident whole-ellipsoid overlays; the
   // floating profile and empty HUD are removed so the layer remains visible.
   "globe-layers": async () => {
-    setPanes([{ type: "globe", opts: { labels: false, traces: true, points: false, frames: true } }]);
+    setPanes([{ type: "globe", opts: { labels: false, traces: true, points: false } }]);
     hideEmptyHud();
     pauseAt(480.2);
     setGraticule(true);
@@ -421,7 +421,6 @@ const SHOTS = {
           { partId: "vehicle", topicName: "/status/vehicle/speed" },
           { partId: "vehicle", topicName: "/propulsion/vehicle/thrust" },
         ],
-        showEvents: true,
         colorBy: colorBySpeed(),
       },
     ]);

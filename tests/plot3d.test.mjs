@@ -103,7 +103,6 @@ function sceneOptions(rotation = DEFAULT_ROT3) {
     currentT: 1,
     highlight: true,
     timeSel: { name: "Seg <1>" },
-    showEvents: true,
     events: [{ t: 1, name: "A & <B>", color: "#ff00ff" }],
     colorBy: { config: { map: "viridis", showLegend: true }, range: [10, 30], title: "driver [m/s]" },
     theme: { panel: "#ffffff", panel2: "#eef1f5", text: "#111111", dim: "#666666", line: "#cccccc", accent: "#2563eb", danger: "#dc2626" },

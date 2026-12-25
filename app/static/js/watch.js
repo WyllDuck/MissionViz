@@ -8,6 +8,7 @@ import { state, showHint } from "./state.js";
 import { setBagStatus } from "./activitybar.js";
 import { reloadData } from "./reload.js";
 import { reloadBag, watchBag } from "./api.js";
+import { consoleLog } from "./console.js";
 
 function diffSummary(d) {
   if (!d || d.type === "error") return d?.error || "bag reload failed";
@@ -48,9 +49,11 @@ export function wireWatch() {
       await reloadData(); // in-place: keeps panes, plots, selections
       setBagStatus("current");
       showHint("⟳ " + diffSummary(d));
+      consoleLog("ok", "⟳ Reload — " + diffSummary(d));
     } catch (e) {
       setBagStatus("error", "Reload failed: " + e.message);
       showHint("reload failed: " + e.message);
+      consoleLog("error", "Reload failed: " + e.message);
     } finally {
       btn.classList.remove("busy");
       btn.setAttribute("aria-busy", "false");
@@ -66,6 +69,7 @@ export function wireWatch() {
     if (d.type === "error") {
       setBagStatus("error", d.error);
       showHint(d.error);
+      consoleLog("error", "Bag watch: " + d.error);
       return;
     }
     if (d && !d.changed) {
@@ -78,14 +82,17 @@ export function wireWatch() {
         .then(() => {
           setBagStatus("current");
           showHint("⟳ auto: " + diffSummary(d));
+          consoleLog("ok", "⟳ Auto reload (bag changed on disk) — " + diffSummary(d));
         })
         .catch((e) => {
           setBagStatus("error", "Auto reload failed: " + e.message);
           showHint("auto reload failed: " + e.message);
+          consoleLog("error", "Auto reload failed: " + e.message);
         });
     } else {
       setBagStatus("stale");
       showHint("bag changed on disk: " + diffSummary(d) + " — press ⟳ to reload");
+      consoleLog("warn", "Bag changed on disk — " + diffSummary(d) + " — press ⟳ to reload");
       btn.classList.add("badge");
     }
   });

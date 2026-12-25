@@ -288,24 +288,37 @@ export class PlottingTool {
   driverTitle(p) { return driverTitleOf(p); }
 
   // ---- event controls: the single home for a pane's event settings ---------
-  // "visualize all" sits at the top; folders toggle a whole kind, leaves toggle
-  // single events. The selection is PER PANE (pane.evSel: null = all, else
-  // eventKey[]) so each window visualizes its own events; it persists in the
-  // view-tab config (tabs.js PANE_FIELDS).
+  // One identical tree in every view (2D plot, 3D plot, map): "visualize all"
+  // at the top, folders toggle a whole kind, leaves toggle single events.
+  // There is deliberately NO master show/hide checkbox — the tree checkboxes
+  // are the only control. The selection is PER PANE (pane.evSel: null = all
+  // events this pane can visualize, else eventKey[]) so each window visualizes
+  // its own events; it persists in the view-tab config (tabs.js PANE_FIELDS).
+  // The map can only place events that carry a recorded location, so its tree
+  // lists located events only; time-based plots list every event.
+  paneEvents(p) {
+    const evs = state.rec?.events || [];
+    return p.type === "globe" ? evs.filter((e) => e.position) : evs;
+  }
+
   eventTreeHtml(p) {
-    const rec = state.rec;
-    if (!rec || !rec.events?.length) return "";
+    const evs = this.paneEvents(p);
+    if (!evs.length) {
+      return p.type === "globe" && state.rec?.events?.length
+        ? `<div class="prop-head">Events in this view</div>` +
+          `<div class="hint">No event in this recording carries a location — only located events can be shown on the map.</div>`
+        : "";
+    }
     const set = p.evSel == null ? null : new Set(p.evSel);
-    const allKeys = rec.events.map(eventKey);
-    const allOn = set == null || set.size >= allKeys.length;
-    const kindSet = [...new Set(rec.events.map((e) => e.kind || "event"))];
+    const allKeys = evs.map(eventKey);
+    const allOn = set == null || allKeys.every((k) => set.has(k));
+    const kindSet = [...new Set(evs.map((e) => e.kind || "event"))];
     const kinds = [
       ...state.evOrder.filter((k) => kindSet.includes(k)),
       ...kindSet.filter((k) => !state.evOrder.includes(k)),
     ];
     let h =
       `<div class="prop-head">Events in this view</div>` +
-      `<div class="prop-row"><span class="k">show events</span><input type="checkbox" id="pp-events" ${p.showEvents ? "checked" : ""} title="draw the selected events in this view (markers + labels)"></div>` +
       (p.type === "plot"
         ? `<div class="prop-row"><span class="k">display</span><select id="pp-evdisplay" title="vertical lines at each event time, or named horizontal bars auto-arranged with arrows to their exact time">` +
           `<option value="lines" ${!p.evBars ? "selected" : ""}>vertical lines</option>` +
@@ -314,8 +327,8 @@ export class PlottingTool {
       `<div class="evt-tree">` +
       `<label class="chk evt-all" title="show every event in this view"><input type="checkbox" id="evt-all" ${allOn ? "checked" : ""}> visualize all</label>`;
     for (const k of kinds) {
-      const evs = rec.events.filter((e) => (e.kind || "event") === k);
-      const keys = evs.map(eventKey);
+      const kevs = evs.filter((e) => (e.kind || "event") === k);
+      const keys = kevs.map(eventKey);
       const n = set ? keys.filter((key) => set.has(key)).length : keys.length;
       const st = state.evStyle[k] || {};
       const color = st.color || "#888888";
@@ -325,7 +338,7 @@ export class PlottingTool {
         `<input type="checkbox" data-ev-kind="${esc(k)}" ${n === keys.length ? "checked" : ""}>` +
         `<span class="swatch" style="background:${esc(color)}"></span>${shapeSVG(st.shape || "circle", color, 11)}<span class="evt-kind">${esc(k)}</span></label>` +
         `<div class="evt-kids">` +
-        evs.map((ev) => {
+        kevs.map((ev) => {
           const key = eventKey(ev);
           const on = set == null || set.has(key);
           return `<label class="chk evt-leaf" title="${esc(ev.name)} @ T+${Number(ev.t).toFixed(1)}s${ev.position ? " — located event" : ""}">` +
@@ -335,7 +348,11 @@ export class PlottingTool {
         }).join("") +
         `</div></div>`;
     }
-    h += `</div><div class="hint">Events are grouped by their timebar kind (folder). Uncheck events to hide them in this view; “visualize all” at the top restores every event. Drag the labels in the 3D plot to declutter them.</div>`;
+    h += `</div><div class="hint">` +
+      (p.type === "globe"
+        ? `Only events with a recorded location can be shown on the map. `
+        : ``) +
+      `Events are grouped by their timebar kind (folder). Uncheck events to hide them in this view; “visualize all” at the top restores every event. Drag the labels in the 3D plot to declutter them.</div>`;
     return h;
   }
 
@@ -353,16 +370,8 @@ export class PlottingTool {
   }
 
   wireEventTree(el, p) {
-    const rec = state.rec;
-    if (!rec?.events?.length) return;
-    // master show/hide toggle (lives here, not in "Data & selection")
-    const mast = el.querySelector("#pp-events");
-    if (mast)
-      mast.addEventListener("change", () => {
-        p.showEvents = mast.checked;
-        this.refreshEventViews(); // in-place redraw — never rebuild viewports
-        import("../tabs.js").then((m) => m.saveTabs());
-      });
+    const evs = this.paneEvents(p);
+    if (!evs.length) return;
     // 2D plots only: event display style (vertical lines / horizontal bars)
     const disp = el.querySelector("#pp-evdisplay");
     if (disp)
@@ -377,22 +386,24 @@ export class PlottingTool {
         b.checked = set == null || set.has(b.dataset.evKey);
       });
       el.querySelectorAll("[data-ev-kind]").forEach((b) => {
-        const keys = rec.events.filter((e) => (e.kind || "event") === b.dataset.evKind).map(eventKey);
+        const keys = evs.filter((e) => (e.kind || "event") === b.dataset.evKind).map(eventKey);
         const n = set ? keys.filter((key) => set.has(key)).length : keys.length;
         b.checked = n === keys.length;
         b.indeterminate = n > 0 && n < keys.length;
       });
       const all = el.querySelector("#evt-all");
       if (all) {
-        const n = set ? set.size : rec.events.length;
-        all.checked = n >= rec.events.length;
-        all.indeterminate = n > 0 && n < rec.events.length;
+        const keys = evs.map(eventKey);
+        const n = set ? keys.filter((k) => set.has(k)).length : keys.length;
+        all.checked = n >= keys.length;
+        all.indeterminate = n > 0 && n < keys.length;
       }
     };
     const apply = () => {
       const boxes = [...el.querySelectorAll("[data-ev-key]")];
       const sel = new Set(boxes.filter((b) => b.checked).map((b) => b.dataset.evKey));
-      p.evSel = sel.size === rec.events.length ? null : [...sel];
+      const allKeys = evs.map(eventKey);
+      p.evSel = allKeys.every((k) => sel.has(k)) ? null : [...sel];
       syncBoxes(); // keep "visualize all" + folder states in sync immediately
       this.refreshEventViews(); // in-place redraw — never rebuild viewports (camera stays)
       import("../tabs.js").then((m) => m.saveTabs()); // persist the per-pane selection

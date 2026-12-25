@@ -89,16 +89,18 @@ function refreshSelectionClasses() {
   );
 }
 // central per-part entity visibility: part on/off × trace × pane option chips
-// (labels / traces / points / frames) × current time selection (data points and
-// track are restricted to the selected period when one exists)
+// (labels / traces / points) × current time selection (data points and
+// track are restricted to the selected period when one exists).
+// TF axes follow only the global TF-tree switch (General settings) — the
+// per-pane Frames option was removed.
 function applyEntityVisibility(p, partId) {
   const vis = state.partVis[partId] ?? true;
   const trace = state.trace[partId] ?? true;
   const opts = p.opts || {};
-  const labels = opts.labels ?? true, traces = opts.traces ?? true, points = opts.points ?? true, frames = opts.frames ?? true;
+  const labels = opts.labels ?? true, traces = opts.traces ?? true, points = opts.points ?? true;
   const inSel = (t) => !state.timeSel || (t >= state.timeSel.t0 - 1e-9 && t <= state.timeSel.t1 + 1e-9);
   for (const en of p.byPart[partId] || []) {
-    if (en._isTF) en.show = vis && state.showTF && frames;
+    if (en._isTF) en.show = vis && state.showTF;
     else if (en._isTrack || en._isHit) en.show = vis && trace && traces;
     else if (en._isTrackPt) en.show = vis && points && inSel(en._t);
     else if (en._isMarker) {
@@ -110,10 +112,6 @@ function applyEntityVisibility(p, partId) {
 function syncTFControls() {
   const chk = document.getElementById("chk-tf-tree");
   if (chk) chk.checked = state.showTF;
-  for (const p of state.panes) {
-    const chip = p.viewTabs?.querySelector('.chip[data-c="frames"]');
-    if (chip) chip.classList.toggle("active", state.showTF && (p.opts?.frames ?? true));
-  }
 }
 function refreshPaneTF(p) {
   for (const id in p.byPart || {}) applyEntityVisibility(p, id);
