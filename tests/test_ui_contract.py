@@ -177,6 +177,9 @@ def test_timebar_dom_hooks():
     src = read(JS / "timebar.js")
     for hook in ["tl-search", "tl-selcount", "tl-toggle", "ph-time", "tsel", "ev-subhead"]:
         assert hook in src, f"timebar.js missing hook {hook}"
+    # segments + events rows fully minimize to their header via the ▸/▾ toggle
+    assert "segCollapsed" in src and "evHidden" in src and '"minimized"' in src
+    assert "segCollapsed" in read(JS / "state.js")
     # the ⏮/⏭ skip buttons moved OUT of the timebar into the top bar
     assert "skip-bar" not in src and "playhead-zone" not in src, "timebar must not own skip buttons anymore"
     assert "btn-skip-prev" in src and "btn-skip-next" in src  # enable/disable maintained from updatePlayhead
@@ -561,6 +564,8 @@ def test_css_hooks():
                  ".tsel", ".sel-count", ".tl-search", ".tl-toggle", ".vp-empty",
                  "#ph-time",  # playhead time indicator (transport lives in the topbar)
                  ".ev-subhead",
+                 ".tl-row.events.minimized",  # events/segments fully minimize to their header
+                 ".tl-row.segments.minimized",
                  "#timeline.compact .tl-row.time",  # TIME row stays darker in compact mode
                  ".tl-row.time"]:
         assert hook in css, f"style.css missing {hook}"

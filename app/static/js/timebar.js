@@ -633,62 +633,75 @@ function renderTimelineRows() {
   // segments (clamped to the visible window). Segments may OVERLAP (e.g. the
   // booster return burn runs while stage-2/kick burns continue) — overlapping
   // ones are packed into stacked lanes with a greedy interval assignment.
+  // The row fully minimizes to its header via the ▸/▾ toggle (state.segCollapsed).
   const segRow = row("segments");
-  segRow.querySelector(".tl-label").textContent = "segments";
+  const segLabel = segRow.querySelector(".tl-label");
   const segLane = segRow.querySelector(".tl-lane");
-  const visSegs = rec.segments
-    .map((s) => ({ ...s, a: Math.max(s.t_start, t0), b: Math.min(s.t_end, t1) }))
-    .filter((s) => s.b > s.a)
-    .sort((x, y) => x.t_start - y.t_start || x.t_end - y.t_end);
-  const laneEnds = [];
-  for (const s of visSegs) {
-    let lane = laneEnds.findIndex((end) => end <= s.t_start + 1e-9);
-    if (lane < 0) {
-      laneEnds.push(s.t_end);
-      lane = laneEnds.length - 1;
-    } else laneEnds[lane] = s.t_end;
-    s.lane = lane;
-  }
-  const nLanes = Math.max(1, laneEnds.length);
-  const segRowH = Math.max(22, 4 + nLanes * 17);
-  segRow.style.height = segRowH + "px";
-  for (const s of visSegs) {
-    const el = document.createElement("div");
-    el.className = "seg";
-    el.style.left = Math.max(0, pct(s.a)) + "%";
-    el.style.width = Math.min(100, pct(s.b)) - Math.max(0, pct(s.a)) + "%";
-    el.style.top = 2 + s.lane * 17 + "px";
-    el.textContent = s.name;
-    el.dataset.t0 = s.t_start;
-    el.dataset.t1 = s.t_end;
-    el.title = `${s.name}: T+${s.t_start}s – T+${s.t_end}s — click to select this period, double-click to focus`;
-    // click = select this segment's period (shown in the bottom status bar, events light up)
-    el.addEventListener("click", (e) => {
-      const period = { t0: s.t_start, t1: s.t_end, name: s.name }; // name shown when plots highlight the selection
-      const alreadySelected = samePeriod(state.timeSel, period);
-      state.timeSel = period;
-      renderTimeSel();
-      if (alreadySelected && e.detail !== 2) {
+  const segCollapsed = !!state.segCollapsed;
+  let segRowH = 24; // minimized: header row only
+  if (!segCollapsed) {
+    const visSegs = rec.segments
+      .map((s) => ({ ...s, a: Math.max(s.t_start, t0), b: Math.min(s.t_end, t1) }))
+      .filter((s) => s.b > s.a)
+      .sort((x, y) => x.t_start - y.t_start || x.t_end - y.t_end);
+    const laneEnds = [];
+    for (const s of visSegs) {
+      let lane = laneEnds.findIndex((end) => end <= s.t_start + 1e-9);
+      if (lane < 0) {
+        laneEnds.push(s.t_end);
+        lane = laneEnds.length - 1;
+      } else laneEnds[lane] = s.t_end;
+      s.lane = lane;
+    }
+    const nLanes = Math.max(1, laneEnds.length);
+    segRowH = Math.max(22, 4 + nLanes * 17);
+    for (const s of visSegs) {
+      const el = document.createElement("div");
+      el.className = "seg";
+      el.style.left = Math.max(0, pct(s.a)) + "%";
+      el.style.width = Math.min(100, pct(s.b)) - Math.max(0, pct(s.a)) + "%";
+      el.style.top = 2 + s.lane * 17 + "px";
+      el.textContent = s.name;
+      el.dataset.t0 = s.t_start;
+      el.dataset.t1 = s.t_end;
+      el.title = `${s.name}: T+${s.t_start}s – T+${s.t_end}s — click to select this period, double-click to focus`;
+      // click = select this segment's period (shown in the bottom status bar, events light up)
+      el.addEventListener("click", (e) => {
+        const period = { t0: s.t_start, t1: s.t_end, name: s.name }; // name shown when plots highlight the selection
+        const alreadySelected = samePeriod(state.timeSel, period);
+        state.timeSel = period;
+        renderTimeSel();
+        if (alreadySelected && e.detail !== 2) {
+          e.stopPropagation();
+          showCompactPeriodMenu(period, e.clientX, e.clientY);
+        }
+      });
+      // double-click = focus (zoom the time window) into the segment
+      el.addEventListener("dblclick", (e) => {
         e.stopPropagation();
-        showCompactPeriodMenu(period, e.clientX, e.clientY);
-      }
-    });
-    // double-click = focus (zoom the time window) into the segment
-    el.addEventListener("dblclick", (e) => {
-      e.stopPropagation();
-      setTView(s.t_start, s.t_end);
-      state.timeSel = null;
-      renderTimeSel();
-    });
-    segLane.appendChild(el);
+        setTView(s.t_start, s.t_end);
+        state.timeSel = null;
+        renderTimeSel();
+      });
+      segLane.appendChild(el);
+    }
   }
+  segRow.style.height = segRowH + "px";
+  segRow.classList.toggle("minimized", segCollapsed);
+  segLabel.innerHTML = `<span>segments</span><button class="ev-toggle" title="collapse / expand the segments lane (fully minimizes)">${segCollapsed ? "▸" : "▾"}</button>`;
+  segLabel.querySelector(".ev-toggle").addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.segCollapsed = !state.segCollapsed;
+    renderTimelineRows();
+  });
   add(segRow);
   // the events row sticks right below the (now variable-height) segments row
   const evStickyTop = 24 + segRowH;
 
   // events: one sublevel per kind (its own shape + color, user-customizable);
-  // sublevels are reordered by dragging their legend chips — when collapsed
-  // (or in compact timebar mode) only the top 4 sublevels stay visible
+  // sublevels are reordered by dragging their legend chips. The ▸/▾ toggle
+  // FULLY minimizes the row to its header (state.evCollapsed); compact timebar
+  // mode alone still keeps the top 4 sublevels visible.
   const evRow = row("events");
   evRow.style.top = evStickyTop + "px"; // sticky offset below the variable-height segments row
   const evLabel = evRow.querySelector(".tl-label");
@@ -702,13 +715,15 @@ function renderTimelineRows() {
   order.forEach((k, i) => {
     if (!state.evStyle[k]) state.evStyle[k] = { shape: SHAPES[i % SHAPES.length], color: PALETTE[i % PALETTE.length] };
   });
-  const evCollapsed = state.compactTL || state.evCollapsed;
   const manyLevels = order.length > 4;
-  evRow.classList.toggle("collapsed", evCollapsed && manyLevels);
-  const visN = evCollapsed && manyLevels ? 4 : order.length;
-  evRow.style.height = Math.max(38, 4 + 25 + visN * 25) + "px"; // header row + sublevels (25px each)
+  const top4 = state.compactTL && !state.evCollapsed && manyLevels; // compact mode keeps the top 4
+  const evHidden = !!state.evCollapsed;                             // manual toggle: fully minimized
+  const visN = evHidden ? 0 : top4 ? 4 : order.length;
+  evRow.classList.toggle("collapsed", visN < order.length);
+  evRow.classList.toggle("minimized", evHidden);
+  evRow.style.height = (evHidden ? 26 : Math.max(38, 4 + 25 + visN * 25)) + "px"; // header + sublevels (25px each)
   evLabel.classList.add("events-label");
-  evLabel.innerHTML = `<span>events</span><button class="ev-toggle" title="collapse / expand event sublevels">${evCollapsed ? "▸" : "▾"}</button><div class="ev-side"></div>`;
+  evLabel.innerHTML = `<span>events</span><button class="ev-toggle" title="collapse / expand event sublevels (fully minimizes)">${evHidden ? "▸" : "▾"}</button><div class="ev-side"></div>`;
   evLabel.title = "Click the left side of the timebar to collapse / expand it";
   const evSide = evLabel.querySelector(".ev-side");
   evLabel.querySelector(".ev-toggle").addEventListener("click", (e) => {
@@ -744,7 +759,7 @@ function renderTimelineRows() {
   // chip body/markers keep right-click shape/color; row lines span the full width
   const EV_HEAD_H = 25; // "EVENTS ▾" header row at the top of the label column
   order.forEach((k, li) => {
-    if (evCollapsed && manyLevels && li >= 4) return; // hidden by CSS anyway; skip markers
+    if (evHidden || (top4 && li >= 4)) return; // hidden by CSS anyway; skip heads + markers
     const st = state.evStyle[k];
     // left-column head, aligned with the lane sublevel row
     const head = document.createElement("div");
@@ -755,7 +770,7 @@ function renderTimelineRows() {
     head.style.top = 2 + li * 25 + "px";
     head.draggable = false; // only the dedicated handle below starts a drag
     head.dataset.kind = k;
-    head.innerHTML = `<span class="ev-drag-handle" draggable="true" role="button" aria-label="Reorder event kind ${k}" title="Drag to reorder sublevels (top 4 show when collapsed)">⠿</span>${shapeSVG(st.shape, st.color, 12)}<span class="ev-kind">${k}</span>`;
+    head.innerHTML = `<span class="ev-drag-handle" draggable="true" role="button" aria-label="Reorder event kind ${k}" title="Drag to reorder sublevels">⠿</span>${shapeSVG(st.shape, st.color, 12)}<span class="ev-kind">${k}</span>`;
     const handle = head.querySelector(".ev-drag-handle");
     handle.draggable = true;
     head.title = "use the grip to reorder — right-click the chip or a marker to change shape / color";

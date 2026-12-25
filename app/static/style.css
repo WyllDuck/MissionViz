@@ -2123,7 +2123,7 @@ input[type="color"] {
   cursor: pointer;
 }
 
-/* ---------- events: sublevel per kind, shape markers, top 4 when collapsed ---------- */
+/* ---------- events: sublevel per kind, shape markers, collapsible rows ---------- */
 .tl-label.events-label {
   flex-wrap: wrap;
   align-content: flex-start;
@@ -2287,8 +2287,16 @@ input[type="color"] {
   padding: 0 3px;
 }
 
-/* collapsed events bar: only the top 4 sublevels remain visible */
+/* ---------- events: sublevel per kind, shape markers, collapsible rows ---------- */
+/* compact mode keeps the top 4 sublevels; the manual toggle fully minimizes */
 .tl-row.events.collapsed .ev-sublevel:nth-of-type(n + 5) {
+  display: none;
+}
+
+/* fully minimized rows: header only — sublevels, side heads, segment bars hidden */
+.tl-row.events.minimized .ev-sublevel,
+.tl-row.events.minimized .ev-subhead,
+.tl-row.segments.minimized .seg {
   display: none;
 }
 

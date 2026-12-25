@@ -41,6 +41,7 @@ const state = {
   evOrder: JSON.parse(localStorage.getItem("mviz-evorder") || "[]"), // kind[]
   evStyle: JSON.parse(localStorage.getItem("mviz-evstyle") || "{}"), // kind -> {shape, color}
   evCollapsed: false,
+  segCollapsed: false,
   // dragged label offsets on the globe overlay: "part:<id>" / "ev:<key>" -> {dx, dy} px
   labelOff: JSON.parse(localStorage.getItem("mviz-labeloff") || "{}"),
   nedMode: localStorage.getItem("mviz-ned") || "ned", // "ned" | "enu" | "ecef"
