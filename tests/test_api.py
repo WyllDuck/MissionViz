@@ -20,7 +20,7 @@ from app.main import app
 from app import main as main_mod
 from app.bagstore import BagRecording
 from app.encode import decode_window
-from missionviz_msgs.bagio import write_bag
+from missionviz.translator import write_bag
 
 client = TestClient(app)
 
@@ -502,10 +502,10 @@ def test_upload_invalid_rejected(tmp_path):
 
 from rosbags.rosbag1 import Reader  # noqa: E402
 
-from missionviz_msgs import Rosbag, get_typestore  # noqa: E402
-from missionviz_msgs.bagio import (  # noqa: E402
-    META_TOPIC, OBJECTS_TOPIC, connections_topic, meta_fields, object_fields,
-)
+from missionviz.translator import Rosbag  # noqa: E402
+from missionviz_msgs import get_typestore  # noqa: E402
+from missionviz_msgs.bagio import META_TOPIC, OBJECTS_TOPIC, connections_topic  # noqa: E402
+from missionviz.translator import meta_fields, object_fields  # noqa: E402
 from missionviz_msgs.types import epoch_to_ns  # noqa: E402
 
 

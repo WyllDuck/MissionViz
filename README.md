@@ -22,7 +22,7 @@ The guide includes real application screenshots stored in [`docs/images/`](docs/
 
 The prebuilt recording is an invented multipart ascent followed by orbital coast: booster burn and staging, stage-2 flight with fairing separation, kick-stage burn, SECO, and coast. The schema-3 demo contains 13 objects, 62 topics, and 13 events, including absolute ephemerides, relative-position objects (electronics bay/antenna), abstract objects (telecom/electrical grids), scalar telemetry, two labeled 3×3 matrix constants, and sparse messages for raw inspection.
 
-Use it to learn the interface before opening your own recording. The demo generator and the `missionviz_msgs` schema/writer package live in the separate [MissionViz-Generator](https://github.com/WyllDuck/MissionViz-Generator) submodule (`generator/`); the application imports the package from there, and the container image bundles it.
+Use it to learn the interface before opening your own recording. The demo generator, the `missionviz` generation module, and the `missionviz_msgs` message-definitions package live in the separate [MissionViz-Generator](https://github.com/WyllDuck/MissionViz-Generator) submodule (`generator/`); the application imports the definitions from there, and the container image bundles them.
 
 ## Run with Docker or Podman
 

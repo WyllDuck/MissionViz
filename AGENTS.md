@@ -22,10 +22,14 @@ container. Post-processing only — no simulation, no live streams, no control.
 ├── .github/workflows/ci.yml         # pytest matrix + JS syntax check + image build
 ├── .github/workflows/doc-images.yml # recompute docs/images on push + auto-commit [skip ci]
 ├── generator/                      # MissionViz-Generator submodule (rosbag generation system)
-│   ├── missionviz_msgs/            #   core ROS1 schema/reader/writer package: msg/*.msg
+│   ├── missionviz/                 #   user-facing generation module: model.py (data classes),
+│   │                               #   rules.py (Rule hierarchy), orchestrator.py (fail-fast
+│   │                               #   MissionVizOrchestrator), translator/ (Rosbag builder +
+│   │                               #   write_bag dict writer — the rosbag-writing code)
+│   ├── missionviz_msgs/            #   message DEFINITIONS package (reader side): msg/*.msg
 │   │                               #   (RecordingMeta, Segment, Event, TopicInfo, EphemerisSample,
 │   │                               #   RelativeState, Object, TopicList), types.py, matrix.py,
-│   │                               #   rosbag.py (append-style builder), bagio.py (dict writer)
+│   │                               #   bagio.py (shared constants/topic helpers)
 │   └── cases/launch/               #   demo generator: make_bag.py + write_demo_bag.py
 │                                       #   + invented-ascent-multipart.bag (committed demo
 │                                       #   recording — the app's default bag)
@@ -139,14 +143,18 @@ clean break**: legacy part-based bags (1.0/2.0) are refused with a clear error (
   information is ignored (unknown parents, parent cycles, connections to undeclared
   topics, invalid state/position_kind, unsupported geometry, reserved-namespace or
   undeclared topics, ...).
-- `missionviz_msgs/` lives in the public [MissionViz-Generator](https://github.com/WyllDuck/MissionViz-Generator)
-  submodule at `generator/` — the standalone rosbag generation system: `missionviz_msgs/`
-  (message definitions `msg/{RecordingMeta,Segment,Event,TopicInfo,EphemerisSample,RelativeState,
-  Object,TopicList}.msg` — Part/Model were removed in the clean break — + `types.py` TypeStore
-  registration + `matrix.py`, and the generation code `rosbag.py` append-style builder +
-  `bagio.py` `write_bag(path, rec_dict)`) and the demo cases at `generator/cases/launch/`
-  (`make_bag.py` + `write_demo_bag.py`). The app imports `missionviz_msgs` from the submodule
-  (`app/__init__.py` puts `generator/` on `sys.path`); generation itself is standalone.
+- The public [MissionViz-Generator](https://github.com/WyllDuck/MissionViz-Generator)
+  submodule at `generator/` is the standalone rosbag generation system, two packages:
+  `missionviz_msgs/` — the message DEFINITIONS (reader side): `msg/{RecordingMeta,Segment,Event,
+  TopicInfo,EphemerisSample,RelativeState,Object,TopicList}.msg` (Part/Model were removed in the
+  clean break) + `types.py` TypeStore registration + `matrix.py` + shared constants/helpers in
+  `bagio.py`; and `missionviz/` — the user-facing generation module: `model.py` data classes,
+  `rules.py` Rule hierarchy, `orchestrator.py` (fail-fast `MissionVizOrchestrator`), and
+  `translator/` holding the rosbag-writing code (`rosbag.py` append-style builder + `bagio.py`
+  `write_bag(path, rec_dict)`). The demo cases live at `generator/cases/launch/` (`make_bag.py`
+  + `write_demo_bag.py` + `small_launch_example.ipynb`). The app imports `missionviz_msgs` from
+  the submodule (`app/__init__.py` puts `generator/` on `sys.path`); generation itself is
+  standalone.
 - Initialize the submodule with `git submodule update --init generator`, then regenerate
   with `python generator/cases/launch/make_bag.py`. The writer publishes atomically, so the active bag can
   be picked up with the bottom ⟳ button or auto-refresh/watch; restart for `MVIZ_BAG`/startup

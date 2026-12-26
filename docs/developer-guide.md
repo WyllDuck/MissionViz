@@ -23,11 +23,19 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 ├── AGENTS.md                         # compressed project context and hard-won gotchas
 ├── .github/workflows/ci.yml          # pytest matrix, JS checks/unit tests, Chromium workflows, image build
 ├── generator/                        # MissionViz-Generator submodule (standalone rosbag generation system)
-│   ├── missionviz_msgs/              # core ROS1 schema, reader, and producer APIs (imported by the app)
+│   ├── missionviz/                   # user-facing generation module (classes + inheritance)
+│   │   ├── model.py                  # Recording/MissionObject/DataTopic/Event/Segment + Position/Geometry hierarchies
+│   │   ├── rules.py                  # Rule hierarchy policing the schema 3.0 rules
+│   │   ├── orchestrator.py           # Orchestrator base + MissionVizOrchestrator (fail fast)
+│   │   └── translator/               # the rosbag-writing code
+│   │       ├── base.py               # Translator abstract base
+│   │       ├── ros1.py               # Ros1BagTranslator
+│   │       ├── rosbag.py             # append-style Rosbag builder; atomic publish
+│   │       └── bagio.py              # dict-style write_bag wrapper and field builders
+│   ├── missionviz_msgs/              # message DEFINITIONS package (imported by the app reader)
 │   │   ├── msg/*.msg                 # RecordingMeta, Segment, Event, TopicInfo, EphemerisSample, RelativeState, Object, TopicList (Part/Model removed in schema 3.0)
 │   │   ├── types.py                  # rosbags TypeStore registration and type-name conversion
-│   │   ├── rosbag.py                 # append-style Rosbag builder; atomic publish
-│   │   ├── bagio.py                  # dict-style write_bag wrapper and kind/type mappings
+│   │   ├── bagio.py                  # shared schema constants and topic-path helpers
 │   │   └── matrix.py                 # Float64MultiArray layout/label codec
 │   └── cases/launch/                 # demo generator cases
 │       ├── make_bag.py               # regenerate the case recording
@@ -635,7 +643,7 @@ podman run -d --name missionviz -p 8000:8000 localhost/missionviz-mvp
 docker compose up --build
 ```
 
-When changing the bag schema or catalog, update `generator/missionviz_msgs/msg/*.msg` (in the MissionViz-Generator repo), `types.py` registration if necessary, `bagio.py`/`rosbag.py`, `bagstore.py`, frontend consumers, and `tests/test_api.py` together. When changing UI behavior, update the relevant source contract in `tests/test_ui_contract.py` and the human-readable `docs/requirements.md` where appropriate.
+When changing the bag schema or catalog, update `generator/missionviz_msgs/msg/*.msg` (in the MissionViz-Generator repo), `types.py` registration if necessary, the writer in `generator/missionviz/translator/` (`bagio.py`/`rosbag.py`), `bagstore.py`, frontend consumers, and `tests/test_api.py` together. When changing UI behavior, update the relevant source contract in `tests/test_ui_contract.py` and the human-readable `docs/requirements.md` where appropriate.
 
 ### 6.2 Hard-won implementation rules
 

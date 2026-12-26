@@ -637,11 +637,20 @@ def test_missionviz_msgs_package():
     for gone in ["Part", "Model"]:
         assert not (pkg / "msg" / f"{gone}.msg").exists(), f"msg/{gone}.msg should be deleted"
     assert (pkg / "package.xml").exists()
-    assert "class Rosbag" in read(pkg / "rosbag.py")
     bagio = read(pkg / "bagio.py")
-    assert "def write_bag" in bagio
+    assert "def write_bag" not in bagio  # writer moved to the missionviz module
     for hook in ["OBJECTS_TOPIC", "def connections_topic", "def position_topic"]:
         assert hook in bagio, f"bagio.py missing {hook}"
+    # the rosbag-writing code lives in the missionviz module's translator/
+    tr = ROOT / "generator" / "missionviz" / "translator"
+    assert "class Rosbag" in read(tr / "rosbag.py")
+    assert "def write_bag" in read(tr / "bagio.py")
+    assert "class Translator" in read(tr / "base.py")
+    assert "class Ros1BagTranslator" in read(tr / "ros1.py")
+    orch = read(ROOT / "generator" / "missionviz" / "orchestrator.py")
+    assert "class MissionVizOrchestrator" in orch and "class RuleViolationError" in orch
+    assert (ROOT / "generator" / "missionviz" / "model.py").exists()
+    assert (ROOT / "generator" / "missionviz" / "rules.py").exists()
     assert not (ROOT / "missionviz_msgs").exists()  # app-side copy removed; import from generator/
     # the demo cases live in the generator repo under cases/launch/
     assert (ROOT / "generator" / "cases" / "launch" / "make_bag.py").exists()

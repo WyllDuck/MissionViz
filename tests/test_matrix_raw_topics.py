@@ -15,9 +15,8 @@ from fastapi.testclient import TestClient
 import app.main as main_module
 from app.bagstore import BagRecording
 from app.encode import decode_window, encode_window
-from missionviz_msgs.bagio import (
-    META_TOPIC, OBJECTS_TOPIC, connections_topic, meta_fields, object_fields, write_bag,
-)
+from missionviz_msgs.bagio import META_TOPIC, OBJECTS_TOPIC, connections_topic
+from missionviz.translator import meta_fields, object_fields, write_bag
 from missionviz_msgs.matrix import MATRIX_ROS_TYPE
 
 EPOCH = "2026-01-01T00:00:00Z"
@@ -107,7 +106,7 @@ def test_matrix_append_series_broadcasts_and_validates(tmp_path):
     try:
         # The writer helpers are exercised through a second bag with one matrix
         # broadcast over two timestamps and common flat labels.
-        from missionviz_msgs.rosbag import Rosbag
+        from missionviz.translator import Rosbag
 
         source = {
             "name": "broadcast", "epoch": EPOCH, "duration_s": 2.0,

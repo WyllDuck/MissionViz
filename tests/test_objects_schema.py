@@ -7,10 +7,8 @@ import pytest
 
 from app.bagstore import BagRecording
 from app.encode import decode_window, encode_window
-from missionviz_msgs.bagio import (
-    write_bag, OBJECTS_TOPIC, connections_topic, position_topic,
-)
-from missionviz_msgs import Rosbag
+from missionviz_msgs.bagio import OBJECTS_TOPIC, connections_topic, position_topic
+from missionviz.translator import write_bag, Rosbag
 from missionviz_msgs.types import get_typestore, cdr
 
 EPOCH = "2026-01-01T00:00:00Z"
@@ -209,7 +207,7 @@ def test_unknown_connected_topic_ignored(tmp_path):
 def test_connections_for_unknown_object_ignored(tmp_path):
     """A /mviz/objects/<id>/topics subtopic for an object with no snapshots is
     reported and ignored."""
-    from missionviz_msgs.bagio import meta_fields, object_fields
+    from missionviz.translator import meta_fields, object_fields
     rec = base_rec()
     path = tmp_path / "ghost_conn.bag"
     with Rosbag(str(path), epoch=EPOCH) as bag:
@@ -233,7 +231,7 @@ def test_connections_for_unknown_object_ignored(tmp_path):
 
 
 def test_invalid_state_and_position_kind_reported(tmp_path):
-    from missionviz_msgs.bagio import meta_fields, object_fields
+    from missionviz.translator import meta_fields, object_fields
     rec = base_rec()
     path = tmp_path / "bad_fields.bag"
     with Rosbag(str(path), epoch=EPOCH) as bag:

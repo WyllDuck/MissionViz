@@ -16,8 +16,9 @@ from rosbags.rosbag1 import Reader
 
 from app.bagstore import BagRecording
 from app.encode import decode_window, encode_window
-from missionviz_msgs import Rosbag, get_typestore
-from missionviz_msgs.bagio import KIND_FOR_ROS_TYPE, ROS_TYPE_FOR_KIND, write_bag
+from missionviz_msgs import get_typestore
+from missionviz_msgs.bagio import KIND_FOR_ROS_TYPE, ROS_TYPE_FOR_KIND
+from missionviz.translator import Rosbag, write_bag
 from missionviz_msgs.types import cdr, epoch_to_ns
 
 
