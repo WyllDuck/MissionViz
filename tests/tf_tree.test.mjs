@@ -746,4 +746,68 @@ test("malformed topics, series rows, and callbacks are handled defensively", () 
   nearVec(badEvents.sample("c", 5).position, [1, 0, 0]);
 });
 
+// ---- position kind / reference switching mid-recording ----------------------
+
+test("kind switching: in-window segment edge wins and a reference switch resolves via the correct parent", () => {
+  // visitor: relative to station on [0,50], then relative to tug on [60,100]
+  // (two intrinsic segment topics, as adaptCatalog builds them).
+  const seg1 = relTopic({
+    ref: "station", tgt: "visitor", name: "/mviz/objects/visitor/position",
+    tStart: 0, tEnd: 50,
+    samples: [{ t: 0, p: [1, 0, 0], q: IDQ }, { t: 50, p: [2, 0, 0], q: IDQ }],
+  });
+  const seg2 = relTopic({
+    ref: "tug", tgt: "visitor", name: "/mviz/objects/visitor/position/2",
+    tStart: 60, tEnd: 100,
+    samples: [{ t: 60, p: [0, 1, 0], q: IDQ }, { t: 100, p: [0, 2, 0], q: IDQ }],
+  });
+  const parts = [
+    part("station", { born: 0, died: null, topics: [] }),
+    part("tug", { born: 0, died: null, topics: [] }),
+    part("visitor", { born: 0, died: null, topics: [seg1, seg2] }),
+  ];
+  const tree = buildTFTree(makeRec(parts), absPose({
+    station: { position: [1000, 0, 0], orientation: IDQ },
+    tug: { position: [0, 2000, 0], orientation: IDQ },
+  }));
+  // inside segment 1 -> station parent, lerped relative offset
+  nearVec(tree.sample("visitor", 25).position, [1001.5, 0, 0]);
+  // inside segment 2 -> tug parent (the reference switched mid-recording)
+  nearVec(tree.sample("visitor", 80).position, [0, 2001.5, 0]);
+  // gap between the segments -> the PREVIOUS segment applies (freeze at its
+  // last sample), not the first-recorded edge
+  nearVec(tree.sample("visitor", 55).position, [1002, 0, 0]);
+  // after the last segment -> the LAST segment applies (frozen at its end)
+  nearVec(tree.sample("visitor", 110).position, [0, 2002, 0]);
+  // before the first segment -> the FIRST segment applies (frozen at its start)
+  nearVec(tree.sample("visitor", -10).position, [1001, 0, 0]);
+});
+
+test("an out-of-window edge never overrides an available absolute attitude", () => {
+  const parts = [
+    part("base", { born: 0, died: null, topics: [] }),
+    part("craft", {
+      born: 0, died: 200,
+      topics: [relTopic({
+        ref: "base", tgt: "craft", tStart: 0, tEnd: 10,
+        samples: [{ t: 0, p: [1, 0, 0], q: qz(30) }],
+      })],
+    }),
+  ];
+  const tree = buildTFTree(makeRec(parts), absPose({
+    base: { position: [0, 0, 0], orientation: IDQ },
+    craft: { position: [5, 5, 5], orientation: qz(90) },
+  }));
+  // t=50 is outside the edge window [0,10]: the absolute attitude wins and
+  // the absolute position is used (the stale edge contributes nothing).
+  const out = tree.sample("craft", 50);
+  nearVec(out.position, [5, 5, 5]);
+  nearQuat(out.orientation, qz(90));
+  // t=5 is INSIDE the edge window: the in-window edge still supplies the
+  // relative orientation (preserved behavior), absolute position still wins.
+  const inWin = tree.sample("craft", 5);
+  nearVec(inWin.position, [5, 5, 5]);
+  nearQuat(inWin.orientation, qz(30));
+});
+
 console.log(`all ${count} tf_tree tests passed`);

@@ -14,6 +14,62 @@ export function positionTopic(part) {
   return eph.find((t) => t.series?.t?.length) || eph[0] || null;
 }
 
+// ---- position segments: the position kind / reference frame may change ----
+// mid-recording (ephemeris cruise -> relative approach -> ephemeris departure,
+// possibly several times). The catalog carries one segment per contiguous run
+// (objects[].position_segments); each segment has its own virtual topic.
+
+export function positionSegments(part) {
+  if (!part) return [];
+  if (Array.isArray(part.position_segments) && part.position_segments.length) {
+    return part.position_segments;
+  }
+  // Catalogs without the segment list: the single-value fields describe the
+  // (only) segment.
+  const topic = part.position_topic || part.positionTopic || null;
+  return topic
+    ? [{ t0: part.position_t_start ?? part.born ?? 0,
+         t1: part.position_t_end ?? part.died ?? Infinity,
+         kind: part.position_type, topic, label: "position" }]
+    : [];
+}
+
+export function hasPosition(part) {
+  return positionSegments(part).length > 0;
+}
+
+// Segment active at time t, with freeze semantics: before the first segment
+// the first one applies, after the last one the last one, inside a gap the
+// previous one (same clamping convention as position sampling).
+export function positionSegmentAt(part, t) {
+  const segs = positionSegments(part);
+  if (!segs.length) return null;
+  if (!Number.isFinite(t)) return segs[0];
+  if (t <= segs[0].t0) return segs[0];
+  const last = segs[segs.length - 1];
+  if (t >= last.t1) return last;
+  let best = segs[0];
+  for (const s of segs) {
+    if (t >= s.t0 && t <= s.t1) return s;
+    if (s.t0 <= t) best = s;
+  }
+  return best;
+}
+
+// Overall positioned window [first t0, last t1] — the clamp range for
+// follow/attach cameras (dead objects freeze at their last sample).
+export function positionRange(part) {
+  const segs = positionSegments(part);
+  if (!segs.length) return null;
+  return [segs[0].t0, segs[segs.length - 1].t1];
+}
+
+// The intrinsic topic object carrying a segment's series (matched by path).
+export function segmentTopic(part, seg) {
+  if (!part || !seg) return null;
+  return (part.topics || []).find((tp) => tp.intrinsic && tp.path === seg.topic) || null;
+}
+
 // WGS84 ECEF (m) -> geodetic latitude/longitude (deg) / ellipsoid height (m).
 // Iteration is the same fixed-point formulation used by the demo generator.
 export function ecefToLla(x, y, z) {

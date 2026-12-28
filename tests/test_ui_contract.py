@@ -350,9 +350,11 @@ def test_camera_follow_contract():
     """Follow keeps working past a part's lifetime; per-pane camera can attach to a
     specific object (body frame), look at a second object, and apply fixed rotations."""
     sel = read(JS / "selection.js")
-    # follow fix: positions are clamped to the topic's [t_start, t_end] so dead
-    # parts freeze at their last sample instead of dropping the follow
-    assert "partPositionAt" in sel and "Math.max(pos.t_start, Math.min(pos.t_end, t))" in sel
+    # follow fix: positions are clamped to the overall positioned window (all
+    # position segments) so dead parts freeze at their last sample instead of
+    # dropping the follow
+    assert "partPositionAt" in sel and "positionRange(part)" in sel
+    assert "Math.max(range[0], Math.min(range[1], t))" in sel
     # camera modes: free / follow / frame (ENU) / attach (body) / frozen
     for hook in ['"attach"', '"free"', "partAbsoluteQuat(anchor, t)", "camLookAt", "camRot", "anchorPartId", "lookAtTransform(camF)"]:
         assert hook in sel, f"selection.js missing camera hook {hook}"
@@ -511,9 +513,13 @@ def test_trajectory_tf_feature():
         assert hook not in view, f"view3d.js still has removed TF display hook {hook}"
     # The functional TF graph is retained: relative-object pose composition,
     # located-event positioning, and body-frame camera attach all use it.
+    # Position segments (kind/reference may change mid-recording) are walked
+    # one by one: ephemeris segments from their own series, relative segments
+    # through the TF graph.
     for hook in ["buildTFTree(state.rec, absolutePoseAt)", "pane.tfModel",
                  "function tfCartesian", "function tfQuaternion", "function tfGraphCartesian",
-                 'tp.intrinsic && tp.type === "relative_state"']:
+                 "positionSegments(part)", "for (const seg of segs)",
+                 "tfGraphCartesian(pane, part.id, tk)"]:
         assert hook in view, f"view3d.js missing functional TF hook {hook}"
     tree = read(JS / "plotting_tools" / "mapview" / "tf_tree.js")
     for hook in ["export function buildTFTree", "export function quatSlerp", "function edgeActive",

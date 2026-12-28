@@ -505,23 +505,46 @@ export function buildTFTree(rec, absolutePose) {
       // Incoming relative edges (parent -> this node), in recording order.
       // Position and orientation are sourced independently: the first edge
       // with usable data at tEval and a resolvable parent pose wins each aspect.
+      // Two passes: edges whose topic window contains tEval are preferred;
+      // only when nothing in-window could supply an aspect do out-of-window
+      // edges contribute (their tracks clamp/freeze at the window bounds).
+      // An out-of-window edge must never override an available absolute
+      // attitude, so the second pass requires !absQ for orientation.
       let posSrc = null, qSrc = null;
-      for (const edge of incoming.get(id) || []) {
-        if (posSrc && qSrc) break;
+      const inWindow = (edge) =>
+        tEval >= edge.tStart - 1e-9 && tEval <= edge.tEnd + 1e-9;
+      const consider = (edge, inWin) => {
+        if (posSrc && qSrc) return;
         const refId = edge.reference_id;
-        if (!refId || refId === id) continue; // missing parent / self-edge
+        if (!refId || refId === id) return; // missing parent / self-edge
         const needPos = !absPos && !posSrc && edge.posTrack.t.length > 0;
-        const needQ = !qSrc && edge.qTrack.t.length > 0;
-        if (!needPos && !needQ) continue;
+        const needQ = !qSrc && edge.qTrack.t.length > 0 && (inWin || !absQ);
+        if (!needPos && !needQ) return;
         const relPos = needPos ? sampleTrackVec(edge.posTrack, tEval) : null;
         const relQ = needQ ? sampleTrackQuat(edge.qTrack, tEval) : null;
         const wantPos = needPos && !!relPos;
         const wantQ = needQ && !!relQ;
-        if (!wantPos && !wantQ) continue; // no usable data at tEval
+        if (!wantPos && !wantQ) return; // no usable data at tEval
         const parentPose = sampleRec(refId, tEval, visiting);
-        if (!parentPose) continue; // missing/unresolvable parent (or cycle)
+        if (!parentPose) return; // missing/unresolvable parent (or cycle)
         if (wantPos && !posSrc) posSrc = { parentPose, relPos };
         if (wantQ && !qSrc) qSrc = { parentPose, relQ };
+      };
+      const inc = incoming.get(id) || [];
+      for (const edge of inc) if (inWindow(edge)) consider(edge, true);
+      if (!posSrc || !qSrc) {
+        // Out-of-window edges contribute only as a freeze fallback, nearest
+        // window first (the same "previous segment applies in a gap, last
+        // segment after the end" convention as positionSegmentAt), recording
+        // order breaking ties.
+        const dist = (edge) =>
+          tEval < edge.tStart ? edge.tStart - tEval
+            : tEval > edge.tEnd ? tEval - edge.tEnd : 0;
+        const outside = inc
+          .map((edge, i) => ({ edge, i }))
+          .filter(({ edge }) => !inWindow(edge))
+          .sort((a, b) => dist(a.edge) - dist(b.edge) || a.i - b.i);
+        for (const { edge } of outside) consider(edge, false);
       }
 
       // Position: absolutePose is the source of truth when it supplies one;

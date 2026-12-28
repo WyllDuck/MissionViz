@@ -131,7 +131,20 @@ exist).
   deactivation; reactivation clears died).
 - The reader serves each positioned object's snapshot position as a **virtual topic** at
   `/mviz/objects/<id>/position` (same column layout as a real ephemeris/relative_state
-  topic) so the globe/plots consume object position like any topic.
+  topic) so the globe/plots consume object position like any topic. **The position kind
+  and reference frame may change mid-recording** (ephemeris cruise → relative approach →
+  ephemeris departure, reference parent may switch too): the reader splits snapshots into
+  **segments** (contiguous runs sharing kind + reference_id/target_id/frame_type/frame_id)
+  and serves one virtual topic per segment — `/mviz/objects/<id>/position` (first),
+  `/mviz/objects/<id>/position/2`, `/3`, … — each with its own message type. Every snapshot
+  is served; kind/reference changes raise no parse error. The catalog carries
+  `objects[].position_segments[]` ({t0,t1,kind,topic,label,...}); the single-value
+  `position_topic`/`position_type`/`position_t_start`/`position_t_end` describe the FIRST
+  segment. Frontend: `trajectory.js` helpers `positionSegments/positionSegmentAt/
+  positionRange/hasPosition/segmentTopic`; `adaptCatalog` builds one intrinsic topic per
+  segment; the globe track builder loops segments (ephemeris → own series, relative → TF
+  graph); `tf_tree.js sampleRec` prefers in-window edges, out-of-window edges only as a
+  nearest-window freeze fallback and never override an available absolute attitude.
 - User errors found in the bag are never corrected: each is reported as a plain-text line
   in `catalog.parse_errors` (shown in the permanent Console tab) and the offending
   information is ignored (unknown parents, parent cycles, connections to undeclared
@@ -165,10 +178,10 @@ exist).
 The catalog JSON served to the browser (`GET /api/recording`) has the shape
 `{schema_version: "3.0-bag", name, epoch, duration_s, events, segments, topics[] (flat),
 objects[] (with connected topic paths + connections time series + geometry + virtual
-position_topic), parse_errors[]}` — **without series**; series arrive per topic as binary
+position_topic + position_segments[]), parse_errors[]}` — **without series**; series arrive per topic as binary
 column envelopes (see below). The browser adapter (`adaptCatalog` in `js/api.js`) maps this
 to the internal part-shaped model: `rec.parts` = objects, `part.topics` = [intrinsic
-position topic FIRST] + connected topics, `topic.name` = full path (identity),
+position segment topics FIRST (one per `position_segments` entry)] + connected topics, `topic.name` = full path (identity),
 `topic.label` = display name.
 
 ## Server API — `backend/main.py` (+ `backend/encode.py`, `backend/cache.py`, `backend/watcher.py`; bag reading via `missionviz/reader.py` BagReader)
@@ -177,7 +190,7 @@ position topic FIRST] + connected topics, `topic.name` = full path (identity),
 |---|---|
 | `GET /api/recording` | typed catalog (JSON, no series): flat `topics[]`, `objects[]` (with connected topic paths, connections time series, geometry, virtual `position_topic`), `events`, `segments`, `parse_errors[]` — the `rostopic list`/`info` equivalent |
 | `GET /api/meta` | name, epoch, duration_s, bag, n_objects, n_topics, n_events, n_errors |
-| `GET /api/topics/<path>?t0&t1&max_points` | windowed series (`rostopic echo` equivalent): binary envelope = uint32 LE header length + JSON header + raw little-endian f8 column buffers; complex types add per-sample JSON `string_columns` + `wire_version: 2`; String topics as small JSON. Also serves VIRTUAL object position topics `/mviz/objects/<id>/position` (from the Object snapshots). Server-side windowed read + stride decimation to `max_points` (default 2000), LRU-cached; ETag includes topic/type/wire version for complex responses + immutable Cache-Control |
+| `GET /api/topics/<path>?t0&t1&max_points` | windowed series (`rostopic echo` equivalent): binary envelope = uint32 LE header length + JSON header + raw little-endian f8 column buffers; complex types add per-sample JSON `string_columns` + `wire_version: 2`; String topics as small JSON. Also serves VIRTUAL object position topics `/mviz/objects/<id>/position[/n]` (one per position segment, from the Object snapshots). Server-side windowed read + stride decimation to `max_points` (default 2000), LRU-cached; ETag includes topic/type/wire version for complex responses + immutable Cache-Control |
 | `GET /api/topic-text/<path>` | every raw ROS message on a topic as deterministic undecimated plain text (raw inspector tab) |
 | `GET /api/topic-message/<path>?t=<s>` | one complete raw ROS message at an exact bag timestamp; 404 when none matches |
 | `GET /api/recording/bag` | download the current .bag |
@@ -567,8 +580,10 @@ browse click <ref> --tab <id> · browse fill <ref> <text> --tab <id> · browse t
     active/deactivated, position as EphemerisSample/RelativeState only, visualization_msgs/Marker
     geometry — MESH_RESOURCE file address or cube/sphere/cylinder primitives); topic membership via
     reserved `/mviz/objects/<id>/topics` TopicList subtopics (a topic can connect to several objects →
-    repeated timeline rows); abstract objects need no position; virtual `/mviz/objects/<id>/position`
-    topics serve snapshot positions; parse errors are reported in plain text (never corrected) in the
+    repeated timeline rows); abstract objects need no position; virtual `/mviz/objects/<id>/position[/n]`
+    topics serve snapshot positions (one per segment — the position kind/reference may change
+    mid-recording, e.g. ephemeris → relative → ephemeris with reference switches; every snapshot
+    is served, no parse error); parse errors are reported in plain text (never corrected) in the
     permanent rightmost **Console** tab; format guards refuse non-MissionViz bags via the
     meta md5 check and the required /mviz/objects topic.
     Also fixed a latent quaternion convention bug at the Cesium boundary ([w,x,y,z] rows into the

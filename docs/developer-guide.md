@@ -232,6 +232,11 @@ Object geometry travels as an RViz-style `visualization_msgs/Marker` inside `Obj
     "position_topic": "/mviz/objects/vehicle/position",
     "position_t_start": 0.0,
     "position_t_end": 6000.0,
+    "position_segments": [
+      {"t0": 0.0, "t1": 6000.0, "kind": "ephemeris",
+       "topic": "/mviz/objects/vehicle/position", "label": "position",
+       "frame": 1, "frame_id": "ecef"}
+    ],
     "geometry": {
       "type": 3, "type_name": "cylinder",
       "scale": [5.0, 5.0, 20.0],
@@ -246,7 +251,7 @@ Object geometry travels as an RViz-style `visualization_msgs/Marker` inside `Obj
 }
 ```
 
-`topics[]` is the **flat** catalog (the full `path` is the identity; no part ownership). `objects[]` carries the object tree (`parent`), lifetime (`born`/`died`; `died: null` = still alive), `state` (`active`/`deactivated`), `abstract` (no position), the virtual `position_topic`, `geometry` (the Marker dict; `null` = none), the connected `topics` (union over time, in catalog order) and the `connections` time series. A topic path may appear in several objects' `topics` (shared topics → repeated timeline rows). `parse_errors[]` lists user errors found in the bag as plain-text lines (the offending info is ignored, never corrected) — shown in the permanent Console tab. Position units may be returned as a list when the metadata contains comma-separated units. Topic `t_start`/`t_end` bound the series lifetime and are also used to clamp following and sampling at the edges.
+`topics[]` is the **flat** catalog (the full `path` is the identity; no part ownership). `objects[]` carries the object tree (`parent`), lifetime (`born`/`died`; `died: null` = still alive), `state` (`active`/`deactivated`), `abstract` (no position), the virtual `position_topic`, **`position_segments[]`** (one entry per contiguous run of snapshots sharing the same position kind/reference — the position kind and reference frame may change mid-recording; each segment has its own virtual topic `/mviz/objects/<id>/position[/n]` and the single-value `position_*` fields describe the first segment), `geometry` (the Marker dict; `null` = none), the connected `topics` (union over time, in catalog order) and the `connections` time series. A topic path may appear in several objects' `topics` (shared topics → repeated timeline rows). `parse_errors[]` lists user errors found in the bag as plain-text lines (the offending info is ignored, never corrected) — shown in the permanent Console tab. Position units may be returned as a list when the metadata contains comma-separated units. Topic `t_start`/`t_end` bound the series lifetime and are also used to clamp following and sampling at the edges.
 
 ### 2.4 Time, sparse data, and constants
 

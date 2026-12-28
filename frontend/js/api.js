@@ -27,18 +27,34 @@ let watchPageHideWired = false;
 // paths (a path may appear under several objects). The frontend model stays
 // part-shaped so the existing timeline/plot/globe machinery keeps working:
 //   rec.parts        = catalog objects (object tree via parent)
-//   part.topics      = [intrinsic position topic, ...connected topics]
+//   part.topics      = [intrinsic position segment topics..., ...connected topics]
 //   topic.name       = FULL PATH (unique identity within the object; keys)
 //   topic.label      = display name (rendered in rows/legends/titles)
 //   topic.path       = full path (API fetches)
-// The intrinsic position topic (/mviz/objects/<id>/position, a virtual topic
-// served from the object snapshots) comes FIRST so positionTopic() prefers it
-// over any connected ephemeris topic.
+// The intrinsic position topics (/mviz/objects/<id>/position[/n], virtual
+// topics served from the object snapshots) come FIRST so positionTopic()
+// prefers them over any connected ephemeris topic. An object whose position
+// kind / reference frame changes mid-recording has one intrinsic topic per
+// segment (objects[].position_segments); single-segment objects keep exactly
+// the previous single-topic shape.
 export function adaptCatalog(cat) {
   const byPath = new Map((cat.topics || []).map((t) => [t.path, t]));
   const parts = (cat.objects || []).map((o) => {
     const topics = [];
-    if (o.position_topic) {
+    const segs = Array.isArray(o.position_segments) ? o.position_segments : [];
+    if (segs.length) {
+      for (const s of segs) {
+        topics.push({
+          name: s.topic, label: s.label || "position", path: s.topic,
+          type: s.kind,
+          ros_type: s.kind === "ephemeris"
+            ? "missionviz_msgs/EphemerisSample" : "missionviz_msgs/RelativeState",
+          units: "", frame: "",
+          t_start: s.t0, t_end: s.t1,
+          const: false, interp: "", max_points: 0, intrinsic: true,
+        });
+      }
+    } else if (o.position_topic) {
       topics.push({
         name: o.position_topic, label: "position", path: o.position_topic,
         type: o.position_type,
@@ -59,6 +75,10 @@ export function adaptCatalog(cat) {
       id: o.id, label: o.label, parent: o.parent, born: o.born, died: o.died,
       state: o.state, abstract: !!o.abstract, geometry: o.geometry || null,
       positionTopic: o.position_topic || null, connections: o.connections || null,
+      position_type: o.position_type ?? null,
+      position_t_start: o.position_t_start ?? null,
+      position_t_end: o.position_t_end ?? null,
+      position_segments: segs,
       topics,
     };
   });

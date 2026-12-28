@@ -1,6 +1,6 @@
 /* global Cesium */
 // shared state + small helpers used by every module
-import { isPositionTopic, positionTopic } from "./trajectory.js";
+import { isPositionTopic, positionTopic, positionSegments, positionSegmentAt, positionRange, hasPosition, segmentTopic } from "./trajectory.js";
 import { eventKey, visibleEvents } from "./labelarrow.js";
 let paneSeq = 1;
 export function nextPaneId() { return paneSeq++; }
@@ -417,7 +417,11 @@ function enuAxes(pos) {
 // and the TF graph supplies their absolute attitude.
 function partAbsoluteQuat(partId, t) {
   const part = findPart(partId);
-  const pos = part && positionTopic(part);
+  // Intrinsic attitude exists only inside ephemeris segments; relative
+  // segments get their absolute attitude from the TF graph.
+  const seg = positionSegmentAt(part, t);
+  if (!seg || seg.kind !== "ephemeris") return null;
+  const pos = segmentTopic(part, seg);
   if (!pos || pos.type !== "ephemeris" || !pos.series ||
       !pos.series.orientation || !pos.series.orientation.length) return null;
   const s = pos.series;
@@ -450,4 +454,4 @@ export function saveLabelOff() {
   localStorage.setItem("mviz-labeloff", JSON.stringify(state.labelOff));
 }
 
-export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, matrixSampleAt, matrixInline, globePanes, curTab, findPart, findTopic, topicLabel, topicRefLabel, refLabel, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, partDisplayColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partAbsoluteQuat, isPositionTopic, positionTopic, eventKey, visibleEvents, subscriptionIndexAt, activeTopicPaths };
+export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, matrixSampleAt, matrixInline, globePanes, curTab, findPart, findTopic, topicLabel, topicRefLabel, refLabel, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, partDisplayColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partAbsoluteQuat, isPositionTopic, positionTopic, positionSegments, positionSegmentAt, positionRange, hasPosition, segmentTopic, eventKey, visibleEvents, subscriptionIndexAt, activeTopicPaths };

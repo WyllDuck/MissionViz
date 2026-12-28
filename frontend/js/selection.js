@@ -1,4 +1,4 @@
-import { state, globePanes, findPart, partColor, brighten, partAbsoluteQuat, positionTopic } from './state.js';
+import { state, globePanes, findPart, partColor, brighten, partAbsoluteQuat, positionRange } from './state.js';
 import { frameAllTracks, geometrySize } from './plotting_tools/mapview/view3d.js';
 import { renderProperties } from './settings.js';
 import { hprToLocal, localToHpr, clampRange } from './cammath.js';
@@ -143,8 +143,10 @@ function partPositionAt(partId, t) {
   const prop = state.partProps[partId];
   if (!prop) return null;
   const part = findPart(partId);
-  const pos = positionTopic(part);
-  const tc = pos ? Math.max(pos.t_start, Math.min(pos.t_end, t)) : t;
+  // Clamp to the overall positioned window (all segments): dead objects
+  // freeze at their last sample, not-yet-born at their first.
+  const range = positionRange(part);
+  const tc = range ? Math.max(range[0], Math.min(range[1], t)) : t;
   return prop.getValue(Cesium.JulianDate.addSeconds(state.epoch, tc, new Cesium.JulianDate())) || null;
 }
 function selectionPoints(t, ids) {

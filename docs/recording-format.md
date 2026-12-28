@@ -147,6 +147,25 @@ layout as a real `ephemeris` / `relative_state` topic, through the normal
 position like any other topic. Abstract objects have no virtual topic
 (`position_topic: null` in the catalog).
 
+**The position kind and reference frame may change mid-recording** (e.g. an
+ISS refurbishment: ephemeris cruise → relative approach to the station →
+re-referenced to a tug → ephemeris departure). The reader splits the
+snapshots into **segments** — maximal contiguous runs sharing the same
+position kind and (for relative positions) `reference_id`/`target_id`/
+`frame_type`/`frame_id` — and serves **one virtual topic per segment**:
+`/mviz/objects/<id>/position` (first), `/mviz/objects/<id>/position/2`,
+`/mviz/objects/<id>/position/3`, …, each with its own message type. Every
+snapshot is served; a kind or reference change raises **no** parse error.
+The catalog object entry carries `position_segments[]` (`{t0, t1, kind,
+topic, label, ...}` per segment; relative segments add `reference_id`,
+`target_id`, `frame_id`, `frame_type`) while the single-value
+`position_topic` / `position_type` / `position_t_start` / `position_t_end`
+fields describe the **first** segment. The frontend creates one intrinsic
+timeline row per segment, builds the globe track segment by segment
+(ephemeris segments from their own series, relative segments through the TF
+graph), and follows the active segment at the playhead (freeze convention:
+first segment before the start, last after the end, previous inside a gap).
+
 ## Geometry markers
 
 An object's 3D representation is an RViz-style `visualization_msgs/Marker`
@@ -212,18 +231,24 @@ tab (with an error-count badge); `GET /api/meta` reports `n_errors`.
 | 1 | Empty object id | the snapshot |
 | 2 | Invalid `state` value | the state (previous state kept) |
 | 3 | Invalid `position_kind` value | the position |
-| 4 | Position kind changed mid-stream | the sample |
-| 5 | Unsupported geometry type (not cube/sphere/cylinder/mesh) | the geometry |
-| 6 | Geometry on an abstract object (no position) | reported (abstract objects are not drawn) |
-| 7 | Unknown `parent` | the parent link (object treated as root) |
-| 8 | Parent cycle | the offending parent link (cycle broken) |
-| 9 | `/mviz/objects/<id>/topics` for an object with no snapshots | the connection list |
-| 10 | Connected topic not declared in `/mviz/meta` | the connection |
-| 11 | Wrong message type on `/mviz/objects` or a `.../topics` subtopic | the stream |
-| 12 | Data topic under the reserved `/mviz/` namespace | the topic |
-| 13 | Topic declared in `/mviz/meta` but no messages in the bag | the topic |
-| 14 | Topic present in the bag but not declared in `/mviz/meta` | the topic |
-| 15 | Unreadable message (object snapshot, event, TopicList) | the message |
+| 4 | Unsupported geometry type (not cube/sphere/cylinder/mesh) | the geometry |
+| 5 | Geometry on an abstract object (no position) | reported (abstract objects are not drawn) |
+| 6 | Unknown `parent` | the parent link (object treated as root) |
+| 7 | Parent cycle | the offending parent link (cycle broken) |
+| 8 | `/mviz/objects/<id>/topics` for an object with no snapshots | the connection list |
+| 9 | Connected topic not declared in `/mviz/meta` | the connection |
+| 10 | Wrong message type on `/mviz/objects` or a `.../topics` subtopic | the stream |
+| 11 | Data topic under the reserved `/mviz/` namespace | the topic |
+| 12 | Topic declared in `/mviz/meta` but no messages in the bag | the topic |
+| 13 | Topic present in the bag but not declared in `/mviz/meta` | the topic |
+| 14 | Unknown ROS type on a declared topic | the topic |
+| 15 | Catalog/stream ROS type mismatch on a topic | the topic |
+| 16 | Unreadable message (object snapshot, event, TopicList, data sample) | the message |
+| 17 | Event with invalid `payload_json` or `position_kind` | the payload / the position |
+
+Note: a position **kind or reference change between snapshots is NOT an
+error** — it is legal and produces one position segment per contiguous run
+(see [Virtual position topics](#virtual-position-topics)).
 | 16 | Event with invalid `payload_json` | the payload |
 
 ## Format guards
@@ -246,7 +271,7 @@ returns **HTTP 400** with the message. Object geometry travels as the
 topics[] (flat), objects[], parse_errors[]}` — **without series** (series
 arrive per topic as binary column envelopes). Each `objects[]` entry:
 `{id, label, parent, born, died, state, abstract, position_type,
-position_topic, position_t_start, position_t_end, geometry, topics: [paths],
+position_topic, position_t_start, position_t_end, position_segments[], geometry, topics: [paths],
 connections: {t, topics}}`. `GET /api/meta` returns `n_objects` / `n_topics` /
 `n_events` / `n_errors` (no `n_parts`). See the
 [Developer Guide](developer-guide.md#23-catalog-json) for a full example and

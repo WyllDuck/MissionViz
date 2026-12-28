@@ -1,4 +1,4 @@
-import { state, MODEL_SCALE, TERRAIN_URL, partColor, partDisplayColor, enuAxes, cssVar, findTopic, showHint, globePanes, positionTopic, findPart, sampleIndexAt, partAbsoluteQuat, eventKey, visibleEvents, saveLabelOff } from '../../state.js';
+import { state, MODEL_SCALE, TERRAIN_URL, partColor, partDisplayColor, enuAxes, cssVar, findTopic, showHint, globePanes, positionSegments, positionSegmentAt, positionRange, hasPosition, segmentTopic, findPart, sampleIndexAt, partAbsoluteQuat, eventKey, visibleEvents, saveLabelOff } from '../../state.js';
 import { arrowPath, diamondPoints, arrangeLabels, boxEdgeAnchor, labelBoxPoints, darkenColor, LABEL_SLANT } from '../../labelarrow.js';
 import { buildTFTree } from './tf_tree.js';
 import { applyEntityVisibility, setHoverPart, wireHover, selectionPoints, avgOf, anchorPos, followNow } from '../../selection.js';
@@ -21,8 +21,6 @@ function positionCartesian(topic, i) {
       : frame === 2 ? Cesium.Transforms.computeTemeToFixedMatrix : null;
     const matrix = convert ? convert.call(Cesium.Transforms, jd) : null;
     if (matrix) cartesian = Cesium.Matrix3.multiplyByVector(matrix, cartesian, new Cesium.Cartesian3());
-    else if (s.lat && s.lon && s.alt)
-      cartesian = Cesium.Cartesian3.fromDegrees(s.lon[i], s.lat[i], s.alt[i]);
   }
   return cartesian;
 }
@@ -241,7 +239,11 @@ function updateLabelOverlay(pane) {
 // honestly to identity in ECEF.
 function absolutePoseAt(partId, t) {
   const part = findPart(partId);
-  const pos = positionTopic(part);
+  // Only ephemeris segments supply an absolute pose; relative segments resolve
+  // through the TF graph (returning null here lets the graph reconstruct).
+  const seg = positionSegmentAt(part, t);
+  if (!seg || seg.kind !== "ephemeris") return null;
+  const pos = segmentTopic(part, seg);
   if (!pos?.series?.t?.length) return null;
   const i = positionIndexAt(pos, t);
   if (i < 0) return null;
@@ -271,12 +273,15 @@ function trackCartesians() {
   const all = [];
   for (const part of state.rec.parts) {
     if (part.id === "earth") continue;
-    const pos = positionTopic(part);
-    if (!pos?.series?.t?.length) continue;
-    const s = pos.series;
-    for (let k = 0; k < s.t.length; k++) {
-      if (s.t[k] < pos.t_start - 1e-6 || s.t[k] > pos.t_end + 1e-6) continue;
-      all.push(positionCartesian(pos, k));
+    for (const seg of positionSegments(part)) {
+      if (seg.kind !== "ephemeris") continue; // relative segments need the pane's TF graph
+      const pos = segmentTopic(part, seg);
+      if (!pos?.series?.t?.length) continue;
+      const s = pos.series;
+      for (let k = 0; k < s.t.length; k++) {
+        if (s.t[k] < seg.t0 - 1e-6 || s.t[k] > seg.t1 + 1e-6) continue;
+        all.push(positionCartesian(pos, k));
+      }
     }
   }
   return all;
@@ -561,29 +566,33 @@ function initGlobeView(container, pane) {
   pane.tfModel = buildTFTree(state.rec, absolutePoseAt);
   for (const part of state.rec.parts) {
     if (part.id === "earth") continue; // Earth is the globe itself
-    const pos = positionTopic(part);
-    // Schema-3 objects whose position is a RelativeState (position_type
-    // "relative_state", e.g. electronics_bay/antenna) have no absolute series:
-    // their virtual position topic is composed through the functional TF graph,
-    // so they still get a track, marker, model, and label like any object.
-    const rel = pos ? null
-      : part.topics.find((tp) => tp.intrinsic && tp.type === "relative_state" && tp.series?.t?.length);
-    const posTopic = pos || rel;
-    if (!posTopic?.series?.t?.length) continue;
-    const s = posTopic.series;
+    // Position segments: the kind / reference frame may change mid-recording.
+    // Ephemeris segments sample their own series (with per-sample frame
+    // conversion); relative segments are composed through the functional TF
+    // graph, so every object still gets a track, marker, model, and label.
+    const segs = positionSegments(part);
+    if (!segs.length) continue;
     const color = Cesium.Color.fromCssColorString(partColor(part.id));
     const prop = new Cesium.SampledPositionProperty();
     const positions = [];
     const trackData = []; // [t, position] pairs — kept for selection filtering
-    for (let k = 0; k < s.t.length; k++) {
-      const tk = s.t[k];
-      if (tk < posTopic.t_start - 1e-6 || tk > posTopic.t_end + 1e-6) continue;
-      const p = pos ? positionCartesian(pos, k) : tfGraphCartesian(pane, part.id, tk);
-      if (!p) continue;
-      positions.push(p);
-      trackData.push([tk, p]);
-      prop.addSample(Cesium.JulianDate.addSeconds(state.epoch, tk, new Cesium.JulianDate()), p);
+    for (const seg of segs) {
+      const segTopic = segmentTopic(part, seg);
+      const s = segTopic?.series;
+      if (!s?.t?.length) continue;
+      for (let k = 0; k < s.t.length; k++) {
+        const tk = s.t[k];
+        if (tk < seg.t0 - 1e-6 || tk > seg.t1 + 1e-6) continue;
+        const p = seg.kind === "ephemeris"
+          ? positionCartesian(segTopic, k)
+          : tfGraphCartesian(pane, part.id, tk);
+        if (!p) continue;
+        positions.push(p);
+        trackData.push([tk, p]);
+        prop.addSample(Cesium.JulianDate.addSeconds(state.epoch, tk, new Cesium.JulianDate()), p);
+      }
     }
+    trackData.sort((a, b) => a[0] - b[0]);
     if (!positions.length) continue;
     state.partProps[part.id] = prop;
     pane._fullTrack = pane._fullTrack || {};
@@ -1090,7 +1099,7 @@ function applyTrackColorBy(pane) {
 // follow a SPECIFIC object, optionally rigid in its body frame (turns with it),
 // optionally pointing at a second object, plus standalone fixed rotations
 function cameraHtml(p) {
-  const parts = state.rec.parts.filter((x) => x.id !== "earth" && positionTopic(x));
+  const parts = state.rec.parts.filter((x) => x.id !== "earth" && hasPosition(x));
   const mode = p.camMode || "follow";
   const rot = p.camRot || { on: false, h: 0, p: 0, r: 0 };
   const opts = (cur, emptyLabel) =>

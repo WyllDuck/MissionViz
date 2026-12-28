@@ -712,3 +712,75 @@ def test_watcher_detects_file_change(tmp_path):
         # the app reloaded the tmp file and serves the new revision
         meta = client.get("/api/meta").json()
         assert meta["name"] == "watched" and meta["n_topics"] == 2
+
+
+def _kind_switch_rec():
+    """Visiting vehicle: ephemeris cruise -> relative approach (station) ->
+    relative with a changed reference parent (tug) -> ephemeris departure."""
+    def eph(t, x):
+        return {"t": t, "state": 0, "geometry": None,
+                "position": {"type": "ephemeris", "position": [x, 0.0, 0.0],
+                             "frame": 1, "frame_id": "ecef", "object_id": "visiting_vehicle"}}
+    def rel(t, ref, z):
+        return {"t": t, "state": 0, "geometry": None,
+                "position": {"type": "relative", "reference_id": ref,
+                             "target_id": "visiting_vehicle", "frame_type": 1,
+                             "frame_id": f"{ref}_body", "position": [0.0, 0.0, z],
+                             "velocity": [0.0, 0.0, 0.0], "orientation": [1.0, 0.0, 0.0, 0.0]}}
+    return {
+        "name": "switch", "epoch": EPOCH, "duration_s": 100.0,
+        "events": [], "segments": [], "topics": [],
+        "objects": [
+            {"id": "station", "label": "Station", "parent": None,
+             "samples": [{"t": 0.0, "state": 0, "geometry": None,
+                          "position": {"type": "ephemeris", "position": [6.4e6, 0.0, 0.0],
+                                       "frame": 1, "frame_id": "ecef", "object_id": "station"}}]},
+            {"id": "tug", "label": "Tug", "parent": None,
+             "samples": [{"t": 0.0, "state": 0, "geometry": None,
+                          "position": {"type": "ephemeris", "position": [6.45e6, 0.0, 0.0],
+                                       "frame": 1, "frame_id": "ecef", "object_id": "tug"}}]},
+            {"id": "visiting_vehicle", "label": "Visiting vehicle", "parent": None,
+             "samples": [eph(0.0, 6.5e6), rel(40.0, "station", 100.0), rel(60.0, "station", 10.0),
+                         rel(70.0, "tug", 5.0), eph(90.0, 6.6e6)]},
+        ],
+    }
+
+
+def test_position_kind_switching_endpoints(tmp_path):
+    """Mid-recording position kind / reference changes are legal: the catalog
+    exposes one segment per contiguous run and each segment topic is served
+    over HTTP with its own message type. No parse errors are raised."""
+    bag = tmp_path / "switch.bag"
+    _write_bag_safe(bag, _kind_switch_rec())
+    with _recording_at(bag):
+        cat = get_catalog()
+        assert cat["parse_errors"] == []
+        vv = next(o for o in cat["objects"] if o["id"] == "visiting_vehicle")
+        segs = vv["position_segments"]
+        assert [s["kind"] for s in segs] == [
+            "ephemeris", "relative_state", "relative_state", "ephemeris"]
+        assert [s["topic"] for s in segs] == [
+            "/mviz/objects/visiting_vehicle/position",
+            "/mviz/objects/visiting_vehicle/position/2",
+            "/mviz/objects/visiting_vehicle/position/3",
+            "/mviz/objects/visiting_vehicle/position/4",
+        ]
+        assert segs[1]["reference_id"] == "station"
+        assert segs[2]["reference_id"] == "tug"
+        assert (segs[1]["t0"], segs[1]["t1"]) == (40.0, 60.0)
+        # single-value fields still describe the first segment
+        assert vv["position_type"] == "ephemeris"
+        assert vv["position_topic"] == "/mviz/objects/visiting_vehicle/position"
+        # every segment topic is served with its own message type
+        d, cols = get_window("mviz/objects/visiting_vehicle/position", t0=0.0, t1=100.0)
+        assert d["ros_type"] == "missionviz_msgs/EphemerisSample"
+        assert list(cols["x"]) == [6.5e6]
+        d, _ = get_window("mviz/objects/visiting_vehicle/position/2", t0=0.0, t1=100.0)
+        assert d["ros_type"] == "missionviz_msgs/RelativeState"
+        assert d["string_columns"]["reference_id"] == ["station", "station"]
+        d, _ = get_window("mviz/objects/visiting_vehicle/position/3", t0=0.0, t1=100.0)
+        assert d["ros_type"] == "missionviz_msgs/RelativeState"
+        assert d["string_columns"]["reference_id"] == ["tug"]
+        d, cols = get_window("mviz/objects/visiting_vehicle/position/4", t0=0.0, t1=100.0)
+        assert d["ros_type"] == "missionviz_msgs/EphemerisSample"
+        assert list(cols["x"]) == [6.6e6]
