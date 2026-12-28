@@ -1,4 +1,4 @@
-import { state, MODEL_SCALE, TERRAIN_URL, partColor, partDisplayColor, enuAxes, cssVar, findTopic, showHint, globePanes, positionTopic, findPart, sampleIndexAt, partTFQuat, eventKey, visibleEvents, saveLabelOff } from '../../state.js';
+import { state, MODEL_SCALE, TERRAIN_URL, partColor, partDisplayColor, enuAxes, cssVar, findTopic, showHint, globePanes, positionTopic, findPart, sampleIndexAt, partTFQuat, partAbsoluteQuat, eventKey, visibleEvents, saveLabelOff } from '../../state.js';
 import { arrowPath, diamondPoints, arrangeLabels, boxEdgeAnchor, labelBoxPoints, darkenColor, LABEL_SLANT } from '../../labelarrow.js';
 import { buildTFTree } from './tf_tree.js';
 import { applyEntityVisibility, setHoverPart, wireHover, selectionPoints, avgOf, anchorPos, followNow } from '../../selection.js';
@@ -239,8 +239,10 @@ function updateLabelOverlay(pane) {
 }
 
 // Injected into the pure TF graph. Positions are ECEF metres and orientations
-// are ECEF [w,x,y,z]. Legacy body-in-ENU quaternions are composed with ENU;
-// new root frames without attitude data default honestly to identity in ECEF.
+// are ECEF [w,x,y,z]. Intrinsic snapshot attitude (EphemerisSample.orientation)
+// is already absolute and wins; legacy body-in-ENU quaternions are composed
+// with ENU; new root frames without attitude data default honestly to
+// identity in ECEF.
 function absolutePoseAt(partId, t) {
   const part = findPart(partId);
   const pos = positionTopic(part);
@@ -248,9 +250,12 @@ function absolutePoseAt(partId, t) {
   const i = positionIndexAt(pos, t);
   if (i < 0) return null;
   const cartesian = positionCartesian(pos, i);
+  const intrinsicQ = partAbsoluteQuat(partId, t);
   const legacyQ = partTFQuat(partId, t);
   let q;
-  if (legacyQ) {
+  if (intrinsicQ) {
+    q = intrinsicQ; // already absolute ECEF (body frame relative to `frame`)
+  } else if (legacyQ) {
     const enuQ = Cesium.Transforms.headingPitchRollQuaternion(cartesian, new Cesium.HeadingPitchRoll(0, 0, 0));
     q = Cesium.Quaternion.multiply(enuQ, legacyQ, new Cesium.Quaternion());
   } else if (pos.type === "position_lla") {
@@ -626,9 +631,10 @@ function initGlobeView(container, pane) {
 
     // ---- 3D model from the object's Marker geometry (schema 3.0) ----
     // Position = the object's position topic (virtual /mviz/objects/<id>/position,
-    // served from the /mviz/objects snapshots). Orientation = ENU frame at the
-    // object composed with its attitude (quaternion) topic, so the model really
-    // pitches/turns with the data.
+    // served from the /mviz/objects snapshots). Orientation = the intrinsic
+    // snapshot attitude (EphemerisSample.orientation, absolute ECEF) when
+    // present, else the ENU frame at the object composed with its attitude
+    // (quaternion) topic, so the model really pitches/turns with the data.
     const tfTopic = part.topics.find((tp) => tp.type === "quaternion" && tp.series?.q?.length);
     const tfQuatAt = (time) => {
       if (!tfTopic) return null;
@@ -653,6 +659,10 @@ function initGlobeView(container, pane) {
         const q = tfPose.orientation; // [w,x,y,z] -> Cesium (x,y,z,w)
         return new Cesium.Quaternion(q[1], q[2], q[3], q[0]);
       }
+      // Intrinsic snapshot attitude (absolute ECEF) wins over the legacy
+      // ENU∘attitude-topic composition.
+      const intrinsicQ = partAbsoluteQuat(part.id, tt);
+      if (intrinsicQ) return intrinsicQ;
       const enuQ = Cesium.Transforms.headingPitchRollQuaternion(p, new Cesium.HeadingPitchRoll(0, 0, 0));
       const q = tfQuatAt(time);
       return q ? Cesium.Quaternion.multiply(enuQ, q, new Cesium.Quaternion()) : enuQ;

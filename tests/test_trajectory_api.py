@@ -26,7 +26,9 @@ EPOCH = "2026-01-01T00:00:00Z"
 EPHEMERIS = "missionviz_msgs/EphemerisSample"
 RELATIVE = "missionviz_msgs/RelativeState"
 EPHEMERIS_NUMERIC = (
-    "t", "x", "y", "z", "vx", "vy", "vz", "ax", "ay", "az", "frame", "time_system",
+    "t", "x", "y", "z", "vx", "vy", "vz", "ax", "ay", "az",
+    "qw", "qx", "qy", "qz", "wx", "wy", "wz",
+    *(f"cov{i}" for i in range(36)), "frame", "time_system",
 )
 EPHEMERIS_STRINGS = ("frame_id", "center_body", "propagator", "object_id")
 RELATIVE_NUMERIC = (
@@ -115,7 +117,9 @@ def test_message_schema_registration_and_kind_mappings():
     typestore = get_typestore()
     expected_fields = {
         EPHEMERIS: [
-            "header", "position", "velocity", "acceleration", "frame", "time_system",
+            "header", "position", "velocity", "acceleration",
+            "orientation", "angular_velocity", "covariance",
+            "frame", "time_system",
             "center_body", "propagator", "object_id",
         ],
         RELATIVE: [
@@ -212,6 +216,9 @@ def test_ephemeris_nested_writer_broadcast_defaults_window_and_codec(tmp_path):
         assert np.array_equal([msg.position.x, msg.position.y, msg.position.z], position[i])
         assert np.array_equal([msg.velocity.x, msg.velocity.y, msg.velocity.z], velocity[i])
         assert (msg.acceleration.x, msg.acceleration.y, msg.acceleration.z) == (0.0, 0.0, 0.0)
+        # orientation is omitted too: identity quaternion, not the zero quaternion
+        assert (msg.orientation.x, msg.orientation.y,
+                msg.orientation.z, msg.orientation.w) == (0.0, 0.0, 0.0, 1.0)
         assert msg.frame == 2
         assert msg.time_system == [0, 1, 2, 0, 1][i]
         assert msg.center_body == "Earth"

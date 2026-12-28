@@ -310,7 +310,9 @@ catalog/series model; display sites render `topicLabel()`/`refLabel()`.
   SPHERE→ellipsoid, CYLINDER→cylinder, MESH_RESOURCE→Cesium model (glTF/GLB only; STL/DAE
   addresses are stored but need external conversion), dimensions = marker.scale ×
   `MODEL_SCALE=100` display exaggeration, marker pose offset in the body frame, marker color
-  unless the user overrode the object color), orientation = ENU ∘ attitude quaternion topic,
+  unless the user overrode the object color), orientation = intrinsic snapshot attitude
+  (EphemerisSample.orientation, absolute ECEF — `partAbsoluteQuat` in state.js) when present,
+  else ENU ∘ attitude quaternion topic (legacy fallback),
   invisible fat hit-polyline for hover (`_isHit`). Objects whose position is a
   RelativeState (position_type `relative_state`, e.g. electronics_bay/antenna) are
   drawn through the functional TF graph (`tfGraphCartesian`: parent pose ∘ relative
@@ -403,9 +405,17 @@ explicit effective Light/Dark override and therefore leaves System mode.
   `fromDegrees(0, 0, 2.5e7)` (`frameGlobe`).
 - NED widget must use the camera `viewMatrix` rotation (projecting the camera position returns null).
 - Quaternion topics have `series.q`, not `series.v` — handle in `topicValueAt`/renderers/dtype.
-  Schema-2 ephemerides use `series.position/velocity/acceleration`; RelativeState uses
-  `series.orientation` ([w,x,y,z]) plus local `position` and string IDs. `positionTopic()` prefers
-  ephemeris with legacy NavSatFix fallback; do not assume every position topic is `position_lla`.
+  Ephemerides use `series.position/velocity/acceleration` **plus `series.orientation` ([w,x,y,z]
+  rows, body frame relative to the ephemeris `frame`), `series.angular_velocity` and
+  `series.covariance` (N×36)** — EphemerisSample mirrors RelativeState's attitude fields;
+  RelativeState uses `series.orientation` ([w,x,y,z]) plus local `position` and string IDs.
+  `positionTopic()` prefers ephemeris with legacy NavSatFix fallback; do not assume every
+  position topic is `position_lla`. Globe attitude: `partAbsoluteQuat` (state.js) samples the
+  intrinsic ephemeris orientation (converting ICRF/TEME to ECEF) and wins over the legacy
+  ENU∘`/attitude/<id>` composition (`partTFQuat`); relative objects stay on the TF graph.
+- **EphemerisSample md5 changed** when the attitude fields were added: bags written before
+  that change fail to deserialize ephemeris messages — regenerate them with the current
+  generator (the demo + notebook bags are regenerated and committed).
 - TF graph poses are ECEF `[x,y,z]` + `[w,x,y,z]`. Absolute position wins when available; relative
   translation is used for TF-only frames. Link-kill events affect `edgeActive`, not measurement sampling.
 - Timeline wheel handler must return early over `.tl-label` so the list scrolls natively.

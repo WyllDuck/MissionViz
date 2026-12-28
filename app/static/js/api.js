@@ -151,11 +151,18 @@ function normalizeComplexSeries(rosType, cols, epoch) {
     cols.position = vectorRows(cols.x, cols.y, cols.z);
     cols.velocity = vectorRows(cols.vx, cols.vy, cols.vz);
     cols.acceleration = vectorRows(cols.ax, cols.ay, cols.az);
+    cols.orientation = quaternionRows(cols.qw, cols.qx, cols.qy, cols.qz);
+    cols.angular_velocity = vectorRows(cols.wx, cols.wy, cols.wz);
+    cols.covariance = Array.from({ length: n }, (_, i) =>
+      Array.from({ length: 36 }, (_, j) => cols[`cov${j}`]?.[i] ?? 0));
     cols.frame = metadataArray(cols.frame, n, 1);
     cols.time_system = metadataArray(cols.time_system, n, 0);
     for (const key of ["frame_id", "center_body", "propagator", "object_id"])
       cols[key] = metadataArray(cols[key], n, "");
-    for (const key of ["x", "y", "z", "vx", "vy", "vz", "ax", "ay", "az"]) delete cols[key];
+    for (const key of ["x", "y", "z", "vx", "vy", "vz", "ax", "ay", "az",
+      "qw", "qx", "qy", "qz", "wx", "wy", "wz",
+      ...Array.from({ length: 36 }, (_, j) => `cov${j}`)])
+      delete cols[key];
     deriveEphemerisLla(cols, epoch);
   } else if (rosType === "missionviz_msgs/RelativeState") {
     cols.position = vectorRows(cols.px, cols.py, cols.pz);

@@ -1,4 +1,4 @@
-import { state, globePanes, findPart, partColor, brighten, partTFQuat, positionTopic } from './state.js';
+import { state, globePanes, findPart, partColor, brighten, partTFQuat, partAbsoluteQuat, positionTopic } from './state.js';
 import { frameAllTracks, geometrySize } from './plotting_tools/mapview/view3d.js';
 import { renderProperties } from './settings.js';
 import { hprToLocal, localToHpr, clampRange } from './cammath.js';
@@ -283,11 +283,18 @@ function applyCamera(pane) {
       const R = Cesium.Matrix3.fromQuaternion(new Cesium.Quaternion(q[1], q[2], q[3], q[0]), new Cesium.Matrix3());
       F = Cesium.Matrix4.fromRotationTranslation(R, pos);
     } else {
-      const q = partTFQuat(anchor, t);
+      // Intrinsic snapshot attitude is already absolute ECEF; the legacy
+      // attitude topic is body-in-ENU and composes with the ENU frame.
+      const intrinsicQ = partAbsoluteQuat(anchor, t);
+      const q = intrinsicQ || partTFQuat(anchor, t);
       if (q) {
         const R = Cesium.Matrix3.fromQuaternion(q, new Cesium.Matrix3());
-        const Rf = Cesium.Matrix4.getRotation(F, new Cesium.Matrix3());
-        F = Cesium.Matrix4.fromRotationTranslation(Cesium.Matrix3.multiply(Rf, R, new Cesium.Matrix3()), pos);
+        if (intrinsicQ) {
+          F = Cesium.Matrix4.fromRotationTranslation(R, pos);
+        } else {
+          const Rf = Cesium.Matrix4.getRotation(F, new Cesium.Matrix3());
+          F = Cesium.Matrix4.fromRotationTranslation(Cesium.Matrix3.multiply(Rf, R, new Cesium.Matrix3()), pos);
+        }
       }
     }
   }

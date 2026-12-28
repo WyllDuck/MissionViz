@@ -438,9 +438,49 @@ function partTFQuat(partId, t) {
   return new Cesium.Quaternion(q[1], q[2], q[3], q[0]);
 }
 
+// Absolute body attitude (ECEF quaternion) at time t from the object's
+// INTRINSIC ephemeris attitude — EphemerisSample.orientation carried by the
+// snapshots (virtual /mviz/objects/<id>/position series): body frame relative
+// to the ephemeris `frame`, converted to ECEF for ICRF/TEME with the same
+// time-dependent Earth-orientation matrices used for positions. Sampled with
+// the same clamp-to-lifetime + nearest-sample convention as partTFQuat.
+// null when the object has no intrinsic attitude — callers then fall back to
+// their legacy ENU∘attitude-topic path. Relative-position objects are
+// excluded: their RelativeState orientation lives in the parent frame, and
+// the TF graph supplies their absolute attitude.
+function partAbsoluteQuat(partId, t) {
+  const part = findPart(partId);
+  const pos = part && positionTopic(part);
+  if (!pos || pos.type !== "ephemeris" || !pos.series ||
+      !pos.series.orientation || !pos.series.orientation.length) return null;
+  const s = pos.series;
+  const arr = s.t;
+  const tc = Math.max(pos.t_start ?? arr[0], Math.min(pos.t_end ?? arr[arr.length - 1], t));
+  let lo = 0, hi = arr.length - 1;
+  while (hi - lo > 1) {
+    const m = (lo + hi) >> 1;
+    if (arr[m] <= tc) lo = m; else hi = m;
+  }
+  const i = Math.abs(arr[lo] - tc) <= Math.abs(arr[hi] - tc) ? lo : hi;
+  const row = s.orientation[i]; // [w,x,y,z] -> Cesium (x,y,z,w)
+  let q = new Cesium.Quaternion(row[1], row[2], row[3], row[0]);
+  const frame = Number(s.frame ? s.frame[i] : 1);
+  if (frame === 0 || frame === 2) {
+    const jd = Cesium.JulianDate.addSeconds(state.epoch, arr[i], new Cesium.JulianDate());
+    const conv = frame === 0 ? Cesium.Transforms.computeIcrfToFixedMatrix
+      : Cesium.Transforms.computeTemeToFixedMatrix;
+    const m = conv ? conv.call(Cesium.Transforms, jd) : null;
+    if (m) {
+      const qm = Cesium.Quaternion.fromRotationMatrix(m, new Cesium.Quaternion());
+      q = Cesium.Quaternion.multiply(qm, q, new Cesium.Quaternion());
+    }
+  }
+  return Cesium.Quaternion.normalize(q, new Cesium.Quaternion());
+}
+
 
 export function saveLabelOff() {
   localStorage.setItem("mviz-labeloff", JSON.stringify(state.labelOff));
 }
 
-export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, matrixSampleAt, matrixInline, globePanes, curTab, findPart, findTopic, topicLabel, topicRefLabel, refLabel, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, partDisplayColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partTFQuat, isPositionTopic, positionTopic, eventKey, visibleEvents, subscriptionIndexAt, activeTopicPaths };
+export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, matrixSampleAt, matrixInline, globePanes, curTab, findPart, findTopic, topicLabel, topicRefLabel, refLabel, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, partDisplayColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partTFQuat, partAbsoluteQuat, isPositionTopic, positionTopic, eventKey, visibleEvents, subscriptionIndexAt, activeTopicPaths };

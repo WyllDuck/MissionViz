@@ -289,6 +289,13 @@ def test_virtual_position_window_binary():
     assert h["count"] == len(t) == 6001  # deterministic 1 Hz snapshot grid over 6000 s
     assert t[0] == 0.0 and abs(t[-1] - 6000.0) < 1e-6
     assert {"x", "y", "z", "vx", "vy", "vz"} <= set(cols)  # ECEF Cartesian state
+    # EphemerisSample attitude (full RelativeState mirror): quaternion
+    # (w-first on the wire), angular velocity, 36 covariance columns
+    assert {"qw", "qx", "qy", "qz", "wx", "wy", "wz"} <= set(cols)
+    assert {f"cov{i}" for i in range(36)} <= set(cols)
+    q = np.stack([cols["qw"], cols["qx"], cols["qy"], cols["qz"]], axis=1)
+    assert np.allclose(np.linalg.norm(q, axis=1), 1.0, atol=1e-6)  # unit quaternions
+    assert not np.allclose(q[0], [1.0, 0.0, 0.0, 0.0])  # real attitude, not identity
     # decimation: max_points caps the served count
     h2, cols2 = get_window("mviz/objects/vehicle/position", max_points=500)
     assert h2["count"] == len(cols2["t"]) == 500
@@ -299,6 +306,20 @@ def test_virtual_position_window_binary():
     # ETag / immutable caching headers are set
     r = client.get("/api/topics/mviz/objects/vehicle/position", params={"max_points": 100})
     assert r.headers.get("etag") and "immutable" in r.headers.get("cache-control", "")
+
+
+def test_ephemeris_data_topic_attitude():
+    # the /ephemeris/<id> data topics carry the same attitude fields
+    h, cols = get_window("ephemeris/vehicle")
+    assert h["ros_type"] == "missionviz_msgs/EphemerisSample"
+    assert {"qw", "qx", "qy", "qz", "wx", "wy", "wz"} <= set(cols)
+    assert {f"cov{i}" for i in range(36)} <= set(cols)
+    q = np.stack([cols["qw"], cols["qx"], cols["qy"], cols["qz"]], axis=1)
+    assert np.allclose(np.linalg.norm(q, axis=1), 1.0, atol=1e-6)
+    # snapshot (virtual) and data-topic attitude agree at t=0
+    _, vcols = get_window("mviz/objects/vehicle/position", t0=0.0, t1=0.0)
+    assert cols["qw"][0] == pytest.approx(vcols["qw"][0], abs=1e-6)
+    assert cols["qz"][0] == pytest.approx(vcols["qz"][0], abs=1e-6)
 
 
 def test_attitude_quaternion_topic():
@@ -498,6 +519,7 @@ def test_event_positions_in_catalog(tmp_path):
         evs = {e["name"]: e for e in rec.events}
         assert "position" not in evs["plain"]
         assert evs["eph"]["position"] == {"type": "ephemeris", "position": [1.0, 2.0, 3.0],
+                                          "orientation": [1.0, 0.0, 0.0, 0.0],
                                           "frame": 1, "time_system": 0,
                                           "center_body": "EARTH", "frame_id": "ecef"}
         assert evs["rel"]["position"]["type"] == "relative"

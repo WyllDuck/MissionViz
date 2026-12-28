@@ -107,7 +107,7 @@ def test_checkbox_theme_contract():
 
 def test_js_module_exports():
     expected = {
-        "state.js": ["state", "topicKey", "allTopicKeys", "splitTopicKey", "sampleIndexAt", "topicValueAt", "curTab", "positionTopic", "isPositionTopic", "subscriptionIndexAt", "activeTopicPaths"],
+        "state.js": ["state", "topicKey", "allTopicKeys", "splitTopicKey", "sampleIndexAt", "topicValueAt", "curTab", "positionTopic", "isPositionTopic", "subscriptionIndexAt", "activeTopicPaths", "partAbsoluteQuat"],
         "timebar.js": ["buildTimeline", "renderTimelineRows", "selectTopic", "toggleTopicCircle",
                        "updateTopicSelClasses", "applyTopicFilter", "prevMarker", "nextMarker", "toggleCompact",
                        "renderTimeProps", "renderPartProps", "renderTopicProps", "updateSubscriptionRows"],
@@ -362,6 +362,10 @@ def test_camera_follow_contract():
     # follow entity tracks the anchor object (explicit attach pick or selection)
     v3 = read(JS / "plotting_tools" / "mapview" / "view3d.js")
     assert "anchorPos(pane, t)" in v3
+    # intrinsic snapshot attitude (EphemerisSample.orientation) is preferred
+    # over the legacy ENU∘attitude-topic path in globe + camera attach
+    assert "function partAbsoluteQuat" in st and "partAbsoluteQuat" in st.split("export {")[1]
+    assert "partAbsoluteQuat" in v3 and "partAbsoluteQuat" in sel
     # camera settings UI in the globe pane's props + ATC button in pane-tools
     for hook in ["cam-mode", "cam-attach", "cam-lookat", "cam-rot-on", "cam-rot-h"]:
         assert hook in v3, f"view3d.js camera props missing {hook}"

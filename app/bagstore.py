@@ -73,7 +73,9 @@ NUMERIC_COLUMNS = {
     "std_msgs/String": ("t", "v"),  # legacy String windows are plain JSON
     MATRIX_ROS_TYPE: ("t", "v", "row_labels", "column_labels"),  # ragged JSON columns
     EPHEMERIS_ROS_TYPE: (
-        "t", "x", "y", "z", "vx", "vy", "vz", "ax", "ay", "az", "frame", "time_system",
+        "t", "x", "y", "z", "vx", "vy", "vz", "ax", "ay", "az",
+        "qw", "qx", "qy", "qz", "wx", "wy", "wz",
+        *(f"cov{i}" for i in range(36)), "frame", "time_system",
     ),
     RELATIVE_STATE_ROS_TYPE: (
         "t", "px", "py", "pz", "vx", "vy", "vz", "qw", "qx", "qy", "qz", "wx", "wy", "wz",
@@ -114,9 +116,11 @@ def _event_position(m) -> dict | None:
     kind = int(getattr(m, "position_kind", 0) or 0)
     if kind == POSITION_EPHEMERIS:
         e = m.ephemeris
+        q = e.orientation
         return {
             "type": "ephemeris",
             "position": [float(e.position.x), float(e.position.y), float(e.position.z)],
+            "orientation": [float(q.w), float(q.x), float(q.y), float(q.z)],
             "frame": int(e.frame), "time_system": int(e.time_system),
             "center_body": e.center_body, "frame_id": e.header.frame_id,
         }
@@ -349,6 +353,13 @@ class BagRecording:
                 cols[name].append(float(value))
             for name, value in zip(("ax", "ay", "az"), (e.acceleration.x, e.acceleration.y, e.acceleration.z)):
                 cols[name].append(float(value))
+            q = e.orientation  # ROS order (x,y,z,w) -> wire order (w,x,y,z)
+            for name, value in zip(("qw", "qx", "qy", "qz"), (q.w, q.x, q.y, q.z)):
+                cols[name].append(float(value))
+            for name, value in zip(("wx", "wy", "wz"), e.angular_velocity):
+                cols[name].append(float(value))
+            for i, value in enumerate(e.covariance):
+                cols[f"cov{i}"].append(float(value))
             cols["frame"].append(int(e.frame))
             cols["time_system"].append(int(e.time_system))
             cols["frame_id"].append(e.header.frame_id)
@@ -637,6 +648,13 @@ class BagRecording:
                         cols[name].append(value)
                     for name, value in zip(("ax", "ay", "az"), (m.acceleration.x, m.acceleration.y, m.acceleration.z)):
                         cols[name].append(value)
+                    q = m.orientation  # ROS order (x,y,z,w) -> wire order (w,x,y,z)
+                    for name, value in zip(("qw", "qx", "qy", "qz"), (q.w, q.x, q.y, q.z)):
+                        cols[name].append(value)
+                    for name, value in zip(("wx", "wy", "wz"), m.angular_velocity):
+                        cols[name].append(value)
+                    for i, value in enumerate(m.covariance):
+                        cols[f"cov{i}"].append(value)
                     cols["frame"].append(m.frame)
                     cols["time_system"].append(m.time_system)
                     cols["frame_id"].append(m.header.frame_id)
