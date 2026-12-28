@@ -107,10 +107,10 @@ def test_checkbox_theme_contract():
 
 def test_js_module_exports():
     expected = {
-        "state.js": ["state", "topicKey", "allTopicKeys", "splitTopicKey", "sampleIndexAt", "topicValueAt", "curTab", "positionTopic", "isPositionTopic"],
+        "state.js": ["state", "topicKey", "allTopicKeys", "splitTopicKey", "sampleIndexAt", "topicValueAt", "curTab", "positionTopic", "isPositionTopic", "subscriptionIndexAt", "activeTopicPaths"],
         "timebar.js": ["buildTimeline", "renderTimelineRows", "selectTopic", "toggleTopicCircle",
                        "updateTopicSelClasses", "applyTopicFilter", "prevMarker", "nextMarker", "toggleCompact",
-                       "renderTimeProps", "renderPartProps", "renderTopicProps"],
+                       "renderTimeProps", "renderPartProps", "renderTopicProps", "updateSubscriptionRows"],
         "tabs.js": ["renderTabbar", "addTab", "switchTab", "closeTab", "saveTabs", "loadTabs",
                     "saveViewConfig", "loadViewConfig", "wireViewConfigInput", "toYaml", "renderTabProps"],
         "exportpane.js": ["exportPane", "paneRows"],
@@ -188,6 +188,12 @@ def test_timebar_dom_hooks():
     # toolbar wires the top-bar skip buttons to prevMarker/nextMarker
     tb = read(JS / "toolbar.js")
     assert "btn-skip-prev" in tb and "btn-skip-next" in tb and "prevMarker" in tb and "nextMarker" in tb
+    # time-varying subscriptions: rows outside the active list at the playhead
+    # are dimmed (sub-off), driven from the clock tick and seeks
+    assert "updateSubscriptionRows" in src and "sub-off" in src
+    assert "sub-off" in read(STATIC / "style.css")
+    clk = read(JS / "clock.js")
+    assert clk.count("updateSubscriptionRows") >= 3  # import + onTick + seek
 
 
 def test_tabs_and_panes_hooks():

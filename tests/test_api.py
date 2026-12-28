@@ -197,6 +197,69 @@ def test_catalog_structure():
     assert kick["position_type"] == "ephemeris"
 
 
+def test_time_varying_subscriptions_in_demo():
+    """The demo recording exercises genuine subscription changes: every change
+    is a new full-list TopicList record on /mviz/objects/<id>/topics."""
+    d = get_catalog()
+    objs = {o["id"]: o for o in d["objects"]}
+
+    # every object: records are time-ordered, never identical consecutively
+    for o in d["objects"]:
+        conn = o["connections"]
+        assert len(conn["t"]) == len(conn["topics"]) and conn["t"]
+        assert all(b >= a for a, b in zip(conn["t"], conn["t"][1:]))
+        assert all(a != b for a, b in zip(conn["topics"], conn["topics"][1:]))
+
+    # booster: thrust dropped at MECO-1 (150), everything gone at impact (481)
+    booster = objs["booster"]["connections"]
+    assert booster["t"] == [0.0, 150.0, 481.0]
+    assert "/propulsion/booster/thrust" in booster["topics"][0]
+    assert "/propulsion/booster/thrust" not in booster["topics"][1]
+    assert booster["topics"][2] == []
+    # the union still lists every path ever connected (timeline rows)
+    assert len(objs["booster"]["topics"]) == 5
+
+    # satellite: no record before separation — first list at T+520
+    assert objs["satellite"]["connections"]["t"] == [520.0]
+    # antenna: status channel joins at fairing-separation (200)
+    antenna = objs["antenna"]["connections"]
+    assert antenna["t"] == [0.0, 200.0]
+    assert antenna["topics"][0] == ["/attitude/antenna"]
+    assert "/status/antenna/status" in antenna["topics"][1]
+    # vehicle: stage-2 thrust dropped at MECO-2 (450)
+    vehicle = objs["vehicle"]["connections"]
+    assert vehicle["t"] == [0.0, 450.0]
+    assert "/propulsion/vehicle/thrust" not in vehicle["topics"][1]
+    # fairings: empty list at impact (431.5)
+    for oid in ("fairing_a", "fairing_b"):
+        conn = objs[oid]["connections"]
+        assert conn["t"] == [0.0, 431.5] and conn["topics"][-1] == []
+    # abstract electrical grid gains the satellite battery channel at separation
+    grid = objs["electrical_grid"]["connections"]
+    assert grid["t"] == [0.0, 520.0]
+    assert "/payload/satellite/battery_voltage" not in grid["topics"][0]
+    assert "/payload/satellite/battery_voltage" in grid["topics"][1]
+
+
+def test_subscription_history_roundtrip(tmp_path):
+    """Arbitrary full-list histories (late first record, empty list) survive
+    the write/read round trip and the union is still exposed per object."""
+    rec = _mini_rec(extra_topic=True)
+    obj = rec["objects"][0]
+    obj["connections"] = {
+        "t": [2.0, 5.0, 8.0],
+        "topics": [["/status/v/alt", "/status/v/speed"], ["/status/v/speed"], []],
+    }
+    bag = BagRecording(_write_bag_safe(tmp_path / "subs.bag", rec))
+    cat = bag.catalog
+    assert cat["parse_errors"] == []
+    o = next(o for o in cat["objects"] if o["id"] == "v")
+    assert o["connections"]["t"] == [2.0, 5.0, 8.0]
+    assert o["connections"]["topics"] == [
+        ["/status/v/alt", "/status/v/speed"], ["/status/v/speed"], []]
+    assert set(o["topics"]) == {"/status/v/alt", "/status/v/speed"}  # union
+
+
 def test_meta_endpoint():
     r = client.get("/api/meta")
     assert r.status_code == 200

@@ -2,7 +2,7 @@ import { state, globePanes, findTopic, topicKey, topicValueAt, topicValueLines, 
 import { updateInfoLayers, drawNED, updateLabelOverlay } from './plotting_tools/mapview/view3d.js';
 import { updatePinnedValues, toggleSidebar } from './settings.js';
 import { followTick, followNow } from './selection.js';
-import { updatePlayhead, setTView } from './timebar.js';
+import { updatePlayhead, setTView, updateSubscriptionRows } from './timebar.js';
 import { rebuildPlotData } from './plotting_tools/plot2d/plot2d.js';
 import { clampSeekTime, stableCenteredView, centerThrottleDue } from './timeline_map.js';
 function applyClockConfig() {
@@ -103,6 +103,7 @@ function onTick(clock) {
   updateHud(t);
 
   updatePlayhead(t);
+  updateSubscriptionRows(t); // dim topic rows outside the active subscription list
   updatePinnedValues(t);
   followTick();
   for (const p of state.panes) {
@@ -128,6 +129,7 @@ function seek(t) {
   if (!liveGlobes.length && state.master?.clock) state.master.clock.currentTime = jd;
   updateHud(t);
   updatePlayhead(t);
+  updateSubscriptionRows(t);
   updatePinnedValues(t);
   followNow();
   for (const p of state.panes) {

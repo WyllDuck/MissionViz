@@ -272,6 +272,29 @@ function findTopic(partId, name) {
   const p = findPart(partId);
   return p && p.topics.find((t) => t.name === name);
 }
+// Time-varying subscriptions (/mviz/objects/<id>/topics): the catalog carries
+// one FULL topic-path list per recorded change (part.connections = {t, topics}).
+// Returns the index of the active record at time t (-1 = before the first
+// record, i.e. no subscriptions), or -2 when the part has no subscription
+// history at all (everything always active — older/hand-written catalogs).
+function subscriptionIndexAt(part, t) {
+  const conn = part.connections;
+  if (!conn || !conn.t || !conn.t.length) return -2;
+  // Latest record at or before t (records are normally time-ordered; scan
+  // fully so a hand-written unsorted history still resolves deterministically:
+  // largest record time wins, later index breaks ties).
+  let idx = -1;
+  for (let i = 0; i < conn.t.length; i++) {
+    if (conn.t[i] <= t && (idx === -1 || conn.t[i] >= conn.t[idx])) idx = i;
+  }
+  return idx;
+}
+// The active subscription path set at time t; null when there is no history.
+function activeTopicPaths(part, t) {
+  const idx = subscriptionIndexAt(part, t);
+  if (idx === -2) return null;
+  return new Set(idx >= 0 ? part.connections.topics[idx] : []);
+}
 // Display name of a topic entry: the short label when the adapter provided one
 // (topic.name is the full path identity in schema 3.0), else the name itself.
 function topicLabel(t) {
@@ -420,4 +443,4 @@ export function saveLabelOff() {
   localStorage.setItem("mviz-labeloff", JSON.stringify(state.labelOff));
 }
 
-export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, matrixSampleAt, matrixInline, globePanes, curTab, findPart, findTopic, topicLabel, topicRefLabel, refLabel, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, partDisplayColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partTFQuat, isPositionTopic, positionTopic, eventKey, visibleEvents };
+export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, matrixSampleAt, matrixInline, globePanes, curTab, findPart, findTopic, topicLabel, topicRefLabel, refLabel, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, partDisplayColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partTFQuat, isPositionTopic, positionTopic, eventKey, visibleEvents, subscriptionIndexAt, activeTopicPaths };

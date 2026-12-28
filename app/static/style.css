@@ -1518,6 +1518,22 @@ input[type="checkbox"]:disabled {
   background: var(--panel2);
 }
 
+/* time-varying subscriptions: topic not in the object's active list at the
+   playhead (latest full-list record on /mviz/objects/<id>/topics) — dimmed,
+   still visible/clickable so the layout stays stable during playback */
+.tl-row.topic.sub-off .tl-label {
+  opacity: 0.38;
+}
+
+.tl-row.topic.sub-off .tl-lane {
+  opacity: 0.22;
+}
+
+.tl-row.topic.sub-off .tname {
+  text-decoration: line-through;
+  text-decoration-color: var(--line);
+}
+
 .const-tag {
   margin-left: 6px; /* units take the right edge (margin-left:auto) */
   font-size: 9px;

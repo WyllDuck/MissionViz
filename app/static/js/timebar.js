@@ -1,4 +1,4 @@
-import { state, curTab, partColor, topicColor, topicKey, allTopicKeys, splitTopicKey, topicUnitsStr, topicValueAt, findPart, findTopic, topicLabel, SHAPES, shapeSVG, globePanes, hexToRgba, PALETTE, topicDtype, typeIcon, isPositionTopic } from './state.js';
+import { state, curTab, partColor, topicColor, topicKey, allTopicKeys, splitTopicKey, topicUnitsStr, topicValueAt, findPart, findTopic, topicLabel, SHAPES, shapeSVG, globePanes, hexToRgba, PALETTE, topicDtype, typeIcon, isPositionTopic, subscriptionIndexAt } from './state.js';
 import { onPartClick, selectOnly, zoomToSelection, setPartVisible, setTrace, refreshSelectionClasses, updateGlobeSelection, setHoverPart } from './selection.js';
 import { showCtx, topicInfoLines, partInfoLines } from './ctxmenu.js';
 import { togglePin, setInspector, saveOverride, propRow, renderPinned } from './settings.js';
@@ -567,8 +567,39 @@ function renderCompactMarkers(lane, laneW) {
   }
 }
 
+// Time-varying subscriptions: topic rows whose path is NOT in the object's
+// active list at the playhead are dimmed (sub-off). The active list is the
+// latest full-list record at or before t on /mviz/objects/<id>/topics; before
+// the first record the object has no subscriptions. DOM work only happens
+// when a part's active record index changes (playback crosses a change time).
+const subIdx = new Map(); // partId -> last applied record index
+function updateSubscriptionRows(t) {
+  const rec = state.rec;
+  if (!rec) return;
+  const tl = document.getElementById("timeline");
+  if (!tl) return;
+  for (const part of rec.parts) {
+    const idx = subscriptionIndexAt(part, t);
+    if (idx === -2 || subIdx.get(part.id) === idx) continue; // no history / unchanged
+    subIdx.set(part.id, idx);
+    const active = new Set(idx >= 0 ? part.connections.topics[idx] : []);
+    for (const r of tl.querySelectorAll(`.tl-row.topic[data-part="${CSS.escape(part.id)}"]`)) {
+      if (r.dataset.intrinsic === "1") continue; // intrinsic position row stays
+      const off = !active.has(r.dataset.path);
+      r.classList.toggle("sub-off", off);
+      const lab = r.querySelector(".tl-label");
+      if (lab) {
+        const base = lab.dataset.baseTitle || lab.title;
+        lab.dataset.baseTitle = base;
+        lab.title = off ? `${base} — not subscribed at the playhead time` : base;
+      }
+    }
+  }
+}
+
 function renderTimelineRows() {
   clearEvDragVisuals(); // a rebuild also cancels any in-progress kind drag visuals
+  subIdx.clear(); // rows are rebuilt: re-apply subscription dimming from scratch
   const tl = document.getElementById("timeline");
   const ph = document.getElementById("playhead");
   // measure the lane BEFORE removing the rows (a detached row has width 0)
@@ -944,6 +975,9 @@ function renderTimelineRows() {
       const key = topicKey(part.id, topic.name);
       const r = row("topic");
       r.dataset.topic = key;
+      r.dataset.part = part.id;
+      r.dataset.path = topic.name;
+      if (topic.intrinsic) r.dataset.intrinsic = "1"; // position row: always active
       if (topic.const) r.classList.add("const"); // constant variable -> 45° gray zebra
       const lab = r.querySelector(".tl-label");
       const dtype = topicDtype(topic);
@@ -1097,6 +1131,7 @@ function renderTimelineRows() {
   applyTopicFilter();
   renderTimeSel();
   updatePlayhead(state.currentT || 0);
+  updateSubscriptionRows(state.currentT || 0);
 }
 
 function seekFromEvent(e) {
@@ -1245,4 +1280,4 @@ function updatePlayhead(t) {
 }
 
 
-export { pct, tFromEvent, setTView, zoomTimeAround, niceStep, row, toggleCompact, buildTimeline, highlightSelection, renderTimeSel, renderTimelineRows, seekFromEvent, updatePlayhead, updateSkipButtons, toggleContract, selectTopic, toggleTopicCircle, updateTopicSelClasses, applyTopicFilter, prevMarker, nextMarker, renderTimeProps, renderPartProps, renderTopicProps, invalidateTimelineMap };
+export { pct, tFromEvent, setTView, zoomTimeAround, niceStep, row, toggleCompact, buildTimeline, highlightSelection, renderTimeSel, renderTimelineRows, seekFromEvent, updatePlayhead, updateSkipButtons, toggleContract, selectTopic, toggleTopicCircle, updateTopicSelClasses, applyTopicFilter, prevMarker, nextMarker, renderTimeProps, renderPartProps, renderTopicProps, invalidateTimelineMap, updateSubscriptionRows };
