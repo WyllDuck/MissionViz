@@ -5,7 +5,7 @@ import {
   colorForValue, normalizeControlPoints, interpolateColor,
   normalizeFraction, valueFromFraction, dataRange, resolveColorRange,
   colorBarTicks, colorLegendPrimitives,
-} from "../app/static/js/plotting_tools/colormap.js";
+} from "../frontend/js/plotting_tools/colormap.js";
 
 let count = 0;
 function test(name, fn) {

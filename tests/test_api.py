@@ -5,7 +5,7 @@ SAFETY (hard requirement): no test in this file ever writes to
 generator/cases/launch/ or to the app's active RECORDING.path. Every synthetic bag
 is written under pytest tmp_path through _write_bag_safe(), which REFUSES any
 target inside generator/cases/launch/ or over the recording the app started with.
-Tests that need the server to reload a changed file point app.main.RECORDING
+Tests that need the server to reload a changed file point backend.main.RECORDING
 at a tmp_path bag (see _recording_at) and rewrite only that tmp file.
 """
 
@@ -16,10 +16,10 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
-from app import main as main_mod
-from app.bagstore import BagRecording
-from app.encode import decode_window
+from backend.main import app
+from backend import main as main_mod
+from missionviz.reader import BagReader
+from backend.encode import decode_window
 from missionviz.translator import write_bag
 
 client = TestClient(app)
@@ -64,7 +64,7 @@ def _recording_at(path):
     drive reload/watcher behavior without ever touching generator/cases/launch/.
     """
     previous = main_mod.RECORDING
-    main_mod.RECORDING = BagRecording(path)
+    main_mod.RECORDING = BagReader(path)
     main_mod.CACHE.clear()
     try:
         yield main_mod.RECORDING
@@ -250,7 +250,7 @@ def test_subscription_history_roundtrip(tmp_path):
         "t": [2.0, 5.0, 8.0],
         "topics": [["/status/v/alt", "/status/v/speed"], ["/status/v/speed"], []],
     }
-    bag = BagRecording(_write_bag_safe(tmp_path / "subs.bag", rec))
+    bag = BagReader(_write_bag_safe(tmp_path / "subs.bag", rec))
     cat = bag.catalog
     assert cat["parse_errors"] == []
     o = next(o for o in cat["objects"] if o["id"] == "v")
@@ -494,7 +494,7 @@ def test_event_positions_in_catalog(tmp_path):
          "position": {"type": "relative", "reference_id": "v", "target_id": "bay", "frame_type": 1,
                       "position": [0.0, 0.0, 6.0], "orientation": [1.0, 0.0, 0.0, 0.0]}},
     ]
-    rec = BagRecording(_write_bag_safe(tmp_path / "pos.bag", mini))
+    rec = BagReader(_write_bag_safe(tmp_path / "pos.bag", mini))
     try:
         evs = {e["name"]: e for e in rec.events}
         assert "position" not in evs["plain"]
@@ -517,7 +517,7 @@ def test_bag_without_objects_refused(tmp_path):
            "events": [], "segments": [], "topics": []}
     path = _write_bag_safe(tmp_path / "no-objects.bag", rec)
     with pytest.raises(ValueError, match="no /mviz/objects"):
-        BagRecording(path)
+        BagReader(path)
 
 
 def test_watch_sse_endpoint():
@@ -647,7 +647,7 @@ def test_rosbag_builder_append_roundtrip(tmp_path):
                                 conns["/status/v/label"].msgtype)
         assert s.data == "hello"
     # the reader accepts the builder-produced bag
-    rec_built = BagRecording(bag_path)
+    rec_built = BagReader(bag_path)
     try:
         assert rec_built.catalog["schema_version"] == "3.0-bag"
         assert rec_built.catalog["parse_errors"] == []

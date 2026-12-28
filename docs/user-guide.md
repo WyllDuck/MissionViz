@@ -60,7 +60,7 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 git submodule update --init generator
 .venv/bin/python generator/cases/launch/make_bag.py   # optional: regenerate the demo
-.venv/bin/uvicorn app.main:app --port 8000
+.venv/bin/uvicorn backend.main:app --port 8000
 ```
 
 The demo generator and the `missionviz_msgs` schema/writer package live in the separate [MissionViz-Generator](https://github.com/WyllDuck/MissionViz-Generator) submodule (`generator/`); the app imports the package from there, and the prebuilt recording and container image already contain everything needed to run.
@@ -116,7 +116,7 @@ The task pages above are the user path. These references go deeper without repla
 <a id="9-system-images-and-ui-screenshots"></a>
 ## UI screenshots
 
-The guide includes **28 real application captures**, not mock canvases or hand-edited images. They are generated from the committed demo by `scripts/make_doc_images.py` using headless Chromium and deterministic states in `app/static/js/docshots.js`. External tile/terrain/Overpass requests are blocked for routine captures. The Doc images workflow runs on pushes to `master`/`main` and on manual dispatch, then auto-commits changed images with `[skip ci]`.
+The guide includes **28 real application captures**, not mock canvases or hand-edited images. They are generated from the committed demo by `scripts/make_doc_images.py` using headless Chromium and deterministic states in `frontend/js/docshots.js`. External tile/terrain/Overpass requests are blocked for routine captures. The Doc images workflow runs on pushes to `master`/`main` and on manual dispatch, then auto-commits changed images with `[skip ci]`.
 
 The four original figures remain at stable paths:
 

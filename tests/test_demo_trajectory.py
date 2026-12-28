@@ -8,14 +8,14 @@ virtual /mviz/objects/<id>/position topics; relative TF edges live on real
 import numpy as np
 import pytest
 
-from app.bagstore import BagRecording
-from app.encode import decode_window, encode_window
-from app.main import DEFAULT_BAG
+from missionviz.reader import BagReader
+from backend.encode import decode_window, encode_window
+from backend.main import DEFAULT_BAG
 
 
 @pytest.fixture(scope="module")
 def recording():
-    rec = BagRecording(DEFAULT_BAG)
+    rec = BagReader(DEFAULT_BAG)
     try:
         yield rec
     finally:

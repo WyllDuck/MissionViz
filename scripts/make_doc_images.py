@@ -11,12 +11,12 @@ Node 22/npm is needed once to vendor the pinned web libraries if they are absent
 
 What it does:
   1. vendors the exact Cesium/Chart.js/Leaflet versions from Dockerfile into the
-     gitignored app/static directories when they are missing,
+     gitignored frontend directories when they are missing,
   2. starts the FastAPI server on the committed demo recording,
   3. opens the webapp in headless Chromium (Playwright) with **all** external
      requests blocked (CDN fallbacks, map tiles, terrain, Overpass),
   4. drives the app through the exact UI states defined in
-     app/static/js/docshots.js (window.MV.docShots.setup) — fixed playback
+     frontend/js/docshots.js (window.MV.docShots.setup) — fixed playback
      time, fixed pane layouts, fixed theme, bare ellipsoid,
   5. writes one PNG per shot into docs/images/.
 
@@ -68,21 +68,21 @@ PRESERVED_SHOTS = {
 }
 
 # Exact runtime libraries from Dockerfile/index.html. The first doc-capture run
-# vendors these into the gitignored app/static directories; subsequent runs and
+# vendors these into the gitignored frontend directories; subsequent runs and
 # the actual browser captures need no external network access.
 WEBLIB_VERSIONS = {"cesium": "1.148.1", "chart.js": "4.6.3", "leaflet": "1.9.4"}
 WEBLIB_PACKAGES = tuple(f"{name}@{version}" for name, version in WEBLIB_VERSIONS.items())
-WEBLIB_STAMP = ROOT / "app/static/.mviz-weblibs.json"
+WEBLIB_STAMP = ROOT / "frontend/.mviz-weblibs.json"
 REQUIRED_WEBLIBS = (
-    "app/static/cesium/Cesium.js",
-    "app/static/cesium/Widgets/widgets.css",
-    "app/static/cesium/Workers/createVectorTileClampedPolylines.js",
-    "app/static/cesium/Assets/approximateTerrainHeights.json",
-    "app/static/cesium/Assets/Textures/waterNormals.jpg",
-    "app/static/chartjs/chart.umd.js",
-    "app/static/leaflet/leaflet.js",
-    "app/static/leaflet/leaflet.css",
-    "app/static/leaflet/images/marker-icon.png",
+    "frontend/cesium/Cesium.js",
+    "frontend/cesium/Widgets/widgets.css",
+    "frontend/cesium/Workers/createVectorTileClampedPolylines.js",
+    "frontend/cesium/Assets/approximateTerrainHeights.json",
+    "frontend/cesium/Assets/Textures/waterNormals.jpg",
+    "frontend/chartjs/chart.umd.js",
+    "frontend/leaflet/leaflet.js",
+    "frontend/leaflet/leaflet.css",
+    "frontend/leaflet/images/marker-icon.png",
 )
 
 DEFAULT_SETTLE_MS = 1500  # extra render time after each setup before the capture
@@ -105,7 +105,7 @@ def weblibs_current() -> bool:
 
 def replace_weblib_dirs(stage: Path) -> None:
     """Replace complete directories by rename, with rollback; never merge trees."""
-    static = ROOT / "app/static"
+    static = ROOT / "frontend"
     with tempfile.TemporaryDirectory(prefix=".mviz-weblibs-backup-", dir=static) as tmp:
         backups = Path(tmp)
         replaced: list[tuple[Path, Path]] = []
@@ -142,10 +142,10 @@ def ensure_weblibs() -> None:
     if not npm:
         raise RuntimeError(
             "vendored web libraries are missing, incomplete, or a different version and npm "
-            "was not found. Install Node 22/npm, or populate the pinned app/static weblibs."
+            "was not found. Install Node 22/npm, or populate the pinned frontend weblibs."
         )
     log("installing pinned web libraries (version stamp or required assets missing)")
-    static = ROOT / "app/static"
+    static = ROOT / "frontend"
     with tempfile.TemporaryDirectory(prefix="mviz-doc-npm-") as npm_tmp, \
             tempfile.TemporaryDirectory(prefix=".mviz-weblibs-stage-", dir=static) as stage_tmp:
         subprocess.run(
@@ -212,7 +212,7 @@ def start_server(port: int) -> subprocess.Popen:
     env["MVIZ_BAG"] = str(DEMO_BAG)  # ignore a developer's alternate-bag setting
     env["MVIZ_WATCH"] = "0"         # the recording cannot change during captures
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1",
+        [sys.executable, "-m", "uvicorn", "backend.main:app", "--host", "127.0.0.1",
          "--port", str(port), "--log-level", "warning"],
         cwd=ROOT,
         env=env,

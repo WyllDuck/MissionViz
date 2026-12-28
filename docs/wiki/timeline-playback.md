@@ -28,7 +28,7 @@ math, width caps, and zoom/density behavior in full detail, see the dedicated
 <a id="sticky-rows-segments-and-events"></a>
 ## 1. Timeline anatomy
 
-The timeline (`#timeline`, implemented in `app/static/js/timebar.js`) is both
+The timeline (`#timeline`, implemented in `frontend/js/timebar.js`) is both
 the time controller and the parts/topics browser. From top to bottom:
 
 ![MissionViz timeline with segments, events, and topic rows](../images/ui-timeline.png)

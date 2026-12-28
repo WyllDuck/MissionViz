@@ -1,6 +1,6 @@
 // Unit tests for the pure OSM-buildings helpers (Overpass query/parse) — run in
 // CI with node (js-syntax job).   node tests/buildings.test.mjs
-import { OVERPASS_URLS, overpassQuery, buildingHeight, parseOverpassBuildings } from "../app/static/js/plotting_tools/mapview/osm.js";
+import { OVERPASS_URLS, overpassQuery, buildingHeight, parseOverpassBuildings } from "../frontend/js/plotting_tools/mapview/osm.js";
 
 let failures = 0;
 function ok(cond, label) {

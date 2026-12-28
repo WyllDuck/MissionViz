@@ -30,7 +30,7 @@ frame-graph semantics, see the [TF frame graph deep dive](tf-tree.md).
 ## 1. What the globe draws
 
 The globe pane is implemented by `MapViewTool` in
-`app/static/js/plotting_tools/mapview/view3d.js` on top of CesiumJS. For every
+`frontend/js/plotting_tools/mapview/view3d.js` on top of CesiumJS. For every
 positioned object, the pane builds:
 
 | Element | Behavior |

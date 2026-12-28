@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-JS = ROOT / "app" / "static" / "js"
+JS = ROOT / "frontend" / "js"
 
 
 def read(name):
@@ -72,7 +72,7 @@ def test_single_message_inspector_and_api_contract():
     assert "export async function fetchTopicMessage(path, t)" in api
     assert 'fetchRawTopic("topic-text", path)' in api
     assert 'fetchRawTopic("topic-message", path' in api
-    main = (ROOT / "app" / "main.py").read_text()
+    main = (ROOT / "backend" / "main.py").read_text()
     assert '@app.get("/api/topic-text/{path:path}")' in main
     assert '@app.get("/api/topic-message/{path:path}")' in main
 
@@ -82,6 +82,6 @@ def test_reload_and_style_hooks():
     assert "for (const tab of state.tabs)" in reload
     assert "p._rawRequestSeq" in reload and "p.rawText = null" in reload
     assert "tab.panes.splice(0, tab.panes.length, ...kept)" in reload
-    css = (ROOT / "app" / "static" / "style.css").read_text()
+    css = (ROOT / "frontend" / "style.css").read_text()
     for hook in [".message-text", ".raw-topic-text", ".matrix-table", ".topic-dot.message-sel"]:
         assert hook in css

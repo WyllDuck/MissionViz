@@ -12,9 +12,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-import app.main as main_module
-from app.bagstore import BagRecording
-from app.encode import decode_window, encode_window
+import backend.main as main_module
+from missionviz.reader import BagReader
+from backend.encode import decode_window, encode_window
 from missionviz_msgs.bagio import META_TOPIC, OBJECTS_TOPIC, connections_topic
 from missionviz.translator import meta_fields, object_fields, write_bag
 from missionviz_msgs.matrix import MATRIX_ROS_TYPE
@@ -67,7 +67,7 @@ def matrix_recording(path):
         }],
     }
     write_bag(path, rec)
-    return BagRecording(path)
+    return BagReader(path)
 
 
 def test_matrix_roundtrip_catalog_window_envelope_and_labels(tmp_path):
@@ -143,7 +143,7 @@ def test_matrix_append_series_broadcasts_and_validates(tmp_path):
             bag.append_series("/v/m", MATRIX_ROS_TYPE, t=[0.0, 1.0],
                               v=[[1.0, 2.0], [3.0, 4.0]],
                               row_labels=["r0", "r1"], column_labels=["c0", "c1"])
-        broadcast = BagRecording(path)
+        broadcast = BagReader(path)
         try:
             win = broadcast.read_window("/v/m", 0.0, 2.0, 10)
             assert win["columns"]["v"] == [
@@ -229,7 +229,7 @@ def test_raw_http_routes_and_errors(tmp_path):
 
 
 def test_committed_demo_has_labeled_matrix_constants():
-    rec = BagRecording(main_module.DEFAULT_BAG)
+    rec = BagReader(main_module.DEFAULT_BAG)
     try:
         topics = {t["path"]: t for t in rec.catalog["topics"]}
         vehicle = next(o for o in rec.catalog["objects"] if o["id"] == "vehicle")
@@ -259,7 +259,7 @@ def test_committed_demo_has_labeled_matrix_constants():
 
 
 def test_committed_demo_raw_inspection_and_decimation():
-    rec = BagRecording(main_module.DEFAULT_BAG)
+    rec = BagReader(main_module.DEFAULT_BAG)
     try:
         topics = {t["path"]: t for t in rec.catalog["topics"]}
         status = topics["/status/electronics_bay/status"]
@@ -288,7 +288,7 @@ def test_committed_demo_raw_inspection_and_decimation():
 
 
 def test_raw_text_existing_nested_ros_types():
-    rec = BagRecording(main_module.DEFAULT_BAG)
+    rec = BagReader(main_module.DEFAULT_BAG)
     try:
         # EphemerisSample data topic (absolute ECEF state)
         position = rec.read_topic_message("/ephemeris/vehicle", 0.0)

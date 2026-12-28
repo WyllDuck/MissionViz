@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {
   ecefToLla, isPositionTopic, positionTopic, vectorRows, quaternionRows, metadataArray,
-} from "../app/static/js/trajectory.js";
+} from "../frontend/js/trajectory.js";
 
 function llaToEcef(latDeg, lonDeg, alt) {
   const a = 6378137.0, e2 = 6.69437999014e-3;

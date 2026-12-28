@@ -2,9 +2,9 @@
 // timeutil.js (time-axis steps + skip markers), cammath.js (camera offset math),
 // yaml.js (view-config export). Run in CI with node (js-syntax job).
 //   node tests/frontend_units.test.mjs
-import { niceStep, prevMarkerOf, nextMarkerOf } from "../app/static/js/timeutil.js";
-import { hprToLocal, localToHpr, clampRange } from "../app/static/js/cammath.js";
-import { yamlScalar, toYaml } from "../app/static/js/yaml.js";
+import { niceStep, prevMarkerOf, nextMarkerOf } from "../frontend/js/timeutil.js";
+import { hprToLocal, localToHpr, clampRange } from "../frontend/js/cammath.js";
+import { yamlScalar, toYaml } from "../frontend/js/yaml.js";
 
 let failures = 0;
 function ok(cond, label) {

@@ -109,7 +109,7 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 git submodule update --init generator          # fetch MissionViz-Generator (schema + demo generator)
 .venv/bin/python generator/cases/launch/make_bag.py  # regenerate the demo .bag
-.venv/bin/uvicorn app.main:app --port 8000
+.venv/bin/uvicorn backend.main:app --port 8000
 ```
 
 Then open **http://127.0.0.1:8000**.
@@ -127,7 +127,7 @@ Things to know about the dev route:
 - **Pick another file** with the `MVIZ_BAG` environment variable:
 
   ```bash
-  MVIZ_BAG=/absolute/path/to/recording.bag .venv/bin/uvicorn app.main:app --port 8000
+  MVIZ_BAG=/absolute/path/to/recording.bag .venv/bin/uvicorn backend.main:app --port 8000
   ```
 
 - **Without the vendored web libraries**, `index.html` falls back to pinned

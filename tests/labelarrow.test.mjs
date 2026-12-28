@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   eventKey, visibleEvents, arrowPath, diamondPoints, shapePoints, shapePrimitives, textWidth,
   arrangeLabels, boxEdgeAnchor, labelBoxPoints, darkenColor, LABEL_SLANT,
-} from "../app/static/js/labelarrow.js";
+} from "../frontend/js/labelarrow.js";
 
 let count = 0;
 function test(name, fn) {

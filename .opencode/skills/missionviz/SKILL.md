@@ -1,6 +1,6 @@
 ---
 name: missionviz
-description: MissionViz data-processing structure and UI style guide. Use when adding importers/recordings, touching app/static/js/ (ES modules), style.css, or the server — keep the data contract and the visual style consistent.
+description: MissionViz data-processing structure and UI style guide. Use when adding importers/recordings, touching frontend/js/ (ES modules), style.css, or the server — keep the data contract and the visual style consistent.
 ---
 
 # MissionViz skill
@@ -9,8 +9,8 @@ description: MissionViz data-processing structure and UI style guide. Use when a
 
 **One .bag file = one recording.** The pipeline is: producer (Jupyter notebook or
 `generator/cases/launch/write_demo_bag.py`) → `generator/cases/launch/<name>.bag` (ROS1 .bag via
-pure-Python `rosbags`) → FastAPI (`app/main.py` + `app/bagstore.py`: catalog + windowed
-columnar reads, server-side decimation) → browser (ES modules in `app/static/js/`, entry
+pure-Python `rosbags`) → FastAPI (`backend/main.py` + the shared reader `missionviz/reader.py` BagReader: catalog + windowed
+columnar reads, server-side decimation) → browser (ES modules in `frontend/js/`, entry
 `main.js` + `topicfetch.js` binary series loader).
 There is no database; `POST /api/recording?filename=x.bag` (raw body) swaps the in-memory
 recording (File > Open). The server watches the bag file (`app/watcher.py`, `GET /api/watch`

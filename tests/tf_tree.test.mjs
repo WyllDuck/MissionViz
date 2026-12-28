@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import {
   QUAT_IDENTITY, quatNormalize, quatMultiply, quatConjugate, quatRotate, quatSlerp,
   parseFrameEdgeKills, buildTFTree,
-} from "../app/static/js/plotting_tools/mapview/tf_tree.js";
+} from "../frontend/js/plotting_tools/mapview/tf_tree.js";
 
 let count = 0;
 function test(name, fn) { fn(); count++; console.log(`ok ${name}`); }

@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
-STATIC = ROOT / "app" / "static"
+STATIC = ROOT / "frontend"
 JS = STATIC / "js"
 
 
@@ -405,7 +405,7 @@ def test_ci_runs_all_test_suites():
     ALL node unit-test files."""
     ci = read(ROOT / ".github" / "workflows" / "ci.yml")
     assert "pytest -q" in ci and "3.11" in ci and "3.14" in ci  # matrix
-    assert "find app/static/js -name '*.js'" in ci and "node --check" in ci  # recursive syntax check
+    assert "find frontend/js -name '*.js'" in ci and "node --check" in ci  # recursive syntax check
     assert "for test_file in tests/*.test.mjs; do" in ci and 'node "$test_file"' in ci
     for t in ["colormap.test.mjs", "buildings.test.mjs", "frontend_units.test.mjs", "plot3d.test.mjs", "trajectory.test.mjs", "tf_tree.test.mjs", "timeline_map.test.mjs", "yaml_roundtrip.test.mjs"]:
         assert (ROOT / "tests" / t).exists(), f"tests/{t} missing"
@@ -519,9 +519,9 @@ def test_trajectory_tf_feature():
     for hook in ["export function buildTFTree", "export function quatSlerp", "function edgeActive",
                  "function linkPositions", "killTime"]:
         assert hook in tree, f"tf_tree.js missing {hook}"
-    main = read(ROOT / "app" / "main.py")
+    main = read(ROOT / "backend" / "main.py")
     assert "wire_version_for" in main and "etag_key" in main
-    encode = read(ROOT / "app" / "encode.py")
+    encode = read(ROOT / "backend" / "encode.py")
     assert "WIRE_VERSION = 2" in encode and 'header["wire_version"]' in encode
 
 
@@ -626,13 +626,20 @@ def test_recording_status_and_reload_feedback():
 # ---------------- server routes / packaging ----------------
 
 def test_server_routes():
-    src = read(ROOT / "app" / "main.py")
+    src = read(ROOT / "backend" / "main.py")
     for route in ['"/api/recording"', '"/api/meta"', '"/api/topics/{path:path}"',
                   '"/api/recording/bag"', '"/api/reload"', '"/api/watch"']:
         assert route in src, f"main.py missing route {route}"
     assert 'post("/api/recording")' in src
-    for mod in ["bagstore.py", "encode.py", "cache.py", "watcher.py"]:
-        assert (ROOT / "app" / mod).exists(), f"app/{mod} missing"
+    # the backend serves from the shared reader instance (missionviz.reader.BagReader)
+    assert "from missionviz.reader import BagReader" in src
+    assert "BagReader(" in src
+    for mod in ["__init__.py", "main.py", "encode.py", "cache.py", "watcher.py"]:
+        assert (ROOT / "backend" / mod).exists(), f"backend/{mod} missing"
+    assert not (ROOT / "app").exists()          # app/ split into backend/ + frontend/
+    assert not (ROOT / "backend" / "bagstore.py").exists()  # reading lives in missionviz/reader.py
+    assert (ROOT / "frontend" / "index.html").exists()
+    assert (ROOT / "frontend" / "js" / "main.js").exists()
 
 
 def test_missionviz_msgs_package():
@@ -660,6 +667,9 @@ def test_missionviz_msgs_package():
     assert "class MissionVizOrchestrator" in orch and "class RuleViolationError" in orch
     assert (ROOT / "generator" / "missionviz" / "model.py").exists()
     assert (ROOT / "generator" / "missionviz" / "rules.py").exists()
+    # the reader.py system: import API (read_bag) + the shared lazy serving reader
+    reader_src = read(ROOT / "generator" / "missionviz" / "reader.py")
+    assert "def read_bag" in reader_src and "class BagReader" in reader_src
     assert not (ROOT / "missionviz_msgs").exists()  # app-side copy removed; import from generator/
     # the demo cases live in the generator repo under cases/launch/
     assert (ROOT / "generator" / "cases" / "launch" / "make_bag.py").exists()
@@ -702,9 +712,12 @@ def test_requirements_and_demo_bag():
 def test_dockerfile_and_ci():
     df = read(ROOT / "Dockerfile")
     assert "python:3.14-slim" in df
+    assert "COPY backend ./backend" in df and "COPY frontend ./frontend" in df
     assert "COPY generator/missionviz_msgs" in df
+    assert "COPY generator/missionviz ./generator/missionviz" in df  # reader.py system
+    assert '"backend.main:app"' in df
     # the case recording is bundled (the app's default bag); the generator
-    # scripts themselves are not copied into the image
+    # case scripts themselves are not copied into the image
     assert "COPY generator/cases/launch/*.bag" in df
     assert "make_bag.py" not in df and "write_demo_bag" not in df
     assert "EXPOSE 8000" in df
@@ -834,8 +847,8 @@ def test_doc_images_automation():
     assert "Pillow==" in pins and "MAX_GLOBE_CHANNEL_DELTA = 2" in compare
     assert "python scripts/compare_doc_images.py" in workflow  # no byte-noise auto-commits
     assert "tests/test_doc_image_compare.py" in workflow
-    for vendored in ("app/static/cesium/\n", "app/static/chartjs/\n", "app/static/leaflet/\n",
-                     "app/static/.mviz-weblibs.json\n"):
+    for vendored in ("frontend/cesium/\n", "frontend/chartjs/\n", "frontend/leaflet/\n",
+                     "frontend/.mviz-weblibs.json\n"):
         assert vendored in gitignore, f"vendored libraries must stay untracked: {vendored.strip()}"
     assert 'from "./docshots.js"' in main
     assert "docShots: { setup: setupDocShot }" in main

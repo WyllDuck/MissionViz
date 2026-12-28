@@ -1,7 +1,7 @@
 """MissionViz server.
 
 Serves one ROS1 .bag recording (schema 3.0-bag, object-based — see
-missionviz_msgs/ and app/bagstore.py):
+missionviz_msgs/ and the shared reader missionviz/reader.py, BagReader):
   GET  /api/recording              typed catalog (JSON, no series): flat topic
                                    list + objects + connections + parse_errors
   GET  /api/meta                   recording summary
@@ -16,10 +16,13 @@ missionviz_msgs/ and app/bagstore.py):
                                    .bag file changes on disk (notebook recompute workflow)
   GET  / + /static/*               webapp
 
-The bag is opened once at startup (path from MVIZ_BAG, default
- generator/cases/launch/invented-ascent-multipart.bag — regenerate with
- `git submodule update --init generator && python generator/cases/launch/make_bag.py`). Series are read lazily per window and cached
- (app/cache.py); the browser receives compact binary columns, not JSON arrays.
+The bag is loaded once at startup into a BagReader instance (path from
+MVIZ_BAG, default generator/cases/launch/invented-ascent-multipart.bag —
+regenerate with `git submodule update --init generator && python
+generator/cases/launch/make_bag.py`); that instance is what the backend
+serves the frontend from. Series are read lazily per window through the
+instance and cached (backend/cache.py); the browser receives compact binary
+columns, not JSON arrays. The webapp itself lives in frontend/.
 """
 
 import asyncio
@@ -41,21 +44,21 @@ for _p in (str(_ROOT), str(_ROOT / "generator")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from app.bagstore import BagRecording  # noqa: E402
-from app.cache import LRU  # noqa: E402
-from app.encode import encode_window, wire_version_for  # noqa: E402
-from app.watcher import BagWatcher, format_sse  # noqa: E402
+from missionviz.reader import BagReader  # noqa: E402  (the reader.py system, generator submodule)
+from backend.cache import LRU  # noqa: E402
+from backend.encode import encode_window, wire_version_for  # noqa: E402
+from backend.watcher import BagWatcher, format_sse  # noqa: E402
 
-STATIC_DIR = BASE_DIR / "static"
+STATIC_DIR = _ROOT / "frontend"
 DEFAULT_BAG = _ROOT / "generator" / "cases" / "launch" / "invented-ascent-multipart.bag"
 DEFAULT_MAX_POINTS = 2000  # per-topic series cap served to the browser (LOD)
 
 
-def load_bag(path) -> BagRecording:
+def load_bag(path) -> BagReader:
     path = Path(path)
     if not path.exists():
         raise RuntimeError(f"recording bag not found: {path} (run `git submodule update --init generator && python generator/cases/launch/make_bag.py`)")
-    return BagRecording(path)
+    return BagReader(path)
 
 
 RECORDING = load_bag(os.environ.get("MVIZ_BAG", DEFAULT_BAG))
@@ -134,7 +137,7 @@ def get_topic_message(path: str, t: float) -> dict:
 
 @app.get("/api/topics/{path:path}")
 def get_topic(request: Request, path: str, t0: float = 0.0, t1: float | None = None, max_points: int = DEFAULT_MAX_POINTS):
-    """Windowed series for one topic as a binary column envelope (see app/encode.py)."""
+    """Windowed series for one topic as a binary column envelope (see backend/encode.py)."""
     topic = "/" + path
     t1 = RECORDING.duration_s if t1 is None else min(t1, RECORDING.duration_s)
     t0 = max(0.0, t0)
@@ -184,7 +187,7 @@ async def upload_recording(request: Request, filename: str = "upload.bag") -> di
     tmp = Path(tempfile.mkdtemp(prefix="mviz-upload-")) / Path(filename).name
     tmp.write_bytes(data)
     try:
-        rec = BagRecording(tmp)
+        rec = BagReader(tmp)
     except Exception as exc:
         tmp.unlink(missing_ok=True)
         raise HTTPException(400, f"not a valid MissionViz bag: {exc}")

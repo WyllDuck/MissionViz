@@ -14,8 +14,8 @@ from pathlib import Path
 import numpy as np
 from rosbags.rosbag1 import Reader
 
-from app.bagstore import BagRecording
-from app.encode import decode_window, encode_window
+from missionviz.reader import BagReader
+from backend.encode import decode_window, encode_window
 from missionviz_msgs import get_typestore
 from missionviz_msgs.bagio import KIND_FOR_ROS_TYPE, ROS_TYPE_FOR_KIND
 from missionviz.translator import Rosbag, write_bag, cdr
@@ -91,7 +91,7 @@ def _write_recording(path, topics, name="trajectory"):
 
 @contextmanager
 def _open_recording(path):
-    recording = BagRecording(path)
+    recording = BagReader(path)
     try:
         yield recording
     finally:

@@ -21,76 +21,68 @@ container. Post-processing only — no simulation, no live streams, no control.
 ├── .opencode/skills/missionviz/SKILL.md  # data-processing structure + UI style guide (see screenshot-derived rules)
 ├── .github/workflows/ci.yml         # pytest matrix + JS syntax check + image build
 ├── .github/workflows/doc-images.yml # recompute docs/images on push + auto-commit [skip ci]
+├── backend/                         # the FastAPI server (1st level)
+│   ├── main.py                      #   routes + static mounting; loads the bag into a BagReader
+│   │                                #   instance (missionviz/reader.py) and serves the frontend from it
+│   ├── encode.py                    #   binary wire envelope (uint32 header len + JSON header + raw f8 columns)
+│   ├── cache.py                     #   LRU for parsed windows
+│   └── watcher.py                   #   .bag file watcher: reload + diff + SSE broadcast
+├── frontend/                        # the webapp (1st level; served at / and /static/*)
+│   ├── index.html                   #   shell: topbar(menus+transport+rate/mode), sidebar(right), viewports, timeline, 28px bottom status
+│   ├── style.css                    #   themes via CSS vars on <html data-theme="light|night">
+│   ├── package.json                 #   {"type":"module"} so `node --check` parses the modules as ESM
+│   └── js/                          #   frontend as ES modules (no build step; recursive node --check)
+│       ├── main.js                  #   entry/orchestrator only: boot + sets state.inspector targets (Settings menu, tabs, time, panes)
+│       ├── api.js                   #   the ONLY backend import path (fetchCatalog, loadSeries/loadAllSeries, reloadBag, watchBag, uploadBag, downloadBag)
+│       ├── state.js                 #   shared mutable `state` + helpers (colors, topics, shapes, hints)
+│       ├── clock.js                 #   master clock, tick, seek, HUD overlay
+│       ├── timebar.js               #   bottom timeline: object/topic rows, segments, event sublevels, time zoom/selection + time/part/topic inspector UIs
+│       ├── timeline_map.js          #   pure piecewise time↔pixel map for compact periods (node-tested)
+│       ├── tabs.js                  #   view tabs (tab bar, mviz-tabs persistence, YAML view-config import/export, tab props UI)
+│       ├── panes.js                 #   pane grid, split/close, float/dock, drag&drop of topics onto panes
+│       ├── selection.js             #   part selection / follow / camera modes / entity visibility
+│       ├── ctxmenu.js               #   right-click context menu (+ color picker rows)
+│       ├── settings.js              #   settings DISPATCHER only: renderProperties() switches state.inspector.kind → owning module
+│       ├── general.js               #   general config UI (inspector kind "general", via Settings → General settings)
+│       ├── activitybar.js / trajectory.js / matrixview.js / messageinspect.js / topicinspect.js
+│       │                            #   bag status, schema-2 consumers, matrix tables, one-message and full-topic inspection
+│       ├── watch.js / reload.js     #   ⟳ button + auto-refresh wiring; in-place data swap on reload
+│       ├── exportpane.js            #   PNG/JPG/CSV + 2D SVG + exact current-scene 3D vector SVG
+│       ├── docshots.js              #   deterministic UI states for docs screenshots (window.MV.docShots)
+│       ├── menubar.js / theme.js / toolbar.js  # menus, top transport/rate/mode, bottom theme/status + File>Open
+│       ├── view3d.js / plot2d.js / plot3d.js   # pane modules (Cesium globe / Chart.js 2D / custom 3D)
+│       ├── timeutil.js / cammath.js / yaml.js  # pure modules (node-tested); plotting helpers stay DOM/Cesium-free
+│       └── plotting_tools/          # one folder per view type; each tool class owns render + its settings UI (props)
+│           ├── plotting_tool.js     #   PlottingTool base + shared options + ParaView transfer-function editor
+│           ├── colormap.js          #   pure transfer functions/ranges/interpolation/scalar-bar primitives
+│           ├── scene.js             #   shared Canvas2D primitives + vector SVG serializer
+│           ├── plot2d/plot2d.js     #   Plot2DTool (curves/xy/limits + scalar-bar plugin + props)
+│           ├── plot3d/plot3d.js     #   Plot3DTool (interaction/limits3/props + retained-scene redraw)
+│           ├── plot3d/plot3dmath.js #   pure limits/ticks/rotation/perspective/cube-hull math
+│           ├── plot3d/scene3d.js    #   pure matplotlib-style cube/axes/data/legend scene builder
+│           └── mapview/view3d.js    #   class MapViewTool (globe; Cesium)
 ├── generator/                      # MissionViz-Generator submodule (rosbag generation system)
-│   ├── missionviz/                 #   user-facing generation module: model.py (data classes),
-│   │                               #   rules.py (Rule hierarchy), orchestrator.py (fail-fast
-│   │                               #   MissionVizOrchestrator), translator/ (Rosbag builder +
-│   │                               #   write_bag dict writer — the rosbag-writing code),
-│   │                               #   reader.py (read_bag / Recording.from_bag — read a .bag back)
-│   ├── missionviz_msgs/            #   message DEFINITIONS package (reader side): msg/*.msg
-│   │                               #   (RecordingMeta, Segment, Event, TopicInfo, EphemerisSample,
-│   │                               #   RelativeState, Object, TopicList), types.py (TypeStore
-│   │                               #   registration), matrix.py (label convention + reader decode),
-│   │                               #   bagio.py (shared constants/topic helpers)
+│   ├── missionviz/                 #   user-facing module: model.py (data classes), rules.py (Rule
+│   │                               #   hierarchy), orchestrator.py (fail-fast MissionVizOrchestrator),
+│   │                               #   translator/ (Rosbag builder + write_bag dict writer — the
+│   │                               #   rosbag-writing code), reader.py (the reader.py system:
+│   │                               #   read_bag / Recording.from_bag import API + BagReader, the
+│   │                               #   shared lazy serving reader instance the backend uses)
+│   ├── missionviz_msgs/            #   message DEFINITIONS package: msg/*.msg (RecordingMeta, Segment,
+│   │                               #   Event, TopicInfo, EphemerisSample, RelativeState, Object,
+│   │                               #   TopicList), types.py (TypeStore registration), matrix.py
+│   │                               #   (label convention + reader decode), bagio.py (shared constants)
 │   └── cases/launch/               #   demo generator: make_bag.py + write_demo_bag.py
 │                                       #   + invented-ascent-multipart.bag (committed demo
 │                                       #   recording — the app's default bag)
-├── app/watcher.py                  # .bag file watcher: reload + diff + SSE broadcast
 ├── scripts/make_doc_images.py        # regenerates docs/images via Playwright (CI runs it on master/main push)
 ├── scripts/doc_images_manifest.json  # shot names, stable filenames, viewports, themes, captures, renderer needs
 ├── scripts/requirements-docimages.txt # pinned Playwright/Chromium for doc images
-├── app/
-│   ├── main.py                       # FastAPI app (routes, static)
-│   ├── bagstore.py                   # rosbags Reader wrapper: catalog + windowed columnar reads (rostopic list/echo)
-│   ├── encode.py                     # binary wire envelope (uint32 header len + JSON header + raw f8 columns)
-│   └── cache.py                      # LRU for parsed windows
-│   ├── static/index.html             # shell: topbar(menus+transport+rate/mode), sidebar(right), viewports, timeline, 28px bottom status
-│   ├── static/style.css              # themes via CSS vars on <html data-theme="light|night">
-│   └── static/js/                    # frontend as ES modules (no build step; package.json {type:module} lets node --check parse them, recursive)
-│   ├── main.js                       # entry/orchestrator only: boot + sets state.inspector targets (Settings menu, tabs, time, panes)
-│   ├── api.js                        # the ONLY backend import path (fetchCatalog, loadSeries/loadAllSeries, reloadBag, watchBag, uploadBag, downloadBag)
-│   ├── state.js / clock.js / ctxmenu.js / selection.js / theme.js / toolbar.js / menubar.js / settings.js / general.js / tabs.js / timebar.js / watch.js / reload.js / exportpane.js
-│   ├── activitybar.js / trajectory.js / matrixview.js / messageinspect.js / topicinspect.js
-│   │                                 # bag status, complex-type consumers, matrix tables, one-message and full-topic inspection
-│   ├── docshots.js                   # deterministic UI states for docs screenshots (window.MV.docShots)
-│   ├── settings.js                   # settings DISPATCHER only: renderProperties() switches state.inspector.kind → owning module
-│   ├── general.js                    # general config UI (shown for inspector kind "general", selected via Settings → General settings)
-│   ├── timebar.js                    # timeline (its own file) + owns time/part/topic inspector UIs; imports api.js
-│   ├── timeline_map.js               # pure piecewise time↔pixel map for compact periods (node-tested)
-│   ├── tabs.js                       # view tabs (tab bar, mviz-tabs persistence, YAML view-config import/export, tab props UI)
-│   ├── exportpane.js                 # PNG/JPG/CSV + 2D SVG + exact current-scene 3D vector SVG
-│   └── plotting_tools/               # one folder per view type; each tool class owns render + its settings UI (props)
-│       ├── plotting_tool.js          #   PlottingTool base + shared options + ParaView transfer-function editor
-│       ├── colormap.js               #   pure transfer functions/ranges/interpolation/scalar-bar primitives
-│       ├── scene.js                  #   shared Canvas2D primitives + vector SVG serializer
-│       ├── plot2d/plot2d.js          #   Plot2DTool (curves/xy/limits + scalar-bar plugin + props)
-│       ├── plot3d/plot3d.js          #   Plot3DTool (interaction/limits3/props + retained-scene redraw)
-│       ├── plot3d/plot3dmath.js      #   pure limits/ticks/rotation/perspective/cube-hull math
-│       ├── plot3d/scene3d.js         #   pure matplotlib-style cube/axes/data/legend scene builder
-│       └── mapview/view3d.js         #   class MapViewTool (globe; Cesium)
-│   ├── state.js                      # shared mutable `state` + helpers (colors, topics, shapes, hints)
-│   ├── ctxmenu.js                    # right-click context menu (+ color picker rows)
-│   ├── selection.js                  # part selection / follow / camera modes / entity visibility
-│   ├── panes.js                      # pane grid, split/close, float/dock, drag&drop of topics onto panes
-│   ├── view3d.js                     # Cesium globe pane: tracks, models, NED, layers, OSM/terrain
-│   ├── plot2d.js                     # Chart.js 2D plot panes (multi-curve, dual axis, cursor+current points)
-│   ├── plot3d.js                     # 3D plot panes (3 ordered numeric topics, green/blue/red axes)
-│   ├── timebar.js                    # bottom timeline: parts/topics rows, segments, event sublevels, time zoom/selection
-│   ├── clock.js                      # master clock, tick, seek, HUD overlay
-│   ├── settings.js                   # right settings/inspector panel (pills, pinned, properties, pane props)
-│   ├── menubar.js / theme.js / toolbar.js  # menus, top transport/rate/mode, bottom theme/status + File>Open
-│   └── package.json                  # {"type":"module"} so `node --check` parses the modules as ESM
 ├── tests/test_api.py                 # pytest: bag API tests (TestClient) — windows, decimation, ETag/304, upload/reload/watch
 ├── tests/test_ui_contract.py         # pytest: requirements contract (DOM/CSS hooks, JS exports, routes, packaging, CI wiring)
-├── tests/colormap.test.mjs           # node: ParaView transfer functions/ranges/interpolation/legends
-├── tests/buildings.test.mjs          # node: Overpass query/parse (pure module plotting_tools/mapview/osm.js)
-├── tests/frontend_units.test.mjs     # node: pure modules timeutil.js + cammath.js + yaml.js
-├── tests/timeline_map.test.mjs       # node: compact-period normalization/map/inverse/boundary tests
-├── tests/yaml_roundtrip.test.mjs     # node: nested view-config YAML roundtrip + malformed-input tests
-├── tests/trajectory.test.mjs         # node: position/trajectory helpers
-├── tests/tf_tree.test.mjs            # node: TF graph/quaternion/lifetime/link tests
-├── tests/plot3d.test.mjs             # node: projection/cube/scene/SVG tests (plot3dmath.js + scene3d.js + scene.js)
-│   └── app/static/js/{timeutil,cammath,yaml}.js   # pure modules; plotting helpers also stay DOM/Cesium-free
+├── tests/*.test.mjs                  # node suites: colormap, buildings, frontend_units, timeline_map,
+│                                     # yaml_roundtrip, trajectory, tf_tree, plot3d, labelarrow,
+│                                     # matrix_raw_frontend, theme_export, timebar_regressions
 ├── docs/README.md                    # documentation home / audience index
 ├── docs/user-guide.md                # stable user-guide landing
 ├── docs/wiki/                        # 12 task pages + trajectory/TF/compact-time deep dives
@@ -154,13 +146,15 @@ exist).
   `rules.py` Rule hierarchy, `orchestrator.py` (fail-fast `MissionVizOrchestrator`), and
   `translator/` holding ALL the rosbag-writing code (`rosbag.py` append-style builder + writer-side
   helpers `build_msg`/`matrix_fields`/`cdr`/`ros1`; `bagio.py` `write_bag(path, rec_dict)` +
-  recording-level field builders), and `reader.py` — the reverse direction: `read_bag(path)` parses
+  recording-level field builders), and `reader.py` — the reader.py system: `read_bag(path)` parses
   a .bag back into the recording dict (byte-identical read→write round-trip), `Recording.from_bag()`
-  builds the model classes. Writer-only code never lives in `missionviz_msgs` — the reader
-  (app) imports only definitions-side modules from there. The demo cases live at
+  builds the model classes, and `BagReader` is the shared lazy serving reader — the instance
+  `backend/main.py` loads the bag into and serves the frontend from (catalog + objects + events
+  eagerly, series windows and raw message text lazily). Writer-only code never lives in
+  `missionviz_msgs` — the app imports only definitions-side modules from there. The demo cases live at
   `generator/cases/launch/` (`make_bag.py`
   + `write_demo_bag.py` + `small_launch_example.ipynb`). The app imports `missionviz_msgs` from
-  the submodule (`app/__init__.py` puts `generator/` on `sys.path`); generation itself is
+  the submodule (`backend/__init__.py` puts `generator/` on `sys.path`); generation itself is
   standalone.
 - Initialize the submodule with `git submodule update --init generator`, then regenerate
   with `python generator/cases/launch/make_bag.py`. The writer publishes atomically, so the active bag can
@@ -177,7 +171,7 @@ to the internal part-shaped model: `rec.parts` = objects, `part.topics` = [intri
 position topic FIRST] + connected topics, `topic.name` = full path (identity),
 `topic.label` = display name.
 
-## Server API — `app/main.py` (+ `app/bagstore.py`, `app/encode.py`, `app/cache.py`)
+## Server API — `backend/main.py` (+ `backend/encode.py`, `backend/cache.py`, `backend/watcher.py`; bag reading via `missionviz/reader.py` BagReader)
 
 | endpoint | behavior |
 |---|---|
@@ -189,8 +183,8 @@ position topic FIRST] + connected topics, `topic.name` = full path (identity),
 | `GET /api/recording/bag` | download the current .bag |
 | `POST /api/recording?filename=x.bag` | raw-body .bag upload (File > Open), swaps the active recording; 400 on invalid |
 | `POST /api/reload` | re-read the active .bag from disk (toolbar ⟳); returns a diff: added/removed topics + per-topic t0/t1/message-count/ROS-type changes + schema version |
-| `GET /api/watch` | SSE stream; pushes `event: bag` with the same diff when the .bag file changes on disk (app/watcher.py polls md5/mtime/size every 2 s; notebook-recompute workflow) |
-| `GET /` + `/static/*` | webapp; Cesium/Chart.js/Leaflet vendored under `app/static/cesium|chartjs|leaflet` (gitignored, built into the image) |
+| `GET /api/watch` | SSE stream; pushes `event: bag` with the same diff when the .bag file changes on disk (backend/watcher.py polls md5/mtime/size every 2 s; notebook-recompute workflow) |
+| `GET /` + `/static/*` | webapp; Cesium/Chart.js/Leaflet vendored under `frontend/cesium|chartjs|leaflet` (gitignored, built into the image) |
 
 Frontend: `js/watch.js` wires the ⟳ button (POST /api/reload → `reloadData()` in `js/reload.js`)
 and the auto-refresh toggle (`mviz-autorefresh`; on a `bag` SSE event the data is swapped
@@ -212,7 +206,7 @@ topic first + connected topics; `topic.name` = full path identity, `topic.label`
 shared topics are fetched once per path and shared). Downstream modules consume one
 catalog/series model; display sites render `topicLabel()`/`refLabel()`.
 
-## Frontend architecture — ES modules in `app/static/js/` (loaded by `index.html` as `<script type="module" src="/static/js/main.js">`, assembled in `main.js`)
+## Frontend architecture — ES modules in `frontend/js/` (loaded by `index.html` as `<script type="module" src="/static/js/main.js">`, assembled in `main.js`)
 
 - `state` (in `state.js`) holds everything: rec, epoch, panes, selection, timeSel (rubber-band period),
   tView (zoomed time window), pinned, overrides (color/units per part|topic), contracted parts,
@@ -388,7 +382,7 @@ explicit effective Light/Dark override and therefore leaves System mode.
   directly permutes components.
 - **Format guards**: a bag whose /mviz/meta connection md5 does not match the current
   RecordingMeta definition, or that lacks /mviz/objects, is not a MissionViz recording —
-  BagRecording raises a clear ValueError (upload → HTTP 400 with the message).
+  BagReader raises a clear ValueError (upload → HTTP 400 with the message).
 - **Never write test bags to `generator/cases/launch/`** — tests must use `tmp_path`; the demo bag
   there is the app's default recording.
 - Cesium 1.148 does **not** bundle widget CSS in `Cesium.js` — `index.html` loads
@@ -423,7 +417,7 @@ explicit effective Light/Dark override and therefore leaves System mode.
   translation is used for TF-only frames. Link-kill events affect `edgeActive`, not measurement sampling.
 - Timeline wheel handler must return early over `.tl-label` so the list scrolls natively.
 - Browsers heuristically cache ES modules — after rebuilding the image the page can run **stale JS**.
-  `app/main.py` answers `/` and `/static/*` with `Cache-Control: no-cache` (ETag still gives 304);
+  `backend/main.py` answers `/` and `/static/*` with `Cache-Control: no-cache` (ETag still gives 304);
   if a verification ever shows old behavior, hard-reload or use a fresh origin (dev server port).
 - `flyToBoundingSphere`/`lookAt` rely on the local frame at the target: when track bounding spheres
   are centred deep inside the Earth (global/orbital recordings) that frame is degenerate and the
@@ -463,13 +457,13 @@ explicit effective Light/Dark override and therefore leaves System mode.
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 git submodule update --init generator           # fetch MissionViz-Generator (schema + demo generator)
 .venv/bin/python generator/cases/launch/make_bag.py  # regen demo bag atomically; use ⟳/auto-refresh or restart
-.venv/bin/uvicorn app.main:app --port 8000       # dev server → http://127.0.0.1:8000
+.venv/bin/uvicorn backend.main:app --port 8000       # dev server → http://127.0.0.1:8000
 .venv/bin/python -m pytest -q                    # tests (real-Chromium legs need Playwright)
 .venv/bin/python -m pip install -r scripts/requirements-docimages.txt  # once for doc images/browser tests
 .venv/bin/python -m playwright install chromium                        # once
 .venv/bin/python scripts/make_doc_images.py --out /tmp/mviz-images  # real offline captures
 .venv/bin/python scripts/compare_doc_images.py --candidate /tmp/mviz-images --output docs/images
-find app/static/js -name '*.js' | while read f; do node --check "$f"; done   # ES-module syntax check, recursive (CI does this)
+find frontend/js -name '*.js' | while read f; do node --check "$f"; done   # ES-module syntax check, recursive (CI does this)
 docker build -t missionviz-mvp . && docker rm -f missionviz 2>/dev/null; docker run -d --name missionviz -p 8000:8000 missionviz-mvp
 # rootless podman alternative: podman build -t missionviz-mvp . && podman run -d --name missionviz -p 8000:8000 localhost/missionviz-mvp
 # plain docker on a normal machine: docker compose up --build
@@ -505,7 +499,7 @@ browse click <ref> --tab <id> · browse fill <ref> <text> --tab <id> · browse t
   Commit + `git push origin master` after each feature batch.
 - `.github/workflows/ci.yml`: pytest matrix (py3.11–3.14) incl. `tests/test_ui_contract.py`
   (requirements contract, see `docs/requirements.md`), `node --check` on every
-  `app/static/js/*.js` module, all 11 `tests/*.test.mjs` suites, six required real-Chromium
+  `frontend/js/*.js` module, all 11 `tests/*.test.mjs` suites, six required real-Chromium
   workflows, and container image build (push to ghcr.io on tags). Runs on every push to master/main.
 - `.github/workflows/doc-images.yml`: runs `scripts/make_doc_images.py` with
   `scripts/doc_images_manifest.json` on every push to master/main and manual dispatch. The driver
@@ -514,7 +508,7 @@ browse click <ref> --tab <id> · browse fill <ref> <text> --tab <id> · browse t
   the workflow auto-commits significant `docs/images/` changes with `[skip ci]` (needs
   `contents: write`; serialized per branch). See `docs/developer-guide.md` §6.5.
 - `.gitignore` excludes `.venv/`, `__pycache__/`, `.pytest_cache/`, the vendored
-  `app/static/cesium/`, `app/static/chartjs/`, `app/static/leaflet/`, and the `.mviz-weblibs` stamp/
+  `frontend/cesium/`, `frontend/chartjs/`, `frontend/leaflet/`, and the `.mviz-weblibs` stamp/
   temporary install paths (built into the image, not committed).
 
 ## Feature status (user-approved list — all implemented & browser-verified)

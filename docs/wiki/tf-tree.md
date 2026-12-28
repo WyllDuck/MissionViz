@@ -35,7 +35,7 @@ tracks, models, camera modes, and the NED/ENU/ECEF widget — see
 ## 1. How the frame graph is built
 
 The graph is driven by a pure TF graph module
-(`app/static/js/plotting_tools/mapview/tf_tree.js`, node-tested in CI) with
+(`frontend/js/plotting_tools/mapview/tf_tree.js`, node-tested in CI) with
 these semantics:
 
 - **Nodes** come from the recording's parts/objects (each is a potential

@@ -5,8 +5,8 @@ reporting, and format guards. Uses synthetic bags, not the demo."""
 
 import pytest
 
-from app.bagstore import BagRecording
-from app.encode import decode_window, encode_window
+from missionviz.reader import BagReader
+from backend.encode import decode_window, encode_window
 from missionviz_msgs.bagio import OBJECTS_TOPIC, connections_topic, position_topic
 from missionviz.translator import write_bag, Rosbag, cdr
 from missionviz_msgs.types import get_typestore
@@ -66,7 +66,7 @@ def write(tmp_path, rec, name="t.bag"):
 # ---------------- round trip ----------------
 
 def test_catalog_shape(tmp_path):
-    bag = BagRecording(write(tmp_path, base_rec()))
+    bag = BagReader(write(tmp_path, base_rec()))
     cat = bag.catalog
     assert cat["schema_version"] == "3.0-bag"
     assert [t["path"] for t in cat["topics"]] == ["/propulsion/thrust", "/telecom/link"]
@@ -92,7 +92,7 @@ def test_catalog_shape(tmp_path):
 
 
 def test_virtual_position_topic_window(tmp_path):
-    bag = BagRecording(write(tmp_path, base_rec()))
+    bag = BagReader(write(tmp_path, base_rec()))
     w = bag.read_window("/mviz/objects/vehicle/position", 0.0, 100.0, 2000)
     assert w["ros_type"] == "missionviz_msgs/EphemerisSample"
     assert w["count"] == 2
@@ -110,7 +110,7 @@ def test_virtual_position_topic_window(tmp_path):
 
 
 def test_virtual_position_encodes_like_real_topic(tmp_path):
-    bag = BagRecording(write(tmp_path, base_rec()))
+    bag = BagReader(write(tmp_path, base_rec()))
     w = bag.read_window("/mviz/objects/vehicle/position", 0.0, 100.0, 2000)
     body, ctype = encode_window("/mviz/objects/vehicle/position", w["ros_type"], w["columns"])
     assert ctype == "application/octet-stream"
@@ -131,7 +131,7 @@ def test_relative_position_object(tmp_path):
             "frame_type": 1, "position": [0.0, 0.0, 6.0],
             "orientation": [1.0, 0.0, 0.0, 0.0], "frame_id": "vehicle_body"}}],
     })
-    bag = BagRecording(write(tmp_path, rec))
+    bag = BagReader(write(tmp_path, rec))
     obj = next(o for o in bag.catalog["objects"] if o["id"] == "bay")
     assert obj["position_type"] == "relative_state"
     assert obj["abstract"] is False
@@ -149,7 +149,7 @@ def test_connections_time_series_preserved(tmp_path):
         "t": [0.0, 60.0],
         "topics": [["/propulsion/thrust"], ["/propulsion/thrust", "/telecom/link"]],
     }
-    bag = BagRecording(write(tmp_path, rec))
+    bag = BagReader(write(tmp_path, rec))
     veh = next(o for o in bag.catalog["objects"] if o["id"] == "vehicle")
     assert veh["connections"]["t"] == [0.0, 60.0]
     assert veh["connections"]["topics"][1] == ["/propulsion/thrust", "/telecom/link"]
@@ -161,7 +161,7 @@ def test_connections_time_series_preserved(tmp_path):
 def test_reactivation_clears_died(tmp_path):
     rec = base_rec()
     rec["objects"][0]["samples"].append({"t": 90.0, "state": 0})  # reactivated
-    bag = BagRecording(write(tmp_path, rec))
+    bag = BagReader(write(tmp_path, rec))
     veh = next(o for o in bag.catalog["objects"] if o["id"] == "vehicle")
     assert veh["died"] is None and veh["state"] == "active"
     bag.close()
@@ -176,7 +176,7 @@ def errors_of(bag):
 def test_unknown_parent_reported_and_ignored(tmp_path):
     rec = base_rec()
     rec["objects"].append({"id": "orphan", "parent": "ghost", "samples": [{"t": 0.0}]})
-    bag = BagRecording(write(tmp_path, rec))
+    bag = BagReader(write(tmp_path, rec))
     obj = next(o for o in bag.catalog["objects"] if o["id"] == "orphan")
     assert obj["parent"] is None  # link ignored, treated as root
     assert any("unknown parent 'ghost'" in e for e in errors_of(bag))
@@ -187,7 +187,7 @@ def test_parent_cycle_reported_and_broken(tmp_path):
     rec = base_rec()
     rec["objects"].append({"id": "a", "parent": "b", "samples": [{"t": 0.0}]})
     rec["objects"].append({"id": "b", "parent": "a", "samples": [{"t": 0.0}]})
-    bag = BagRecording(write(tmp_path, rec))
+    bag = BagReader(write(tmp_path, rec))
     objs = {o["id"]: o for o in bag.catalog["objects"]}
     assert not (objs["a"]["parent"] == "b" and objs["b"]["parent"] == "a")  # cycle broken
     assert any("parent cycle" in e for e in errors_of(bag))
@@ -197,7 +197,7 @@ def test_parent_cycle_reported_and_broken(tmp_path):
 def test_unknown_connected_topic_ignored(tmp_path):
     rec = base_rec()
     rec["objects"][0]["connections"] = {"t": [0.0], "topics": [["/nope/missing", "/telecom/link"]]}
-    bag = BagRecording(write(tmp_path, rec))
+    bag = BagReader(write(tmp_path, rec))
     veh = next(o for o in bag.catalog["objects"] if o["id"] == "vehicle")
     assert veh["topics"] == ["/telecom/link"]  # bad path skipped
     assert any("'/nope/missing'" in e for e in errors_of(bag))
@@ -224,7 +224,7 @@ def test_connections_for_unknown_object_ignored(tmp_path):
         for t in rec["topics"]:
             bag.append_series(t["path"], "std_msgs/Float64",
                               t=t["series"]["t"], v=t["series"]["v"])
-    bag = BagRecording(path)
+    bag = BagReader(path)
     assert any("unknown object 'ghost'" in e for e in errors_of(bag))
     assert all(o["id"] != "ghost" for o in bag.catalog["objects"])
     bag.close()
@@ -250,7 +250,7 @@ def test_invalid_state_and_position_kind_reported(tmp_path):
         for t in rec["topics"]:
             bag.append_series(t["path"], "std_msgs/Float64",
                               t=t["series"]["t"], v=t["series"]["v"])
-    bag = BagRecording(path)
+    bag = BagReader(path)
     errs = errors_of(bag)
     assert any("invalid state 7" in e for e in errs)
     assert any("invalid position_kind 9" in e for e in errs)
@@ -262,7 +262,7 @@ def test_invalid_state_and_position_kind_reported(tmp_path):
 def test_unsupported_geometry_reported(tmp_path):
     rec = base_rec()
     rec["objects"][0]["samples"][0]["geometry"] = {"type": "arrow", "scale": [1, 1, 1]}
-    bag = BagRecording(write(tmp_path, rec))
+    bag = BagReader(write(tmp_path, rec))
     veh = next(o for o in bag.catalog["objects"] if o["id"] == "vehicle")
     assert veh["geometry"] is None  # ignored
     assert any("unsupported geometry type" in e for e in errors_of(bag))
@@ -274,7 +274,7 @@ def test_geometry_without_position_reported(tmp_path):
     rec["objects"].append({
         "id": "floaty", "samples": [{"t": 0.0, "geometry": {"type": "cube", "scale": [1, 1, 1]}}],
     })
-    bag = BagRecording(write(tmp_path, rec))
+    bag = BagReader(write(tmp_path, rec))
     assert any("has geometry but no position" in e for e in errors_of(bag))
     bag.close()
 
@@ -286,7 +286,7 @@ def test_reserved_namespace_topic_ignored(tmp_path):
         "frame": "", "t_start": 0.0, "t_end": 1.0,
         "series": {"t": [0.0], "v": [1.0]},
     })
-    bag = BagRecording(write(tmp_path, rec))
+    bag = BagReader(write(tmp_path, rec))
     assert "/mviz/vehicle/thrust" not in [t["path"] for t in bag.catalog["topics"]]
     assert any("reserved" in e for e in errors_of(bag))
     bag.close()
@@ -300,7 +300,7 @@ def test_undeclared_and_missing_topics_reported(tmp_path):
         "frame": "", "t_start": 0.0, "t_end": 1.0,
         "series": {"t": [], "v": []},
     })
-    bag = BagRecording(write(tmp_path, rec))
+    bag = BagReader(write(tmp_path, rec))
     paths = [t["path"] for t in bag.catalog["topics"]]
     assert "/ghost/topic" not in paths
     assert any("no messages in the bag" in e for e in errors_of(bag))
@@ -311,7 +311,7 @@ def test_empty_object_id_ignored(tmp_path):
     rec = base_rec()
     rec["objects"].append({"id": "", "samples": [{"t": 0.0}]})
     # writer keys objects by id; an empty id still writes a snapshot
-    bag = BagRecording(write(tmp_path, rec))
+    bag = BagReader(write(tmp_path, rec))
     assert all(o["id"] for o in bag.catalog["objects"])
     assert any("empty object id" in e for e in errors_of(bag))
     bag.close()
@@ -324,7 +324,7 @@ def test_bag_without_objects_topic_refused(tmp_path):
     rec["objects"] = []
     path = write(tmp_path, rec)
     with pytest.raises(ValueError, match="no /mviz/objects"):
-        BagRecording(path)
+        BagReader(path)
 
 
 def test_meta_definition_mismatch_refused(tmp_path):
@@ -351,7 +351,7 @@ def test_meta_definition_mismatch_refused(tmp_path):
         bag.append(OBJECTS_TOPIC, 0.0, msg_type="missionviz_msgs/Object",
                    fields={"id": "x"})
     with pytest.raises(ValueError, match="definition mismatch"):
-        BagRecording(path)
+        BagReader(path)
 
 
 def test_not_a_missionviz_bag_refused(tmp_path):
@@ -359,13 +359,13 @@ def test_not_a_missionviz_bag_refused(tmp_path):
     with Rosbag(str(path), epoch=EPOCH) as bag:
         bag.append("/some/topic", 0.0, msg_type="std_msgs/Float64", fields={"data": 1.0})
     with pytest.raises(ValueError, match="not a MissionViz bag"):
-        BagRecording(path)
+        BagReader(path)
 
 
 # ---------------- diff / meta ----------------
 
 def test_meta_counts(tmp_path):
-    bag = BagRecording(write(tmp_path, base_rec()))
+    bag = BagReader(write(tmp_path, base_rec()))
     m = bag.meta()
     assert m["n_objects"] == 3 and m["n_topics"] == 2 and m["n_events"] == 1
     assert m["n_errors"] == 0
@@ -373,7 +373,7 @@ def test_meta_counts(tmp_path):
 
 
 def test_diff_detects_object_and_topic_changes(tmp_path):
-    a = BagRecording(write(tmp_path, base_rec(), "a.bag"))
+    a = BagReader(write(tmp_path, base_rec(), "a.bag"))
     rec = base_rec()
     rec["objects"].append({"id": "new_obj", "samples": [{"t": 0.0}]})
     rec["topics"].append({
@@ -381,7 +381,7 @@ def test_diff_detects_object_and_topic_changes(tmp_path):
         "frame": "", "t_start": 0.0, "t_end": 100.0,
         "series": {"t": [0.0], "v": [28.0]},
     })
-    b = BagRecording(write(tmp_path, rec, "b.bag"))
+    b = BagReader(write(tmp_path, rec, "b.bag"))
     d = a.diff(b)
     assert d["changed"] is True
     assert d["added_objects"] == ["new_obj"]

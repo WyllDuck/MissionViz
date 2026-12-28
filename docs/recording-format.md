@@ -235,7 +235,7 @@ A bag is refused with a clear error when:
   `RecordingMeta` (format mismatch), or
 - `/mviz/objects` is missing.
 
-`BagRecording` raises a `ValueError` with the reason; an upload of such a bag
+`BagReader` raises a `ValueError` with the reason; an upload of such a bag
 returns **HTTP 400** with the message. Object geometry travels as the
 `visualization_msgs/Marker` inside `Object` snapshots.
 

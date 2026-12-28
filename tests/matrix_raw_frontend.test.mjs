@@ -10,8 +10,8 @@ const {
   matrixInline,
   topicValueAt,
   topicValueLines,
-} = await import("../app/static/js/state.js");
-const { matrixTableHtml } = await import("../app/static/js/matrixview.js");
+} = await import("../frontend/js/state.js");
+const { matrixTableHtml } = await import("../frontend/js/matrixview.js");
 
 const matrixTopic = () => ({
   name: "aero/Cd",

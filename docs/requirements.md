@@ -81,7 +81,7 @@ in the table are manual unless the CI `browser` job is named.
 ## Git hygiene
 | # | Requirement | Status | Checked by |
 |---|---|---|---|
-| G1 | All JS modules parse as ESM | ✅ | CI `js-syntax` job (`node --check` recursively over every `app/static/js/**/*.js`) |
+| G1 | All JS modules parse as ESM | ✅ | CI `js-syntax` job (`node --check` recursively over every `frontend/js/**/*.js`) |
 | G2 | Tests green in CI matrix py3.11–3.14 + every Node suite in the `js-syntax` job | ✅ | CI `test` job (`pytest -q`, incl. `test_ci_runs_all_test_suites`, `test_pure_frontend_modules_wired`); `js-syntax` runs every `tests/*.test.mjs`; numpy pinned per interpreter (2.4.0 on py3.11) |
 | G3 | Working tree clean after each push | ✅ | process rule (`git status` empty after commit) |
 | G4 | Real user workflows are required in CI, not manual-only; the image build waits for Python, Node, and Chromium jobs | ✅ | CI `browser` job (six workflows) and `build-image.needs: [test, js-syntax, browser]` |

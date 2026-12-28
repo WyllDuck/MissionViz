@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { toYaml, fromYaml } from "../app/static/js/yaml.js";
+import { toYaml, fromYaml } from "../frontend/js/yaml.js";
 
 const viewConfig = {
   app: "missionviz",

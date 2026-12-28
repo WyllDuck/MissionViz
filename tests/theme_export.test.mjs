@@ -5,7 +5,7 @@
 // ({ ...scene, background: null }); these tests pin that mechanism and guard
 // the default sceneToSvg behavior (opaque background rect) for other callers.
 import assert from "node:assert/strict";
-import { sceneToSvg } from "../app/static/js/plotting_tools/scene.js";
+import { sceneToSvg } from "../frontend/js/plotting_tools/scene.js";
 
 let count = 0;
 function test(name, fn) { fn(); count++; console.log(`ok ${name}`); }

@@ -175,7 +175,7 @@ Watch mode supports a **notebook/recompute workflow**: you regenerate the
    half-written bag ever appears. Never expose a half-written bag yourself —
    the watcher would read it.
 2. **The server polls** the active file's MD5, size, and mtime every
-   **2 seconds** (`app/watcher.py`).
+   **2 seconds** (`backend/watcher.py`).
 3. **On change**, the server re-opens the bag, computes the same diff as
    ⟳, and broadcasts it as an SSE **`event: bag`** on `GET /api/watch`.
 4. **The browser reacts** according to the **auto-refresh** checkbox beside

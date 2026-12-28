@@ -31,7 +31,7 @@ import {
   messageSelKey,
   messageSelMatches,
   messageSelSamplePresent,
-} from "../app/static/js/timeline_map.js";
+} from "../frontend/js/timeline_map.js";
 
 const close = (actual, expected, eps = 1e-7) => {
   assert.ok(Math.abs(actual - expected) <= eps, `${actual} != ${expected}`);

@@ -52,7 +52,7 @@ jobs:
           node-version: 22
       - name: syntax-check all frontend ES modules (recursive — incl. plotting_tools/)
         run: |
-          find app/static/js -name '*.js' | sort | while read f; do
+          find frontend/js -name '*.js' | sort | while read f; do
             echo "checking $f"
             node --check "$f"
           done

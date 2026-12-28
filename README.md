@@ -59,13 +59,13 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 git submodule update --init generator          # schema package + demo generator
 .venv/bin/python generator/cases/launch/make_bag.py  # optional: regenerate the demo
-.venv/bin/uvicorn app.main:app --port 8000
+.venv/bin/uvicorn backend.main:app --port 8000
 ```
 
 Then open **http://127.0.0.1:8000**. To use a different file without changing the default:
 
 ```bash
-MVIZ_BAG=/absolute/path/to/recording.bag .venv/bin/uvicorn app.main:app --port 8000
+MVIZ_BAG=/absolute/path/to/recording.bag .venv/bin/uvicorn backend.main:app --port 8000
 ```
 
 Without vendored web libraries, `index.html` can use pinned CDN fallbacks, which requires internet access. The container image is the reproducible self-contained option.
@@ -106,7 +106,7 @@ For a notebook/recompute workflow, write the bag **atomically** (temporary file 
 .venv/bin/python -m pytest -q -m 'not browser'
 
 # Recursive ES-module syntax check and every pure frontend suite
-find app/static/js -name '*.js' | sort | while read f; do node --check "$f"; done
+find frontend/js -name '*.js' | sort | while read f; do node --check "$f"; done
 for t in tests/*.test.mjs; do node "$t"; done
 
 # Real Chromium workflows (required in CI; optional locally)

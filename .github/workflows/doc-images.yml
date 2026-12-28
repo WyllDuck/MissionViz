@@ -47,7 +47,7 @@ jobs:
         run: python -m pytest -q tests/test_doc_image_compare.py
 
       - name: Recompute docs/images from the real UI
-        # Shot inventory: scripts/doc_images_manifest.json; setups: app/static/js/docshots.js
+        # Shot inventory: scripts/doc_images_manifest.json; setups: frontend/js/docshots.js
         # Vendor pinned libraries, block external requests, then filter only tiny WebGL noise.
         run: |
           rm -rf /tmp/mviz-doc-images

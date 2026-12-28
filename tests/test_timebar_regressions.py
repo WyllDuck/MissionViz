@@ -1,6 +1,6 @@
 """Regression tests for the timeline fixes and the single-message dot inspection.
 
-Behavioral core: the pure helpers in app/static/js/timeline_map.js, executed
+Behavioral core: the pure helpers in frontend/js/timeline_map.js, executed
 here through the node suites (tests/timebar_regressions.test.mjs plus the
 pre-existing tests/timeline_map.test.mjs) so CI's pytest matrix runs them;
 ci.yml's wildcard Node job runs the same files independently as well.
@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-JS = ROOT / "app" / "static" / "js"
+JS = ROOT / "frontend" / "js"
 NODE = shutil.which("node")
 
 

@@ -4,9 +4,9 @@ import {
   DEFAULT_ROT3, clampRotation, computeLimits, normalizePoints,
   niceStep, axisTicks, formatTick, rotatePoint,
   cubeVertices, cubeEdges, pointOnEdge, convexHull, createCamera, selectAxisEdges,
-} from "../app/static/js/plotting_tools/plot3d/plot3dmath.js";
-import { AXIS3, buildPlot3dScene } from "../app/static/js/plotting_tools/plot3d/scene3d.js";
-import { sceneToSvg, drawPrimitives } from "../app/static/js/plotting_tools/scene.js";
+} from "../frontend/js/plotting_tools/plot3d/plot3dmath.js";
+import { AXIS3, buildPlot3dScene } from "../frontend/js/plotting_tools/plot3d/scene3d.js";
+import { sceneToSvg, drawPrimitives } from "../frontend/js/plotting_tools/scene.js";
 
 let count = 0;
 function test(name, fn) { fn(); count++; console.log(`ok ${name}`); }
