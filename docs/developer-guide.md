@@ -27,6 +27,7 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 │   │   ├── model.py                  # Recording/MissionObject/DataTopic/Event/Segment + Position/Geometry hierarchies
 │   │   ├── rules.py                  # Rule hierarchy policing the schema 3.0 rules
 │   │   ├── orchestrator.py           # Orchestrator base + MissionVizOrchestrator (fail fast)
+│   │   ├── reader.py                 # read_bag / Recording.from_bag — read a .bag back (round-trip)
 │   │   └── translator/               # the rosbag-writing code
 │   │       ├── base.py               # Translator abstract base
 │   │       ├── ros1.py               # Ros1BagTranslator

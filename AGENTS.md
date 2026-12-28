@@ -25,7 +25,8 @@ container. Post-processing only — no simulation, no live streams, no control.
 │   ├── missionviz/                 #   user-facing generation module: model.py (data classes),
 │   │                               #   rules.py (Rule hierarchy), orchestrator.py (fail-fast
 │   │                               #   MissionVizOrchestrator), translator/ (Rosbag builder +
-│   │                               #   write_bag dict writer — the rosbag-writing code)
+│   │                               #   write_bag dict writer — the rosbag-writing code),
+│   │                               #   reader.py (read_bag / Recording.from_bag — read a .bag back)
 │   ├── missionviz_msgs/            #   message DEFINITIONS package (reader side): msg/*.msg
 │   │                               #   (RecordingMeta, Segment, Event, TopicInfo, EphemerisSample,
 │   │                               #   RelativeState, Object, TopicList), types.py (TypeStore
@@ -153,7 +154,9 @@ exist).
   `rules.py` Rule hierarchy, `orchestrator.py` (fail-fast `MissionVizOrchestrator`), and
   `translator/` holding ALL the rosbag-writing code (`rosbag.py` append-style builder + writer-side
   helpers `build_msg`/`matrix_fields`/`cdr`/`ros1`; `bagio.py` `write_bag(path, rec_dict)` +
-  recording-level field builders). Writer-only code never lives in `missionviz_msgs` — the reader
+  recording-level field builders), and `reader.py` — the reverse direction: `read_bag(path)` parses
+  a .bag back into the recording dict (byte-identical read→write round-trip), `Recording.from_bag()`
+  builds the model classes. Writer-only code never lives in `missionviz_msgs` — the reader
   (app) imports only definitions-side modules from there. The demo cases live at
   `generator/cases/launch/` (`make_bag.py`
   + `write_demo_bag.py` + `small_launch_example.ipynb`). The app imports `missionviz_msgs` from

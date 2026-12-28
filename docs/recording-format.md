@@ -324,7 +324,14 @@ What this demonstrates:
   with one path list per timestamp.
 
 For incremental production use the append-style `Rosbag` builder
-(`missionviz_msgs/rosbag.py`) directly — see the
+(`missionviz.translator.rosbag`, importable as `from missionviz.translator
+import Rosbag`) directly — see the
 [Developer Guide](developer-guide.md#25-producing-bags). Write bags
 **atomically** (the builder does tmp file + `os.replace`) so the disk watcher
 never reads a half-written bag.
+
+The reverse direction also exists: `missionviz.reader.read_bag(path)` parses a
+.bag back into exactly this recording-dict shape (read → write reproduces the
+file byte-for-byte), and `Recording.from_bag(path)` builds the model classes —
+see `generator/docs/07-generating-with-the-module.md` in the
+MissionViz-Generator submodule.
