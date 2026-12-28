@@ -28,7 +28,8 @@ container. Post-processing only — no simulation, no live streams, no control.
 │   │                               #   write_bag dict writer — the rosbag-writing code)
 │   ├── missionviz_msgs/            #   message DEFINITIONS package (reader side): msg/*.msg
 │   │                               #   (RecordingMeta, Segment, Event, TopicInfo, EphemerisSample,
-│   │                               #   RelativeState, Object, TopicList), types.py, matrix.py,
+│   │                               #   RelativeState, Object, TopicList), types.py (TypeStore
+│   │                               #   registration), matrix.py (label convention + reader decode),
 │   │                               #   bagio.py (shared constants/topic helpers)
 │   └── cases/launch/               #   demo generator: make_bag.py + write_demo_bag.py
 │                                       #   + invented-ascent-multipart.bag (committed demo
@@ -146,11 +147,15 @@ exist).
 - The public [MissionViz-Generator](https://github.com/WyllDuck/MissionViz-Generator)
   submodule at `generator/` is the standalone rosbag generation system, two packages:
   `missionviz_msgs/` — the message DEFINITIONS (reader side): `msg/{RecordingMeta,Segment,Event,
-  TopicInfo,EphemerisSample,RelativeState,Object,TopicList}.msg` + `types.py` TypeStore registration + `matrix.py` + shared constants/helpers in
-  `bagio.py`; and `missionviz/` — the user-facing generation module: `model.py` data classes,
+  TopicInfo,EphemerisSample,RelativeState,Object,TopicList}.msg` + `types.py` TypeStore registration
+  + `matrix.py` (matrix label convention constants + reader-side decode) + shared constants/helpers
+  in `bagio.py`; and `missionviz/` — the user-facing generation module: `model.py` data classes,
   `rules.py` Rule hierarchy, `orchestrator.py` (fail-fast `MissionVizOrchestrator`), and
-  `translator/` holding the rosbag-writing code (`rosbag.py` append-style builder + `bagio.py`
-  `write_bag(path, rec_dict)`). The demo cases live at `generator/cases/launch/` (`make_bag.py`
+  `translator/` holding ALL the rosbag-writing code (`rosbag.py` append-style builder + writer-side
+  helpers `build_msg`/`matrix_fields`/`cdr`/`ros1`; `bagio.py` `write_bag(path, rec_dict)` +
+  recording-level field builders). Writer-only code never lives in `missionviz_msgs` — the reader
+  (app) imports only definitions-side modules from there. The demo cases live at
+  `generator/cases/launch/` (`make_bag.py`
   + `write_demo_bag.py` + `small_launch_example.ipynb`). The app imports `missionviz_msgs` from
   the submodule (`app/__init__.py` puts `generator/` on `sys.path`); generation itself is
   standalone.

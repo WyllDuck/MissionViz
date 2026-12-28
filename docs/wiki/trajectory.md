@@ -410,7 +410,7 @@ Notes:
 ## 15. Producer example
 
 ```python
-from missionviz_msgs import Rosbag
+from missionviz.translator import Rosbag
 
 with Rosbag("mission.bag", epoch="2026-01-01T00:00:00Z") as bag:
     bag.append_series(

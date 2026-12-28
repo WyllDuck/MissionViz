@@ -255,12 +255,12 @@ objects, position topic first + connected topics).
 
 ## Producer example
 
-The simplest producer is `missionviz_msgs.bagio.write_bag(path, rec_dict)`.
+The simplest producer is `missionviz.translator.write_bag(path, rec_dict)`.
 Below is a minimal **working** schema-3.0 recording dict (pattern copied from
 `base_rec()` in `tests/test_objects_schema.py`):
 
 ```python
-from missionviz_msgs.bagio import write_bag
+from missionviz.translator import write_bag
 
 EPOCH = "2026-01-01T00:00:00Z"
 

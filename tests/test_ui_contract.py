@@ -668,6 +668,12 @@ def test_missionviz_msgs_package():
     assert "ROS1_NOETIC" in ts and "register_msgs" in ts
     for name in ["Object", "TopicList"]:
         assert f'"{name}"' in ts, f"types.py MSG_NAMES missing {name}"
+    # writer-side helpers (matrix field encoder, type-name conversion) live in
+    # the translator, not in the definitions package
+    assert "def matrix_fields" not in read(pkg / "matrix.py")
+    assert "def cdr" not in ts and "def ros1" not in ts
+    rosbag_src = read(tr / "rosbag.py")
+    assert "def matrix_fields" in rosbag_src and "def cdr" in rosbag_src
 
 
 def test_generator_submodule():

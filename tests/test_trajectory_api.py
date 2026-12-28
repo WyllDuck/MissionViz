@@ -18,8 +18,8 @@ from app.bagstore import BagRecording
 from app.encode import decode_window, encode_window
 from missionviz_msgs import get_typestore
 from missionviz_msgs.bagio import KIND_FOR_ROS_TYPE, ROS_TYPE_FOR_KIND
-from missionviz.translator import Rosbag, write_bag
-from missionviz_msgs.types import cdr, epoch_to_ns
+from missionviz.translator import Rosbag, write_bag, cdr
+from missionviz_msgs.types import epoch_to_ns
 
 
 EPOCH = "2026-01-01T00:00:00Z"

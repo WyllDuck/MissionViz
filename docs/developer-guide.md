@@ -261,7 +261,7 @@ Object geometry travels as an RViz-style `visualization_msgs/Marker` inside `Obj
 Use the append-style builder when messages are computed incrementally:
 
 ```python
-from missionviz_msgs import Rosbag
+from missionviz.translator import Rosbag
 
 with Rosbag("mission.bag", epoch="2026-01-01T00:00:00Z") as bag:
     bag.append(
@@ -322,7 +322,7 @@ For `Float64MultiArray`, `append_series()` accepts one vector/matrix (broadcast 
 
 `append()` also accepts a ready-made rosbags message object through `msg=`. Nested plain dictionaries are recursively converted by `build_msg()`. A topic cannot be registered with two different message types.
 
-The builder writes to `<path>.tmp`, closes the writer/index, and publishes with `os.replace()` only when the context exits successfully. A failed context removes the temporary file. This atomic publish is required for the disk watcher: readers should never observe a partially written bag. `missionviz_msgs.bagio.write_bag(path, rec_dict)` is the convenience wrapper for an already assembled recording dictionary; it writes metadata, events, object snapshots and topic connections, and each topic series through the same builder. See [recording-format.md](recording-format.md#producer-example) for a complete `write_bag` recording-dict example.
+The builder writes to `<path>.tmp`, closes the writer/index, and publishes with `os.replace()` only when the context exits successfully. A failed context removes the temporary file. This atomic publish is required for the disk watcher: readers should never observe a partially written bag. `missionviz.translator.write_bag(path, rec_dict)` is the convenience wrapper for an already assembled recording dictionary; it writes metadata, events, object snapshots and topic connections, and each topic series through the same builder. See [recording-format.md](recording-format.md#producer-example) for a complete `write_bag` recording-dict example.
 
 ## 3. Server and API reference
 

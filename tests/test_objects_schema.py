@@ -8,8 +8,8 @@ import pytest
 from app.bagstore import BagRecording
 from app.encode import decode_window, encode_window
 from missionviz_msgs.bagio import OBJECTS_TOPIC, connections_topic, position_topic
-from missionviz.translator import write_bag, Rosbag
-from missionviz_msgs.types import get_typestore, cdr
+from missionviz.translator import write_bag, Rosbag, cdr
+from missionviz_msgs.types import get_typestore
 
 EPOCH = "2026-01-01T00:00:00Z"
 
