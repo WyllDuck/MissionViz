@@ -4,9 +4,9 @@
 //
 // Conventions
 // -----------
-// - Quaternions are [w, x, y, z] (scalar first) everywhere. Legacy
-//   QuaternionStamped wire columns are converted to this order by api.js
-//   before any series reaches this module.
+// - Quaternions are [w, x, y, z] (scalar first) everywhere. Wire columns
+//   are converted to this order by api.js before any series reaches this
+//   module.
 // - A `relative_state` topic describes ONE directed frame edge:
 //     reference_id = parent (reference) frame, target_id = child (target) frame.
 //   series.position[i]    = child origin expressed in the parent frame [x,y,z]
@@ -251,79 +251,22 @@ export function quatSlerp(a, b, u) {
 
 // ---------- frame-edge kill events ----------
 
-// Collect known frame ids and directed "reference is parent of target" relations
-// from the optional `known` argument of parseFrameEdgeKills. Accepted shapes:
-//   - iterable of id strings                     -> existence only
-//   - iterable of part-like { id, parent? }      -> + parent links
-//   - { ids?, parts?, edges?, parentOf? }        -> combined; edges entries may
-//     be { reference_id, target_id } objects or [ref, tgt] pairs; parentOf may
-//     be a child->parent object map or Map.
-function knownRelations(known) {
-  const ids = new Set();
-  const pairs = new Set(); // "ref\u0001tgt" — ref is the parent/reference of tgt
-  const addId = (v) => { const id = normId(v); if (id) ids.add(id); };
-  const addPair = (ref, tgt) => {
-    const r = normId(ref), t = normId(tgt);
-    if (r && t && r !== t) pairs.add(r + "\u0001" + t);
-  };
-  const addPart = (p) => {
-    if (!p || typeof p !== "object") { addId(p); return; }
-    addId(p.id);
-    if (p.parent != null) addPair(p.parent, p.id);
-  };
-  const addEdge = (e) => {
-    if (Array.isArray(e)) { addPair(e[0], e[1]); return; }
-    if (e && typeof e === "object") addPair(e.reference_id, e.target_id);
-  };
-  if (known != null && typeof known !== "string") {
-    if (typeof known[Symbol.iterator] === "function") {
-      for (const item of known) addPart(item);
-    } else if (typeof known === "object") {
-      if (known.ids != null) for (const v of known.ids) addId(v);
-      if (known.parts != null) for (const p of known.parts) addPart(p);
-      if (known.edges != null) for (const e of known.edges) addEdge(e);
-      if (known.parentOf != null) {
-        const entries = known.parentOf instanceof Map
-          ? known.parentOf.entries()
-          : Object.entries(known.parentOf);
-        for (const [child, parent] of entries) addPair(parent, child);
-      }
-    }
-  }
-  return { ids, supports: (ref, tgt) => pairs.has(normId(ref) + "\u0001" + normId(tgt)) };
-}
-
 // Parse one frame_edges_killed entry into [reference_id, target_id] or null.
-//
-// - "body:<child>-><parent>" (demo convention): the "body:" prefix
-//   unambiguously marks the left side as the child/target frame, so the entry
-//   parses to reference_id=<parent>, target_id=<child>. No knowledge of part
-//   ids is needed; unknown ids simply match no edge later.
-// - "<a>-><b>" without the prefix is *claimed* to be already canonical
-//   (reference->target), but the same string could be a prefix-less legacy
-//   child->parent entry, so it is accepted ONLY when known part/edge relations
-//   make the canonical reading unambiguous: the canonical direction a->b must
-//   be supported (an existing relative edge or part parent link) and the
-//   reverse direction b->a must NOT be supported. Without relation knowledge
-//   (e.g. only a flat list of part ids) direction cannot be proven, so
-//   unprefixed entries are ignored. This is the chosen, documented behavior.
-// - Anything else (non-string, missing/extra "->", empty sides, empty "body:"
-//   child) is malformed and ignored safely.
-function parseKillEntry(raw, rel) {
+// Syntax: "body:<child>-><parent>" — the "body:" prefix marks the left side as
+// the child/target frame, so the entry parses to reference_id=<parent>,
+// target_id=<child>. Anything else (non-string, missing/extra "->", empty
+// sides, missing prefix) is malformed and ignored safely.
+function parseKillEntry(raw) {
   if (typeof raw !== "string") return null;
   const s = raw.trim();
   const arrow = s.indexOf("->");
   if (arrow <= 0 || arrow !== s.lastIndexOf("->")) return null; // exactly one arrow
   const left = s.slice(0, arrow).trim();
   const right = s.slice(arrow + 2).trim();
-  if (!left || !right) return null;
-  if (left.startsWith("body:")) {
-    const child = left.slice("body:".length).trim();
-    if (!child) return null;
-    return [right, child]; // reference = parent (right), target = child (left)
-  }
-  if (rel.supports(left, right) && !rel.supports(right, left)) return [left, right];
-  return null;
+  if (!left.startsWith("body:")) return null;
+  const child = left.slice("body:".length).trim();
+  if (!child || !right) return null;
+  return [right, child]; // reference = parent (right), target = child (left)
 }
 
 // Parse /mviz/events into canonical frame-edge kill times.
@@ -331,8 +274,7 @@ function parseKillEntry(raw, rel) {
 // kills hit the same edge the earliest wins (buildTFTree takes the minimum).
 // Malformed events, payloads and entries are ignored silently. `payload` may
 // also be a JSON string (defensive: the server normally pre-parses it).
-export function parseFrameEdgeKills(events, known) {
-  const rel = knownRelations(known);
+export function parseFrameEdgeKills(events) {
   const out = [];
   const list = Array.isArray(events) ? events : [];
   for (const ev of list) {
@@ -347,7 +289,7 @@ export function parseFrameEdgeKills(events, known) {
     const entries = payload.frame_edges_killed;
     if (!Array.isArray(entries)) continue;
     for (const raw of entries) {
-      const kill = parseKillEntry(raw, rel);
+      const kill = parseKillEntry(raw);
       if (kill) out.push({ reference_id: kill[0], target_id: kill[1], t });
     }
   }
@@ -433,8 +375,7 @@ function sampleTrackQuat(track, t) {
 //                  series shape described at the top of this file.
 //   absolutePose — injected callback (id, t) -> { position: [x,y,z] ECEF,
 //                  orientation?: [w,x,y,z] ECEF } | null. It is the source of
-//                  truth for absolute positions (legacy position/quaternion
-//                  topics are resolved outside this module) and may clamp to
+//                  truth for absolute positions and may clamp to
 //                  its own topic lifetime; it is called with the node-lifetime
 //                  clamped time. Missing/throwing callbacks behave as null.
 // Returns { nodes, edges, hasRelative, sample, edgeActive, linkPositions }:
@@ -526,7 +467,7 @@ export function buildTFTree(rec, absolutePose) {
   }
 
   // ---- kill times from events (earliest kill per edge wins) ----
-  const kills = parseFrameEdgeKills(rec && rec.events, { parts, edges });
+  const kills = parseFrameEdgeKills(rec && rec.events);
   for (const kill of kills) {
     for (const edge of edges) {
       if (edge.reference_id === kill.reference_id && edge.target_id === kill.target_id) {

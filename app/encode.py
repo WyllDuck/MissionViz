@@ -11,7 +11,7 @@ Numeric topics are sent as raw little-endian float64 columns:
 `offset`/`bytes` are relative to the byte right after the header. The client
 just wraps each numeric slice in a Float64Array — no JSON.parse of big arrays.
 Per-sample strings for EphemerisSample and RelativeState live in
-`string_columns`; legacy binary headers do not gain that key.
+`string_columns`; simple-type headers do not gain that key.
 
 std_msgs/String topics are tiny by nature (const/text): they are sent as plain
 JSON (encoding "json") with the classic {"series": {"t": [...], "v": [...]}}.
@@ -44,7 +44,7 @@ def _ros1_type(ros_type: str) -> str:
 
 
 def wire_version_for(ros_type: str) -> int:
-    """Legacy envelopes stay byte/ETag compatible; complex types are v2."""
+    """Simple types keep the v1 envelope; types with string columns are v2."""
     return WIRE_VERSION if _ros1_type(ros_type) in STRING_COLUMNS else 1
 
 

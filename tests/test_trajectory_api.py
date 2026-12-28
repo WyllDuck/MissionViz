@@ -140,8 +140,7 @@ def test_message_schema_registration_and_kind_mappings():
     assert ROS_TYPE_FOR_KIND["relative_state"] == RELATIVE
     assert KIND_FOR_ROS_TYPE[EPHEMERIS] == "ephemeris"
     assert KIND_FOR_ROS_TYPE[RELATIVE] == "relative_state"
-    # All legacy display-kind mappings remain present and unchanged.
-    assert ROS_TYPE_FOR_KIND["position_lla"] == "sensor_msgs/NavSatFix"
+    # Display-kind mappings match the writer's table.
     assert ROS_TYPE_FOR_KIND["quaternion"] == "geometry_msgs/QuaternionStamped"
     assert ROS_TYPE_FOR_KIND["scalar"] == "std_msgs/Float64"
     assert ROS_TYPE_FOR_KIND["text"] == "std_msgs/String"
@@ -364,8 +363,7 @@ def test_zero_defaults_and_scalar_metadata_for_both_new_types(tmp_path):
 
 def test_diff_detects_topic_type_changes(tmp_path):
     """Same topic path with a different ros_type/kind must show up in the diff
-    (schema_version is constant "3.0-bag" now — the clean break removed the
-    1.0/2.0 schema versions)."""
+    (schema_version is the constant "3.0-bag")."""
     a_path = tmp_path / "a-diff.bag"
     b_path = tmp_path / "b-diff.bag"
     times = [0.0, 1.0]
@@ -382,46 +380,40 @@ def test_diff_detects_topic_type_changes(tmp_path):
         assert diff["changed_topics"][0]["kind"] == ["scalar", "ephemeris"]
 
 
-def test_legacy_topic_kinds_and_envelopes_remain_compatible(tmp_path):
-    """The legacy *topic kinds* (position_lla/quaternion/scalar/text) still
-    round-trip under schema 3.0-bag with their original wire formats (binary
-    envelope without wire_version for NavSatFix, plain JSON for String).
-
-    What is gone is the legacy *part-based bag structure*: those bags are
-    refused (covered by tests/test_objects_schema.py)."""
-    path = tmp_path / "legacy-kinds.bag"
+def test_simple_topic_kinds_and_envelopes(tmp_path):
+    """Simple topic kinds (quaternion/scalar/text) round-trip with their wire
+    formats: binary v1 envelope for numeric types, plain JSON for String."""
+    path = tmp_path / "simple-kinds.bag"
     topics = [
-        _topic("/obj/position", "position", "position_lla", {
-            "t": [0.0, 1.0, 2.0], "lat": [10.0, 11.0, 12.0],
-            "lon": [20.0, 21.0, 22.0], "alt": [30.0, 31.0, 32.0],
-        }, frame="LLA"),
         _topic("/obj/TF", "TF", "quaternion", {
             "t": [0.0, 1.0, 2.0],
             "q": [[1.0, 0.0, 0.0, 0.0], [0.9, 0.1, 0.0, 0.0], [0.8, 0.2, 0.0, 0.0]],
         }, frame="body"),
         _topic("/obj/speed", "speed", "scalar", {"t": [0.0, 1.0, 2.0], "v": [1.0, 2.0, 3.0]}),
-        _topic("/obj/label", "label", "text", {"t": [0.0], "v": ["legacy"]}),
+        _topic("/obj/label", "label", "text", {"t": [0.0], "v": ["nominal"]}),
     ]
-    _write_recording(path, topics, name="legacy-mini")
+    _write_recording(path, topics, name="simple-mini")
     with _open_recording(path) as recording:
         assert recording.catalog["schema_version"] == "3.0-bag"
         assert {topic["type"] for topic in recording.catalog["topics"]} == {
-            "position_lla", "quaternion", "scalar", "text",
+            "quaternion", "scalar", "text",
         }
-        position = recording.read_window("/obj/position", 0.0, 2.0, 2)
-        assert np.array_equal(position["columns"]["t"], [0.0, 2.0])
-        body, media_type = encode_window("/obj/position", position["ros_type"], position["columns"])
+        speed = recording.read_window("/obj/speed", 0.0, 2.0, 2)
+        assert np.array_equal(speed["columns"]["t"], [0.0, 2.0])
+        body, media_type = encode_window("/obj/speed", speed["ros_type"], speed["columns"])
         assert media_type == "application/octet-stream"
         assert "string_columns" not in _binary_header(body)
-        assert "wire_version" not in _binary_header(body)  # legacy bytes stay unchanged
+        assert "wire_version" not in _binary_header(body)  # simple types keep v1
         decoded = decode_window(body)
         assert decoded["encoding"] == "bin" and decoded["string_columns"] == {}
-        assert np.array_equal(decoded["columns_data"]["alt"], [30.0, 32.0])
+        assert np.array_equal(decoded["columns_data"]["v"], [1.0, 3.0])
 
         text = recording.read_window("/obj/label", 0.0, 2.0, 100)
         body, media_type = encode_window("/obj/label", text["ros_type"], text["columns"])
         assert media_type == "application/json"
         decoded_text = decode_window(body)
         assert decoded_text["encoding"] == "json"
-        assert decoded_text["series"] == {"t": [0.0], "v": ["legacy"]}
+        assert decoded_text["series"] == {"t": [0.0], "v": ["nominal"]}
         assert "columns_data" not in decoded_text
+
+

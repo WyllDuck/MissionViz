@@ -2,7 +2,7 @@
 
 This guide explains the current MissionViz codebase: the FastAPI/rosbags backend, the ROS1 recording schema, the binary series protocol, the browser ES-module architecture, and the test/CI contracts. It is intended for developers adding importers, view tools, API behavior, or frontend features.
 
-For end-user workflows, see the [User Guide](user-guide.md). The normative recording-format reference is [`schema-v3-bag.md`](schema-v3-bag.md) (current, object-based schema 3.0-bag); [`schema-v2-bag.md`](schema-v2-bag.md) and [`schema-v1-bag.md`](schema-v1-bag.md) are **LEGACY (superseded)** — legacy part-based bags are refused (clean break). The human-readable requirements-to-test mapping is in [`requirements.md`](requirements.md).
+For end-user workflows, see the [User Guide](user-guide.md). The normative recording-format reference is [`recording-format.md`](recording-format.md) (object-based schema 3.0-bag). The human-readable requirements-to-test mapping is in [`requirements.md`](requirements.md).
 
 ## Contents
 
@@ -62,7 +62,7 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 │           ├── messageinspect.js     # one selected ROS message as copyable plain text
 │           ├── topicinspect.js       # open/reuse a named raw-topic inspector tab
 │           ├── matrixview.js         # labeled matrix-table renderer
-│           ├── trajectory.js         # pure schema-2 position/trajectory helpers
+│           ├── trajectory.js         # pure position/trajectory helpers
 │           ├── settings.js           # inspector dispatcher only
 │           ├── general.js            # general sidebar, pins, display and HUD controls
 │           ├── tabs.js               # view tabs, persistence, YAML view-config import/export
@@ -97,7 +97,7 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 │   └── requirements-docimages.txt    # pinned Playwright/Chromium + Pillow
 ├── tests/
 │   ├── test_api.py                   # FastAPI TestClient and bag/wire/reload tests
-│   ├── test_objects_schema.py        # schema-3.0 object model: round trip, connections, parse errors, legacy refusal
+│   ├── test_objects_schema.py        # schema-3.0 object model: round trip, connections, parse errors, format guards
 │   ├── test_ui_contract.py           # source/DOM/CSS/export/route/packaging contracts
 │   ├── test_matrix_raw_topics.py     # matrix round trips and raw-message routes
 │   ├── test_matrix_raw_frontend.py   # matrix/raw frontend and CI contracts
@@ -112,19 +112,18 @@ MissionViz is a Python FastAPI server plus a browser frontend written as native 
 │   ├── plot3d.test.mjs               # node projection/cube/scene/SVG equivalence tests
 │   ├── theme_export.test.mjs         # node transparent-SVG geometry tests
 │   ├── timebar_regressions.test.mjs  # node compact playback/geometry/message regressions
-│   ├── trajectory.test.mjs           # node schema-2 trajectory helpers
+│   ├── trajectory.test.mjs           # node trajectory helpers
 │   ├── tf_tree.test.mjs              # node TF graph/quaternion tests
 │   ├── timeline_map.test.mjs         # node compact-map/inverse/boundary tests
 │   ├── yaml_roundtrip.test.mjs       # node view-config parser/roundtrip tests
-│   ├── test_trajectory_api.py        # exact messages/writer/reader/wire/legacy tests
+│   ├── test_trajectory_api.py        # exact messages/writer/reader/wire tests
 │   └── test_demo_trajectory.py       # committed demo catalog/offset/metadata tests
 └── docs/                             # regular Markdown guides and reference docs
     ├── README.md                     # documentation home / audience index
-    ├── user-guide.md                 # stable landing page, quick start, legacy anchors
+    ├── user-guide.md                 # stable landing page and quick start
     ├── developer-guide.md            # architecture, API, data model, and CI
     ├── images/                       # real UI captures referenced across the guide; CI-recomputed
-    ├── schema-v3-bag.md               # CURRENT recording format (object-based schema 3.0-bag)
-    ├── schema-v2-bag.md / schema-v1-bag.md  # LEGACY (superseded; legacy bags are refused)
+    ├── recording-format.md           # normative recording format (object-based schema 3.0-bag)
     ├── requirements.md               # requirements-to-test mapping
     ├── wiki/                         # 12 task pages + trajectory/TF/compact-time deep dives
     ├── feature-status.md             # implemented features and known limitations
@@ -150,7 +149,7 @@ The browser initially fetches the catalog and then all topic series in chunks of
 
 ### 2.1 ROS1 bag schema 3.0-bag (object-based)
 
-A recording is one **ROS1 v2.0 `.bag`** (`#ROSBAG V2.0`, normally lz4-compressed chunks), read and written with the pure-Python [`rosbags`](https://pypi.org/project/rosbags/) library. No ROS installation is required. The current format is **schema 3.0-bag** (object-based) — a **clean break** from the legacy part-based schemas 1.0/2.0, which are **refused** with a clear error (the `/mviz/meta` connection md5 no longer matches the current `RecordingMeta` definition, or `/mviz/objects` is missing). The normative format reference is [schema v3.0-bag](schema-v3-bag.md); [schema v2.0-bag](schema-v2-bag.md) and [schema v1.0-bag](schema-v1-bag.md) are LEGACY (superseded).
+A recording is one **ROS1 v2.0 `.bag`** (`#ROSBAG V2.0`, normally lz4-compressed chunks), read and written with the pure-Python [`rosbags`](https://pypi.org/project/rosbags/) library. No ROS installation is required. The format is **schema 3.0-bag** (object-based). Format guards refuse files that are not MissionViz recordings with a clear error: the `/mviz/meta` connection md5 must match the current `RecordingMeta` definition, and `/mviz/objects` must exist. The normative format reference is [recording-format.md](recording-format.md).
 
 ```text
 /mviz/meta                 missionviz_msgs/RecordingMeta  (LATCHED catalog: name, epoch,
@@ -165,19 +164,18 @@ A recording is one **ROS1 v2.0 `.bag`** (`#ROSBAG V2.0`, normally lz4-compressed
 
 | Display kind | ROS1 type | Server wire columns | Browser series shape |
 |---|---|---|---|
-| `position_lla` | `sensor_msgs/NavSatFix` | `t, lat, lon, alt` | `{t, lat, lon, alt}`; degrees, degrees, metres |
 | `quaternion` | `geometry_msgs/QuaternionStamped` | `t, w, x, y, z` | `{t, q: [[w,x,y,z], ...]}` |
 | `scalar` | `std_msgs/Float64` | `t, v` | `{t, v}` |
 | `matrix` | `std_msgs/Float64MultiArray` | small JSON `series: {t, v, row_labels, column_labels}` | `{t, v, row_labels, column_labels}`; each `v[i]` is a 2-D row-major matrix |
 | `text` / constant text | `std_msgs/String` | small JSON `series: {t, v}` | `{t, v}` with string values |
-| `ephemeris` | `missionviz_msgs/EphemerisSample` | binary `t,x,y,z,vx,vy,vz,ax,ay,az,frame,time_system` + header `string_columns` | `{t, position, velocity, acceleration, frame, time_system, ...metadata, lat, lon, alt}` |
+| `ephemeris` | `missionviz_msgs/EphemerisSample` | binary `t,x,y,z,vx,vy,vz,ax,ay,az,qw,qx,qy,qz,wx,wy,wz,cov0…cov35,frame,time_system` + header `string_columns` | `{t, position, velocity, acceleration, orientation, angular_velocity, covariance, frame, time_system, ...metadata, lat, lon, alt}` |
 | `relative_state` | `missionviz_msgs/RelativeState` | binary local state/quaternion/rate/covariance columns + header `string_columns` | `{t, position, velocity, orientation, angular_velocity, covariance, frame_type, reference_id, target_id}` |
 
-ROS quaternion messages store `(x,y,z,w)`. `BagRecording.read_window()` deliberately writes **w-first** columns, and `api.js` converts them to frontend rows in `[w,x,y,z]` order (`series.q` for legacy topics and `series.orientation` for `RelativeState`). Code that consumes quaternion topics must not assume `series.v`.
+ROS quaternion messages store `(x,y,z,w)`. `BagRecording.read_window()` deliberately writes **w-first** columns, and `api.js` converts them to frontend rows in `[w,x,y,z]` order (`series.q` for QuaternionStamped topics and `series.orientation` for `EphemerisSample`/`RelativeState`). Code that consumes quaternion topics must not assume `series.v`.
 
-Matrix topics use the standard ROS `std_msgs/Float64MultiArray`, with exactly two layout dimensions and row-major data. `missionviz_msgs/matrix.py` validates the layout and stores optional per-row/per-column names as namespaced JSON in the two ROS dimension-label strings (`mviz-row-labels:` and `mviz-column-labels:`), so other ROS consumers can ignore the labels and read the numeric payload normally. Matrix windows use a JSON envelope rather than flat binary columns; decimation selects whole matrices and applies identical indices to values and labels. See [schema v3.0-bag](schema-v3-bag.md#data-topics) for the exact convention and producer example.
+Matrix topics use the standard ROS `std_msgs/Float64MultiArray`, with exactly two layout dimensions and row-major data. `missionviz_msgs/matrix.py` validates the layout and stores optional per-row/per-column names as namespaced JSON in the two ROS dimension-label strings (`mviz-row-labels:` and `mviz-column-labels:`), so other ROS consumers can ignore the labels and read the numeric payload normally. Matrix windows use a JSON envelope rather than flat binary columns; decimation selects whole matrices and applies identical indices to values and labels. See [recording-format.md](recording-format.md#data-topics) for the exact convention and producer example.
 
-Schema-2 string metadata travels in the binary header's `string_columns` object and is decimated with the same sample indices as the numeric columns. Absolute ECEF vectors map directly to Cesium; ICRF/TEME vectors are rotated at each sample time. See [schema v3.0-bag](schema-v3-bag.md) for exact fields, covariance layout, and producer examples.
+Complex-type string metadata travels in the binary header's `string_columns` object and is decimated with the same sample indices as the numeric columns. Absolute ECEF vectors map directly to Cesium; ICRF/TEME vectors are rotated at each sample time. See [recording-format.md](recording-format.md) for exact fields, covariance layout, and producer examples.
 
 ### 2.2 `missionviz_msgs` definitions
 
@@ -189,10 +187,10 @@ Schema-2 string metadata travels in the binary header's `string_columns` object 
 | `Segment` | `name`, `t_start`, `t_end`; intervals may overlap |
 | `TopicInfo` | full `topic` path, display `name`, `ros_type`, `units`, `frame`, `t_start`, `t_end`, `const`, `interp`, `max_points` — NO `part_id` (flat list) |
 | `Event` | `header`, convenience `t`, `name`, `kind`, optional `payload_json`, optional location: `position_kind` (0 none / 1 ephemeris / 2 relative) + `ephemeris` / `relative` fields |
-| `EphemerisSample` | absolute `position`/`velocity`/`acceleration`, `frame`, `time_system`, `center_body`, `propagator`, `object_id` |
+| `EphemerisSample` | absolute `position`/`velocity`/`acceleration`, `orientation`, `angular_velocity`, `covariance`, `frame`, `time_system`, `center_body`, `propagator`, `object_id` |
 | `RelativeState` | `reference_id`, `target_id`, `frame_type`, local `position`/`velocity`, relative `orientation`, `angular_velocity`, `covariance` |
 
-`Part.msg` and `Model.msg` were **deleted** in the schema-3.0 clean break; object geometry now travels as an RViz-style `visualization_msgs/Marker` inside `Object` snapshots. See [schema v3.0-bag](schema-v3-bag.md) for the full field reference, constants, and parse-error policy.
+Object geometry travels as an RViz-style `visualization_msgs/Marker` inside `Object` snapshots. See [recording-format.md](recording-format.md) for the full field reference, constants, and parse-error policy.
 
 `missionviz_msgs/types.py` registers the custom `.msg` files into a `Stores.ROS1_NOETIC` TypeStore. `cdr()` converts ROS1 names such as `std_msgs/Float64` to rosbags' internal `std_msgs/msg/Float64`; `ros1()` performs the reverse conversion for on-disk names.
 
@@ -293,7 +291,7 @@ with Rosbag("mission.bag", epoch="2026-01-01T00:00:00Z") as bag:
         fields={"t": 12.0, "name": "liftoff", "kind": "imported", "payload_json": "{}"},
     )
     # Objects are snapshot time series on /mviz/objects (REQUIRED: a bag
-    # without /mviz/objects is refused as a legacy schema).
+    # without /mviz/objects is not a MissionViz recording and is refused).
     bag.append(
         "/mviz/objects", t=0.0,
         msg_type="missionviz_msgs/Object",
@@ -317,7 +315,6 @@ with Rosbag("mission.bag", epoch="2026-01-01T00:00:00Z") as bag:
         v=[[[0.32, 0.01, 0.0], [0.01, 0.28, 0.02], [0.0, 0.02, 0.24]]],
         row_labels=[["x", "y", "z"]], column_labels=[["x", "y", "z"]],
     )
-    # NavSatFix: lat=[...], lon=[...], alt=[...]
     # QuaternionStamped: q=[[w,x,y,z], ...]
 ```
 
@@ -325,7 +322,7 @@ For `Float64MultiArray`, `append_series()` accepts one vector/matrix (broadcast 
 
 `append()` also accepts a ready-made rosbags message object through `msg=`. Nested plain dictionaries are recursively converted by `build_msg()`. A topic cannot be registered with two different message types.
 
-The builder writes to `<path>.tmp`, closes the writer/index, and publishes with `os.replace()` only when the context exits successfully. A failed context removes the temporary file. This atomic publish is required for the disk watcher: readers should never observe a partially written bag. `missionviz_msgs.bagio.write_bag(path, rec_dict)` is the convenience wrapper for an already assembled recording dictionary; it writes metadata, events, object snapshots and topic connections, and each topic series through the same builder. See [schema v3.0-bag](schema-v3-bag.md#producer-example) for a complete `write_bag` recording-dict example.
+The builder writes to `<path>.tmp`, closes the writer/index, and publishes with `os.replace()` only when the context exits successfully. A failed context removes the temporary file. This atomic publish is required for the disk watcher: readers should never observe a partially written bag. `missionviz_msgs.bagio.write_bag(path, rec_dict)` is the convenience wrapper for an already assembled recording dictionary; it writes metadata, events, object snapshots and topic connections, and each topic series through the same builder. See [recording-format.md](recording-format.md#producer-example) for a complete `write_bag` recording-dict example.
 
 ## 3. Server and API reference
 
@@ -382,13 +379,13 @@ The header has this form:
 
 ```json
 {
-  "topic": "/gps/vehicle/fix",
-  "ros_type": "sensor_msgs/NavSatFix",
+  "topic": "/status/vehicle/speed",
+  "ros_type": "std_msgs/Float64",
   "encoding": "bin",
   "count": 2000,
   "columns": [
     {"name": "t", "dtype": "f8", "offset": 0, "bytes": 16000},
-    {"name": "lat", "dtype": "f8", "offset": 16000, "bytes": 16000}
+    {"name": "v", "dtype": "f8", "offset": 16000, "bytes": 16000}
   ]
 }
 ```
@@ -464,7 +461,7 @@ data: {"type":"bag", ...}
 | `plotting_tools/rawtopic/rawtopic.js` | `RawTopicTool`: full undecimated ROS text with stale-request protection, Refresh, Download .txt, and its own inspector props |
 | `timeutil.js`, `cammath.js`, `yaml.js` | Pure helpers for axis steps/markers, camera offset math, and YAML serialization/parsing |
 | `timeline_map.js` | Pure compact-period normalization/mapping, cache signatures, finite seek/click decisions, compact-safe centering, wall-clock throttle, playhead/span geometry, and single-message selection matching |
-| `trajectory.js`, `plotting_tools/mapview/tf_tree.js` | Pure schema-2 position helpers and TF graph/quaternion/lifetime/link math |
+| `trajectory.js`, `plotting_tools/mapview/tf_tree.js` | Pure position helpers and TF graph/quaternion/lifetime/link math |
 | `plotting_tools/colormap.js`, `scene.js` | Pure ParaView mapping/range/interpolation/legend descriptors; shared canvas painter and SVG serializer |
 | `plotting_tools/plot3d/plot3dmath.js`, `scene3d.js` | Pure projection/cube-hull math and the retained matplotlib-style 3D scene used by canvas and SVG |
 
@@ -588,8 +585,8 @@ done
 
 | Suite | Coverage |
 |---|---|
-| `tests/test_api.py` | Catalog shape and demo invariants; meta/index routes; NavSatFix and quaternion binary columns; scalar step/const behavior; orbit/lifetimes; unknown-topic 404; window clamping/decimation; ETag/304; text/event envelopes; SSE; bag download; valid/invalid upload; append-builder round trip; reload diff; watcher file-change detection |
-| `tests/test_objects_schema.py` | Schema-3.0 object model: writer→reader round trip, object-tree validation (unknown parents/cycles), shared topic connections, virtual position topics, reactivation, parse-error reporting (offending info ignored), legacy-schema refusal |
+| `tests/test_api.py` | Catalog shape and demo invariants; meta/index routes; quaternion binary columns; scalar step/const behavior; orbit/lifetimes; unknown-topic 404; window clamping/decimation; ETag/304; text/event envelopes; SSE; bag download; valid/invalid upload; append-builder round trip; reload diff; watcher file-change detection |
+| `tests/test_objects_schema.py` | Schema-3.0 object model: writer→reader round trip, object-tree validation (unknown parents/cycles), shared topic connections, virtual position topics, reactivation, parse-error reporting (offending info ignored), format-guard refusal |
 | `tests/test_matrix_raw_topics.py` | Standard Float64MultiArray producer/reader round trips, broadcasting and labels, ragged/per-sample matrices, strict JSON numbers, matrix window decimation, full-topic text, exact single-message lookup, demo 3×3 `aero/Cd`/`aero/Cm` metadata, and six-raw/four-loaded `electronics_bay/status` messages |
 | `tests/test_matrix_raw_frontend.py` | Matrix/raw module wiring, raw-route contracts, raw-topic-only persistence, non-scalar plot rejection, and Node-suite execution |
 | `tests/test_theme_export.py` | System preference and live OS changes, explicit overrides, same-turn export restoration, white raster compositing, transparent SVG, and Cesium capture-state restoration |
@@ -600,7 +597,7 @@ done
 | `tests/frontend_units.test.mjs` | Pixel-aware axis steps, previous/next markers, camera HPR/local round trips and range clamping, YAML scalars/nesting/arrays |
 | `tests/matrix_raw_frontend.test.mjs` | Matrix sample formatting, inline values, labeled-table escaping, non-finite values, and raw-topic reference serialization |
 | `tests/plot3d.test.mjs` | Limits/ticks, rotation/perspective/zoom, twelve cube edges, hull boundary selection across rotations, retained-scene content, depth order, XML escaping, primitive-for-primitive Canvas/SVG coverage, and rotation-sensitive absolute SVG coordinates |
-| `tests/trajectory.test.mjs` | Schema-2 position-topic preference, ECEF→LLA conversion, vector/quaternion/matrix rows, and metadata broadcasting |
+| `tests/trajectory.test.mjs` | Position-topic preference, ECEF→LLA conversion, vector/quaternion/matrix rows, and metadata broadcasting |
 | `tests/tf_tree.test.mjs` | TF graph construction, quaternion composition/slerp, absolute/relative pose reconstruction, lifetimes, kill edges, cycles, and malformed input |
 | `tests/timeline_map.test.mjs` | Linear identity, compact inverse round trips, overlap merging, 60% cap, narrow/full-view lanes, invalid input, and endpoint clamping |
 | `tests/timebar_regressions.test.mjs` | Per-tab cache signatures, click/seek ordering, finite targets, forward/backward compact freeze without delayed jumps, wall-clock throttle, playhead/lifetime geometry, and exactly-one message selection/cleanup |
@@ -699,4 +696,4 @@ python scripts/compare_doc_images.py --candidate /tmp/mviz-images --check  # rep
 python scripts/make_doc_images.py --shots overview,plot2d,matrix-table
 ```
 
-`.github/workflows/doc-images.yml` runs the comparator unit tests and the same capture/comparison pipeline on every push to `master`/`main` and on manual dispatch. `compare_doc_images.py` requires exact pixels for non-globe UI; for globe captures it tolerates only channel deltas ≤2 with a conservative changed-pixel upper bound ≤0.5%. Meaningful changes and missing originals are copied into `docs/images`, while tiny renderer-only variations keep the existing real capture; missing candidates fail the comparison. Runs are serialized per branch, and significant image changes are committed back with `[skip ci]`, which prevents an infinite CI loop. The workflow needs `contents: write`, and the branch must allow the GitHub Actions token to push. Do not edit the PNGs manually: change the UI or the state definitions in `docshots.js`/manifest, then regenerate locally or let CI do it. Local and CI captures can still differ by a few pixels because of system fonts and software-WebGL rasterization; the CI-generated images are the reference. `test_doc_images_automation` checks the script/hook/workflow wiring, stable original paths, manifest uniqueness, real PNG files, and image references; separate tests cover links, anchors, required pages, legacy anchors, and comparator thresholds.
+`.github/workflows/doc-images.yml` runs the comparator unit tests and the same capture/comparison pipeline on every push to `master`/`main` and on manual dispatch. `compare_doc_images.py` requires exact pixels for non-globe UI; for globe captures it tolerates only channel deltas ≤2 with a conservative changed-pixel upper bound ≤0.5%. Meaningful changes and missing originals are copied into `docs/images`, while tiny renderer-only variations keep the existing real capture; missing candidates fail the comparison. Runs are serialized per branch, and significant image changes are committed back with `[skip ci]`, which prevents an infinite CI loop. The workflow needs `contents: write`, and the branch must allow the GitHub Actions token to push. Do not edit the PNGs manually: change the UI or the state definitions in `docshots.js`/manifest, then regenerate locally or let CI do it. Local and CI captures can still differ by a few pixels because of system fonts and software-WebGL rasterization; the CI-generated images are the reference. `test_doc_images_automation` checks the script/hook/workflow wiring, stable original paths, manifest uniqueness, real PNG files, and image references; separate tests cover links, anchors, required pages, and comparator thresholds.

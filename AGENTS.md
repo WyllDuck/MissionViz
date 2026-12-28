@@ -49,7 +49,7 @@ container. Post-processing only — no simulation, no live streams, no control.
 │   ├── api.js                        # the ONLY backend import path (fetchCatalog, loadSeries/loadAllSeries, reloadBag, watchBag, uploadBag, downloadBag)
 │   ├── state.js / clock.js / ctxmenu.js / selection.js / theme.js / toolbar.js / menubar.js / settings.js / general.js / tabs.js / timebar.js / watch.js / reload.js / exportpane.js
 │   ├── activitybar.js / trajectory.js / matrixview.js / messageinspect.js / topicinspect.js
-│   │                                 # bag status, schema-2 consumers, matrix tables, one-message and full-topic inspection
+│   │                                 # bag status, complex-type consumers, matrix tables, one-message and full-topic inspection
 │   ├── docshots.js                   # deterministic UI states for docs screenshots (window.MV.docShots)
 │   ├── settings.js                   # settings DISPATCHER only: renderProperties() switches state.inspector.kind → owning module
 │   ├── general.js                    # general config UI (shown for inspector kind "general", selected via Settings → General settings)
@@ -85,12 +85,12 @@ container. Post-processing only — no simulation, no live streams, no control.
 ├── tests/frontend_units.test.mjs     # node: pure modules timeutil.js + cammath.js + yaml.js
 ├── tests/timeline_map.test.mjs       # node: compact-period normalization/map/inverse/boundary tests
 ├── tests/yaml_roundtrip.test.mjs     # node: nested view-config YAML roundtrip + malformed-input tests
-├── tests/trajectory.test.mjs         # node: schema-2 position/trajectory helpers
+├── tests/trajectory.test.mjs         # node: position/trajectory helpers
 ├── tests/tf_tree.test.mjs            # node: TF graph/quaternion/lifetime/link tests
 ├── tests/plot3d.test.mjs             # node: projection/cube/scene/SVG tests (plot3dmath.js + scene3d.js + scene.js)
 │   └── app/static/js/{timeutil,cammath,yaml}.js   # pure modules; plotting helpers also stay DOM/Cesium-free
 ├── docs/README.md                    # documentation home / audience index
-├── docs/user-guide.md                # stable user-guide landing + legacy anchors
+├── docs/user-guide.md                # stable user-guide landing
 ├── docs/wiki/                        # 12 task pages + trajectory/TF/compact-time deep dives
 ├── docs/developer-guide.md           # architecture/API/testing + doc-image automation
 ├── docs/requirements.md              # full requirements checklist → which test/CI job verifies each
@@ -100,9 +100,10 @@ container. Post-processing only — no simulation, no live streams, no control.
 ## Data model — ROS1 `.bag` recordings (schema 3.0-bag, object-based), via `missionviz_msgs`
 
 One `.bag` file = one recording (the demo lives at `generator/cases/launch/invented-ascent-multipart.bag` in the MissionViz-Generator submodule; ROS1 v2.0, lz4 chunks,
-read/written with the pure-Python `rosbags` library — no ROS install). **Schema 3.0 is a
-clean break**: legacy part-based bags (1.0/2.0) are refused with a clear error (the
-/mviz/meta connection md5 no longer matches).
+read/written with the pure-Python `rosbags` library — no ROS install). Format guards
+refuse files that are not MissionViz recordings with a clear error (the /mviz/meta
+connection md5 must match the current RecordingMeta definition, and /mviz/objects must
+exist).
 
 ```
 /mviz/meta                 missionviz_msgs/RecordingMeta  (LATCHED catalog: name, epoch,
@@ -114,7 +115,7 @@ clean break**: legacy part-based bags (1.0/2.0) are refused with a clear error (
                            per update): {header, id, label, parent (OBJECT tree, NOT the TF
                            tree), state (ACTIVE/DEACTIVATED), position_kind
                            (NONE=abstract | EPHEMERIS | RELATIVE — only the two missionviz
-                           position messages, no NavSatFix), ephemeris, relative,
+                           position messages), ephemeris, relative,
                            has_geometry, geometry (visualization_msgs/Marker: MESH_RESOURCE
                            file address or CUBE/SPHERE/CYLINDER primitives, RViz-style)}
 /mviz/objects/<id>/topics  missionviz_msgs/TopicList {header, string[] topics} — reserved
@@ -124,8 +125,7 @@ clean break**: legacy part-based bags (1.0/2.0) are refused with a clear error (
 <free-form path>           typed series under their OWN structure (e.g. /telecom/link_quality,
                            /propulsion/vehicle/thrust, /electrical/battery_voltage) — NEVER
                            under /mviz/ (reserved namespace): ephemeris → EphemerisSample,
-                           relative_state → RelativeState, position → NavSatFix (legacy
-                           data topic only, never object position), TF/attitude →
+                           relative_state → RelativeState, attitude →
                            QuaternionStamped, scalars → Float64, matrices →
                            Float64MultiArray, text/consts → String
 ```
@@ -146,8 +146,7 @@ clean break**: legacy part-based bags (1.0/2.0) are refused with a clear error (
 - The public [MissionViz-Generator](https://github.com/WyllDuck/MissionViz-Generator)
   submodule at `generator/` is the standalone rosbag generation system, two packages:
   `missionviz_msgs/` — the message DEFINITIONS (reader side): `msg/{RecordingMeta,Segment,Event,
-  TopicInfo,EphemerisSample,RelativeState,Object,TopicList}.msg` (Part/Model were removed in the
-  clean break) + `types.py` TypeStore registration + `matrix.py` + shared constants/helpers in
+  TopicInfo,EphemerisSample,RelativeState,Object,TopicList}.msg` + `types.py` TypeStore registration + `matrix.py` + shared constants/helpers in
   `bagio.py`; and `missionviz/` — the user-facing generation module: `model.py` data classes,
   `rules.py` Rule hierarchy, `orchestrator.py` (fail-fast `MissionVizOrchestrator`), and
   `translator/` holding the rosbag-writing code (`rosbag.py` append-style builder + `bagio.py`
@@ -176,7 +175,7 @@ position topic FIRST] + connected topics, `topic.name` = full path (identity),
 |---|---|
 | `GET /api/recording` | typed catalog (JSON, no series): flat `topics[]`, `objects[]` (with connected topic paths, connections time series, geometry, virtual `position_topic`), `events`, `segments`, `parse_errors[]` — the `rostopic list`/`info` equivalent |
 | `GET /api/meta` | name, epoch, duration_s, bag, n_objects, n_topics, n_events, n_errors |
-| `GET /api/topics/<path>?t0&t1&max_points` | windowed series (`rostopic echo` equivalent): binary envelope = uint32 LE header length + JSON header + raw little-endian f8 column buffers; schema-2 complex types add per-sample JSON `string_columns` + `wire_version: 2`; String topics as small JSON. Also serves VIRTUAL object position topics `/mviz/objects/<id>/position` (from the Object snapshots). Server-side windowed read + stride decimation to `max_points` (default 2000), LRU-cached; ETag includes topic/type/wire version for complex responses + immutable Cache-Control |
+| `GET /api/topics/<path>?t0&t1&max_points` | windowed series (`rostopic echo` equivalent): binary envelope = uint32 LE header length + JSON header + raw little-endian f8 column buffers; complex types add per-sample JSON `string_columns` + `wire_version: 2`; String topics as small JSON. Also serves VIRTUAL object position topics `/mviz/objects/<id>/position` (from the Object snapshots). Server-side windowed read + stride decimation to `max_points` (default 2000), LRU-cached; ETag includes topic/type/wire version for complex responses + immutable Cache-Control |
 | `GET /api/topic-text/<path>` | every raw ROS message on a topic as deterministic undecimated plain text (raw inspector tab) |
 | `GET /api/topic-message/<path>?t=<s>` | one complete raw ROS message at an exact bag timestamp; 404 when none matches |
 | `GET /api/recording/bag` | download the current .bag |
@@ -199,8 +198,7 @@ builder does: tmp file + `os.replace`), so the watcher never reads a half-writte
 Frontend: `main.js` fetches the catalog, then `api.js loadAllSeries()` fetches every topic's
 series (binary/JSON → typed arrays and the shared `series` shapes: `{t,v}` / `{t,lat,lon,alt}` /
 `{t,q:[[w,x,y,z],...]}` — **quaternion rows are [w,x,y,z]; Cesium.Quaternion's constructor is
-(x,y,z,w), so always convert with `new Cesium.Quaternion(q[1],q[2],q[3],q[0])`** — plus schema-2
-trajectory/relative-state and matrix rows). `adaptCatalog` (api.js) maps the object-based catalog
+(x,y,z,w), so always convert with `new Cesium.Quaternion(q[1],q[2],q[3],q[0])`** — plus trajectory/relative-state and matrix rows). `adaptCatalog` (api.js) maps the object-based catalog
 to the internal part-shaped model (`rec.parts` = objects; `part.topics` = intrinsic position
 topic first + connected topics; `topic.name` = full path identity, `topic.label` = display name;
 shared topics are fetched once per path and shared). Downstream modules consume one
@@ -310,9 +308,9 @@ catalog/series model; display sites render `topicLabel()`/`refLabel()`.
   SPHERE→ellipsoid, CYLINDER→cylinder, MESH_RESOURCE→Cesium model (glTF/GLB only; STL/DAE
   addresses are stored but need external conversion), dimensions = marker.scale ×
   `MODEL_SCALE=100` display exaggeration, marker pose offset in the body frame, marker color
-  unless the user overrode the object color), orientation = intrinsic snapshot attitude
-  (EphemerisSample.orientation, absolute ECEF — `partAbsoluteQuat` in state.js) when present,
-  else ENU ∘ attitude quaternion topic (legacy fallback),
+  unless the user overrode the object color), orientation = TF-graph pose for relative
+  objects, else the intrinsic snapshot attitude (EphemerisSample.orientation, absolute
+  ECEF — `partAbsoluteQuat` in state.js),
   invisible fat hit-polyline for hover (`_isHit`). Objects whose position is a
   RelativeState (position_type `relative_state`, e.g. electronics_bay/antenna) are
   drawn through the functional TF graph (`tfGraphCartesian`: parent pose ∘ relative
@@ -321,8 +319,8 @@ catalog/series model; display sites render `topicLabel()`/`refLabel()`.
   (`applyCamera` in `selection.js`; FIT/FRM/ATC/FRZ buttons in `panes.js`; full UI in the globe pane's
   props in `view3d.js`): `free` (independent world camera used by Home/Top), `follow` (orbit:
   `viewer.trackedEntity = followEnt`), `frame` (FRM — rigid in the anchor's ENU frame), `attach`
-  (ATC — rigid in the anchor's **body frame** ENU∘TF via `partTFQuat`, so the camera turns with
-  the object), `frozen` (FRZ). Home's house/**Iso** button calls `releaseCamera()` (clears follow
+  (ATC — rigid in the anchor's **body frame** via the TF-graph pose or the intrinsic
+  attitude quaternion, so the camera turns with the object), `frozen` (FRZ). Home's house/**Iso** button calls `releaseCamera()` (clears follow
   state and resets `lookAtTransform(Matrix4.IDENTITY)`) then `frameIsometric()` (bounding sphere,
   45° heading / −35.264° pitch). Per pane also `camAttach` (the specific object to follow,
   default = selection), `camLookAt` (position stays on the anchor, orientation points at a second object)
@@ -378,11 +376,11 @@ explicit effective Light/Dark override and therefore leaves System mode.
 - **Quaternion convention**: series quaternion rows are `[w,x,y,z]` (ROS/math order) but
   `new Cesium.Quaternion(x, y, z, w)` takes x FIRST. Always convert with
   `new Cesium.Quaternion(q[1], q[2], q[3], q[0])` (helpers: `tfQuaternion` in view3d.js,
-  `partTFQuat` in state.js). Identity is `new Cesium.Quaternion(0,0,0,1)`. Passing rows
-  directly permutes components (verified empirically — the pre-3.0 code had this bug).
-- **Legacy bags are refused** (clean break): the /mviz/meta connection md5 must match the
-  current RecordingMeta definition, and /mviz/objects must exist, else BagRecording raises a
-  clear ValueError (upload → HTTP 400 with the message).
+  `partAbsoluteQuat` in state.js). Identity is `new Cesium.Quaternion(0,0,0,1)`. Passing rows
+  directly permutes components.
+- **Format guards**: a bag whose /mviz/meta connection md5 does not match the current
+  RecordingMeta definition, or that lacks /mviz/objects, is not a MissionViz recording —
+  BagRecording raises a clear ValueError (upload → HTTP 400 with the message).
 - **Never write test bags to `generator/cases/launch/`** — tests must use `tmp_path`; the demo bag
   there is the app's default recording.
 - Cesium 1.148 does **not** bundle widget CSS in `Cesium.js` — `index.html` loads
@@ -409,13 +407,10 @@ explicit effective Light/Dark override and therefore leaves System mode.
   rows, body frame relative to the ephemeris `frame`), `series.angular_velocity` and
   `series.covariance` (N×36)** — EphemerisSample mirrors RelativeState's attitude fields;
   RelativeState uses `series.orientation` ([w,x,y,z]) plus local `position` and string IDs.
-  `positionTopic()` prefers ephemeris with legacy NavSatFix fallback; do not assume every
-  position topic is `position_lla`. Globe attitude: `partAbsoluteQuat` (state.js) samples the
-  intrinsic ephemeris orientation (converting ICRF/TEME to ECEF) and wins over the legacy
-  ENU∘`/attitude/<id>` composition (`partTFQuat`); relative objects stay on the TF graph.
-- **EphemerisSample md5 changed** when the attitude fields were added: bags written before
-  that change fail to deserialize ephemeris messages — regenerate them with the current
-  generator (the demo + notebook bags are regenerated and committed).
+  `positionTopic()` resolves an object's ephemeris position topic (absolute objects) —
+  relative objects are positioned through the TF graph. Globe attitude:
+  `partAbsoluteQuat` (state.js) samples the intrinsic ephemeris orientation (converting
+  ICRF/TEME to ECEF); relative objects take their orientation from the TF graph.
 - TF graph poses are ECEF `[x,y,z]` + `[w,x,y,z]`. Absolute position wins when available; relative
   translation is used for TF-only frames. Link-kill events affect `edgeActive`, not measurement sampling.
 - Timeline wheel handler must return early over `.tl-label` so the list scrolls natively.
@@ -552,7 +547,7 @@ browse click <ref> --tab <id> · browse fill <ref> <text> --tab <id> · browse t
     plot-to-Earth header button removed; house Iso Home/free camera; square-on-reload and bright,
     overflow-safe bag status. Pytest, Node, and real-Chromium suites cover the interactions,
     including a byte-identical downloaded SVG/retained-scene comparison.
-12. ✅ Schema-2 trajectory/TF + compact timeline: additive `EphemerisSample`/`RelativeState`
+12. ✅ Trajectory/TF + compact timeline: `EphemerisSample`/`RelativeState`
     storage, functional TF graph (relative-object poses, camera attach), visible-window crowd bars, gentler zoom,
     dedicated event handles, piecewise 40 px compact periods with per-tab/YAML persistence, and
     dateline-safe bounding-sphere camera fitting. Firefox WebDriver BiDi verified real-mouse
@@ -564,7 +559,7 @@ browse click <ref> --tab <id> · browse fill <ref> <text> --tab <id> · browse t
     light-geometry SVG; exact current-view 3D vector SVG). Raw TXT is undecimated; CSV/ordinary SVG use
     loaded, potentially decimated browser series; 2D SVG is a lightweight fixed 900×560 chart, not WYSIWYG.
     Real-Chromium workflows are required CI. User documentation: `docs/user-guide.md` + `docs/wiki/`.
-14. ✅ Schema 3.0-bag (object-based, clean break): topics live under their own structure (flat catalog,
+14. ✅ Schema 3.0-bag (object-based): topics live under their own structure (flat catalog,
     free-form paths, never under /mviz/); objects are a time series of `missionviz_msgs/Object`
     snapshots on `/mviz/objects` (id, label, parent = object tree ≠ TF tree, state
     active/deactivated, position as EphemerisSample/RelativeState only, visualization_msgs/Marker
@@ -572,7 +567,8 @@ browse click <ref> --tab <id> · browse fill <ref> <text> --tab <id> · browse t
     reserved `/mviz/objects/<id>/topics` TopicList subtopics (a topic can connect to several objects →
     repeated timeline rows); abstract objects need no position; virtual `/mviz/objects/<id>/position`
     topics serve snapshot positions; parse errors are reported in plain text (never corrected) in the
-    permanent rightmost **Console** tab; legacy 1.0/2.0 bags are refused via meta md5 mismatch.
+    permanent rightmost **Console** tab; format guards refuse non-MissionViz bags via the
+    meta md5 check and the required /mviz/objects topic.
     Also fixed a latent quaternion convention bug at the Cesium boundary ([w,x,y,z] rows into the
     (x,y,z,w) constructor — verified empirically, now converted everywhere).
 

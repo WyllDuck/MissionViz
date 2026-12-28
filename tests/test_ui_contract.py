@@ -328,7 +328,7 @@ def test_graticule_offset_prevents_surface_z_fighting():
 
 
 def test_plot3d_svg_is_current_vector_scene():
-    """3D SVG must use the live projected scene, not the legacy flat chart."""
+    """3D SVG must use the live projected scene, not a flat chart."""
     export = read(JS / "exportpane.js")
     assert "function exportPlot3dSvg" in export
     assert "p._draw3d ? p._draw3d() : p._scene3d" in export
@@ -354,16 +354,15 @@ def test_camera_follow_contract():
     # parts freeze at their last sample instead of dropping the follow
     assert "partPositionAt" in sel and "Math.max(pos.t_start, Math.min(pos.t_end, t))" in sel
     # camera modes: free / follow / frame (ENU) / attach (body) / frozen
-    for hook in ['"attach"', '"free"', "partTFQuat(anchor, t)", "camLookAt", "camRot", "anchorPartId", "lookAtTransform(camF)"]:
+    for hook in ['"attach"', '"free"', "partAbsoluteQuat(anchor, t)", "camLookAt", "camRot", "anchorPartId", "lookAtTransform(camF)"]:
         assert hook in sel, f"selection.js missing camera hook {hook}"
-    # body-frame quaternion helper lives in state.js and is exported
+    # attitude helper lives in state.js and is exported
     st = read(JS / "state.js")
-    assert "function partTFQuat" in st and "partTFQuat" in st.split("export {")[1]
     # follow entity tracks the anchor object (explicit attach pick or selection)
     v3 = read(JS / "plotting_tools" / "mapview" / "view3d.js")
     assert "anchorPos(pane, t)" in v3
-    # intrinsic snapshot attitude (EphemerisSample.orientation) is preferred
-    # over the legacy ENU∘attitude-topic path in globe + camera attach
+    # intrinsic snapshot attitude (EphemerisSample.orientation) drives the
+    # globe + camera attach
     assert "function partAbsoluteQuat" in st and "partAbsoluteQuat" in st.split("export {")[1]
     assert "partAbsoluteQuat" in v3 and "partAbsoluteQuat" in sel
     # camera settings UI in the globe pane's props + ATC button in pane-tools
@@ -380,7 +379,7 @@ def test_colormap_feature():
     cm = read(JS / "plotting_tools" / "colormap.js")
     for name in ["rainbow", "grayscale", "heat", "coolwarm", "viridis", "magma"]:
         assert f'"{name}"' in cm, f"LUT {name} missing"
-    assert "export function colorAt" in cm and "export const LUT_NAMES" in cm
+    assert "export const LUT_NAMES" in cm
     for hook in ["colorForValue", "resolveColorRange", "normalizeControlPoints", "colorLegendPrimitives", "interpolateColor"]:
         assert hook in cm, f"colormap.js missing {hook}"
     base = read(JS / "plotting_tools" / "plotting_tool.js")
@@ -808,16 +807,9 @@ def test_documentation_relative_links_and_anchors():
     assert not broken, "broken documentation links:\n" + "\n".join(broken)
 
 
-def test_legacy_user_guide_anchors_remain():
+def test_user_guide_anchors():
     guide = read(ROOT / "docs" / "user-guide.md")
-    required = {
-        "1-introduction", "2-getting-started", "3-earth-and-3d-globe-view",
-        "4-2d-multi-curve-plots", "5-3d-plots", "6-timeline-and-timebar",
-        "7-inspector-and-side-panel", "74-matrix-constants-and-raw-ros-inspection",
-        "8-export-view-configs-and-watch-mode", "81-exporting",
-        "82-automated-disk-reloading-watch-mode", "9-system-images-and-ui-screenshots",
-        "10-troubleshooting-and-preferences",
-    }
+    required = {"9-system-images-and-ui-screenshots"}
     assert required <= markdown_anchors(ROOT / "docs" / "user-guide.md")
     assert "wiki/data-inspection.md" in guide
 

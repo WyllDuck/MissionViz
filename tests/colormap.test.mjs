@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {
   LUT_NAMES, LUTS, INTERPOLATION_SPACES,
-  colorAt, colorForValue, normalizeControlPoints, interpolateColor,
+  colorForValue, normalizeControlPoints, interpolateColor,
   normalizeFraction, valueFromFraction, dataRange, resolveColorRange,
   colorBarTicks, colorLegendPrimitives,
 } from "../app/static/js/plotting_tools/colormap.js";
@@ -21,17 +21,18 @@ test("six presets and interpolation spaces exist", () => {
   assert.deepEqual(INTERPOLATION_SPACES, ["rgb", "hsv", "lab"]);
 });
 
-test("legacy endpoints and clamping remain compatible", () => {
-  assert.equal(colorAt("grayscale", 0, 0, 1), "#000000");
-  assert.equal(colorAt("grayscale", 1, 0, 1), "#ffffff");
-  assert.equal(colorAt("grayscale", 0.5, 0, 1), "#808080");
-  assert.equal(colorAt("rainbow", 0, 0, 1), "#0000ff");
-  assert.equal(colorAt("rainbow", 1, 0, 1), "#ff0000");
-  assert.equal(colorAt("rainbow", 0.5, 0, 1), "#00ff00");
-  assert.equal(colorAt("rainbow", 99, 0, 1), "#ff0000");
-  assert.equal(colorAt("rainbow", -5, 0, 1), "#0000ff");
-  assert.equal(colorAt("nope", 0, 0, 1), "#0000ff");
-  hex(colorAt("heat", 3, 3, 3));
+test("endpoints and clamping", () => {
+  const cf = (map, v, min, max) => colorForValue(v, [min, max], { map });
+  assert.equal(cf("grayscale", 0, 0, 1), "#000000");
+  assert.equal(cf("grayscale", 1, 0, 1), "#ffffff");
+  assert.equal(cf("grayscale", 0.5, 0, 1), "#808080");
+  assert.equal(cf("rainbow", 0, 0, 1), "#0000ff");
+  assert.equal(cf("rainbow", 1, 0, 1), "#ff0000");
+  assert.equal(cf("rainbow", 0.5, 0, 1), "#00ff00");
+  assert.equal(cf("rainbow", 99, 0, 1), "#ff0000");
+  assert.equal(cf("rainbow", -5, 0, 1), "#0000ff");
+  assert.equal(cf("nope", 0, 0, 1), "#0000ff");
+  hex(cf("heat", 3, 3, 3));
 });
 
 test("custom control points are sorted with fixed end points", () => {

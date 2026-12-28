@@ -34,7 +34,7 @@ const asExportCopy = (scene) => ({ ...scene, background: null });
 
 const countTag = (svg, tag) => (svg.match(new RegExp(`<${tag}\\b`, "g")) || []).length;
 
-test("default sceneToSvg keeps the opaque background rect (backward compatible)", () => {
+test("default sceneToSvg keeps the opaque background rect", () => {
   const scene = makeScene();
   const svg = sceneToSvg(scene);
   const rects = countTag(svg, "rect");

@@ -182,7 +182,7 @@ function lutColor(lut, f, space) {
 }
 
 // Map one scalar through a transfer function. `config` is the persisted
-// pane.colorBy object; unknown fields are ignored for backward compatibility.
+// pane.colorBy object; unknown fields are ignored.
 export function colorForValue(value, range, config = {}) {
   const [min, max] = range;
   let f = normalizeFraction(value, min, max, !!config.log);
@@ -195,11 +195,6 @@ export function colorForValue(value, range, config = {}) {
   if (steps > 1) f = Math.round(f * (steps - 1)) / (steps - 1);
   const lut = config.points?.length ? config.points : LUTS[config.map] || LUTS.rainbow;
   return lutColor(lut, f, config.interpolation || "rgb");
-}
-
-// Backward-compatible simple API used by older callers and unit tests.
-export function colorAt(mapName, v, min, max, options = {}) {
-  return colorForValue(v, [min, max], { ...options, map: mapName });
 }
 
 export function dataRange(values, log = false) {

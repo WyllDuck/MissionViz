@@ -55,7 +55,7 @@ function part(id, { parent = null, born = null, died = null, topics = [], label 
 }
 
 function makeRec(parts, events = []) {
-  return { schema_version: "2.0-bag", name: "tf-test", duration_s: 1000, parts, events, segments: [] };
+  return { schema_version: "3.0-bag", name: "tf-test", duration_s: 1000, parts, events, segments: [] };
 }
 
 // absolutePose callback from { id: pose | (t) => pose | null }; pose =
@@ -187,7 +187,7 @@ test("malformed kill entries and events are ignored safely", () => {
   }
   assert.deepEqual(parseFrameEdgeKills([{ t: 1 }]), []);
   assert.deepEqual(parseFrameEdgeKills([{ t: 1, payload: { frame_edges_killed: "body:a->b" } }]), []);
-  const malformed = ["no-arrow", "->b", "a->", "a->b->c", "body:->b", "body:x->", "", "  ->  ", 42, null, {}, ["a->b"]];
+  const malformed = ["no-arrow", "->b", "a->", "a->b", "a->b->c", "body:->b", "body:x->", "", "  ->  ", 42, null, {}, ["a->b"]];
   assert.deepEqual(parseFrameEdgeKills([{ t: 5, payload: { frame_edges_killed: malformed } }]), []);
   // valid entries survive next to malformed ones
   assert.deepEqual(
@@ -196,34 +196,6 @@ test("malformed kill entries and events are ignored safely", () => {
   );
 });
 
-test("unprefixed canonical entries need unambiguous known relations", () => {
-  const ev = (entry) => [{ t: 1, payload: { frame_edges_killed: [entry] } }];
-  // no knowledge at all: direction cannot be proven -> ignored
-  assert.deepEqual(parseFrameEdgeKills(ev("vehicle->booster")), []);
-  // a flat id list still cannot disambiguate direction -> ignored
-  assert.deepEqual(parseFrameEdgeKills(ev("vehicle->booster"), ["vehicle", "booster"]), []);
-  // part parent links make the canonical reading unambiguous
-  const parts = [{ id: "vehicle", parent: null }, { id: "booster", parent: "vehicle" }];
-  assert.deepEqual(parseFrameEdgeKills(ev("vehicle->booster"), parts), [
-    { reference_id: "vehicle", target_id: "booster", t: 1 },
-  ]);
-  // the reverse (legacy) direction is not supported -> ignored
-  assert.deepEqual(parseFrameEdgeKills(ev("booster->vehicle"), parts), []);
-  // edge knowledge works too
-  const edges = { edges: [{ reference_id: "vehicle", target_id: "booster" }] };
-  assert.deepEqual(parseFrameEdgeKills(ev("vehicle->booster"), edges), [
-    { reference_id: "vehicle", target_id: "booster", t: 1 },
-  ]);
-  assert.deepEqual(parseFrameEdgeKills(ev("vehicle->ghost"), edges), []);
-  // both directions known -> ambiguous -> ignored
-  const both = { edges: [{ reference_id: "a", target_id: "b" }, { reference_id: "b", target_id: "a" }] };
-  assert.deepEqual(parseFrameEdgeKills(ev("a->b"), both), []);
-  // parentOf map shape
-  const po = { ids: ["vehicle", "booster"], parentOf: { booster: "vehicle" } };
-  assert.deepEqual(parseFrameEdgeKills(ev("vehicle->booster"), po), [
-    { reference_id: "vehicle", target_id: "booster", t: 1 },
-  ]);
-});
 
 // ---- buildTFTree: structure -------------------------------------------------
 
@@ -242,7 +214,7 @@ test("nodes and edges are built from parts and relative_state topics in recordin
     }),
     part("vehicle", {
       born: 0, died: null,
-      topics: [{ name: "position", type: "position_lla", t_start: 0, t_end: 100, series: { t: [0], lat: [0], lon: [0], alt: [0] } }],
+      topics: [{ name: "speed", type: "scalar", t_start: 0, t_end: 100, series: { t: [0], v: [0] } }],
     }),
     part("electronics_bay", {
       parent: "vehicle",
@@ -254,7 +226,7 @@ test("nodes and edges are built from parts and relative_state topics in recordin
   assert.equal(tree.nodes.size, 3);
   assert.equal(tree.nodes.get("booster").died, 481.5);
   assert.equal(tree.nodes.get("vehicle").died, Infinity); // null died = alive
-  assert.equal(tree.edges.length, 2); // scalar/position_lla topics are not edges
+  assert.equal(tree.edges.length, 2); // scalar topics are not edges
   assert.equal(tree.edges[0].reference_id, "vehicle"); // recording order kept
   assert.equal(tree.edges[0].target_id, "booster");
   assert.equal(tree.edges[1].target_id, "electronics_bay");
@@ -561,13 +533,6 @@ test("link activity immediately before, at, and after a kill", () => {
     { t: 120, payload: { frame_edges_killed: ["body:booster->vehicle"] } },
   ]), abs);
   assert.equal(multi.edges[0].killTime, 120);
-
-  // an already-canonical unprefixed entry is accepted when the tree makes it
-  // unambiguous (parts + edges know vehicle is booster's parent)
-  const canonical = buildTFTree(makeRec(parts, [
-    { t: 150, payload: { frame_edges_killed: ["vehicle->booster"] } },
-  ]), abs);
-  assert.equal(canonical.edges[0].killTime, 150);
 
   // kills for unknown edges are inert and never throw
   const unknown = buildTFTree(makeRec(parts, [

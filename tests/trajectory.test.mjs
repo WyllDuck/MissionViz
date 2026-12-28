@@ -25,14 +25,11 @@ for (const [lat, lon, alt] of [[0, 0, 0], [52.5, 13.4, 120], [-33.9, 151.2, 8500
 const equator = ecefToLla(6378137, 0, 0);
 assert.deepEqual(equator, { lat: 0, lon: 0, alt: 0 });
 
-const legacy = { type: "position_lla", name: "position" };
 const absolute = { type: "ephemeris", name: "ephemeris" };
 const relative = { type: "relative_state", name: "relative_state" };
-assert.equal(isPositionTopic(legacy), true);
 assert.equal(isPositionTopic(absolute), true);
 assert.equal(isPositionTopic(relative), false);
-assert.equal(positionTopic({ topics: [legacy, absolute] }), absolute, "ephemeris is preferred independent of topic order");
-assert.equal(positionTopic({ topics: [legacy] }), legacy, "legacy NavSatFix fallback");
+assert.equal(positionTopic({ topics: [relative, absolute] }), absolute, "ephemeris is preferred independent of topic order");
 assert.equal(positionTopic({ topics: [relative] }), null);
 
 assert.deepEqual(vectorRows([1, 2], [3, 4], [5, 6]), [[1, 3, 5], [2, 4, 6]]);

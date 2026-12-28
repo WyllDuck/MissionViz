@@ -166,7 +166,7 @@ function matrixInline(value) {
 }
 
 // value of a topic at time t as display lines [{name, value, unit}].
-// Complex variables (position_lla, quaternion) produce one line per component.
+// Complex variables (quaternion, ephemeris, relative_state) produce one line per component.
 function topicValueLines(topic, t, key) {
   const s = topic && topic.series;
   if (!s || !s.t || !s.t.length) return [{ name: topic ? topic.name : "?", value: "—", unit: "" }];
@@ -209,14 +209,6 @@ function topicValueLines(topic, t, key) {
       { name: "TF", value: `${s.reference_id[i]} → ${s.target_id[i]}`, unit: Number(s.frame_type[i]) === 0 ? "RIC" : "BODY" },
       { name: "position", value: p.map((x) => x.toFixed(3)).join(", "), unit: "m local" },
       { name: "orientation", value: q.map((x) => x.toFixed(4)).join(", "), unit: "w,x,y,z" },
-    ];
-  }
-  if (topic.type === "position_lla") {
-    const i = nearest();
-    return [
-      { name: "lat", value: s.lat[i].toFixed(4), unit: "deg" },
-      { name: "lon", value: s.lon[i].toFixed(4), unit: "deg" },
-      { name: "alt", value: (s.alt[i] / 1000).toFixed(2), unit: "km" },
     ];
   }
   if (topic.type === "quaternion") {
@@ -397,9 +389,6 @@ function topicValueAt(topic, t, key) {
     const p = s.position[i];
     return `${s.reference_id[i]} → ${s.target_id[i]} · [${p.map((x) => x.toFixed(3)).join(", ")}] m local`;
   }
-  if (topic.type === "position_lla") {
-    return `lat ${s.lat[i].toFixed(4)}°, lon ${s.lon[i].toFixed(4)}°, alt ${(s.alt[i] / 1000).toFixed(1)} km`;
-  }
   if (topic.type === "quaternion") {
     return `q=[${s.q[i].map((x) => x.toFixed(3)).join(",")}] (w,x,y,z)`;
   }
@@ -417,37 +406,15 @@ function enuAxes(pos) {
   };
 }
 
-// a part's body-frame quaternion at time t, clamped to the topic's
-// [t_start, t_end] so dead/not-yet-born parts freeze at the nearest
-// sample instead of returning nothing. null when the part has no attitude
-// (quaternion) topic. Schema 3.0: attitude topics are connected topics of
-// type "quaternion" (e.g. /attitude/<id>), found by type — not by name.
-function partTFQuat(partId, t) {
-  const part = findPart(partId);
-  const tf = part && part.topics.find((x) => x.type === "quaternion" && x.series && x.series.q && x.series.t && x.series.t.length);
-  if (!tf) return null;
-  const arr = tf.series.t;
-  const tc = Math.max(tf.t_start ?? arr[0], Math.min(tf.t_end ?? arr[arr.length - 1], t));
-  let lo = 0, hi = arr.length - 1;
-  while (hi - lo > 1) {
-    const m = (lo + hi) >> 1;
-    if (arr[m] <= tc) lo = m; else hi = m;
-  }
-  const i = Math.abs(arr[lo] - tc) <= Math.abs(arr[hi] - tc) ? lo : hi;
-  const q = tf.series.q[i]; // series rows are [w,x,y,z]; Cesium.Quaternion is (x,y,z,w)
-  return new Cesium.Quaternion(q[1], q[2], q[3], q[0]);
-}
-
 // Absolute body attitude (ECEF quaternion) at time t from the object's
 // INTRINSIC ephemeris attitude — EphemerisSample.orientation carried by the
 // snapshots (virtual /mviz/objects/<id>/position series): body frame relative
 // to the ephemeris `frame`, converted to ECEF for ICRF/TEME with the same
 // time-dependent Earth-orientation matrices used for positions. Sampled with
-// the same clamp-to-lifetime + nearest-sample convention as partTFQuat.
-// null when the object has no intrinsic attitude — callers then fall back to
-// their legacy ENU∘attitude-topic path. Relative-position objects are
-// excluded: their RelativeState orientation lives in the parent frame, and
-// the TF graph supplies their absolute attitude.
+// the same clamp-to-lifetime + nearest-sample convention as position sampling.
+// null when the object has no intrinsic attitude. Relative-position objects
+// are excluded: their RelativeState orientation lives in the parent frame,
+// and the TF graph supplies their absolute attitude.
 function partAbsoluteQuat(partId, t) {
   const part = findPart(partId);
   const pos = part && positionTopic(part);
@@ -483,4 +450,4 @@ export function saveLabelOff() {
   localStorage.setItem("mviz-labeloff", JSON.stringify(state.labelOff));
 }
 
-export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, matrixSampleAt, matrixInline, globePanes, curTab, findPart, findTopic, topicLabel, topicRefLabel, refLabel, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, partDisplayColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partTFQuat, partAbsoluteQuat, isPositionTopic, positionTopic, eventKey, visibleEvents, subscriptionIndexAt, activeTopicPaths };
+export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, matrixSampleAt, matrixInline, globePanes, curTab, findPart, findTopic, topicLabel, topicRefLabel, refLabel, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, partDisplayColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partAbsoluteQuat, isPositionTopic, positionTopic, eventKey, visibleEvents, subscriptionIndexAt, activeTopicPaths };

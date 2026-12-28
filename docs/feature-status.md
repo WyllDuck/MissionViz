@@ -4,7 +4,7 @@ Last updated: 2026-12-25. Statuses: ✅ done & browser-verified · 🟡 partial 
 
 Maintainer-facing status log, not a user guide — the documentation home is
 [docs/README.md](README.md); user workflows live in the [wiki task pages](wiki/README.md)
-(`docs/user-guide.md` is now a landing/legacy-anchor page); for the verification mapping
+(`docs/user-guide.md` is the landing page); for the verification mapping
 see [requirements.md](requirements.md). "Browser-verified" notes record manual
 verification at the time of the change; the CI-automated checks are listed in
 requirements.md.
@@ -23,7 +23,7 @@ requirements.md.
 | Request | Status | Where |
 |---|---|---|
 | One data file → server → webapp | ✅ | ROS1 `.bag` now: recordings live in the MissionViz-Generator repo (`generator/cases/launch/*.bag`) via `missionviz_msgs` + rosbags; `app/main.py` + `app/bagstore.py` (catalog + windowed binary series) |
-| ROS1 .bag storage with typed topics + `missionviz_msgs` package | ✅ | `generator/missionviz_msgs/` definitions (msg/*.msg, types.py, matrix.py, bagio.py constants) + the `generator/missionviz/` generation module (model/rules/orchestrator/translator); **schema 3.0-bag** (object-based, clean break — legacy 1.0/2.0 bags refused): flat data topics under their own free-form paths (never `/mviz/`), latched RecordingMeta on `/mviz/meta`, Event per message on `/mviz/events`, object snapshots on `/mviz/objects`; the `missionviz_msgs` package and the demo generator live in the `generator/` MissionViz-Generator submodule (`missionviz_msgs/` + `cases/launch/make_bag.py` + `write_demo_bag.py`), with the prebuilt bag committed at `generator/cases/launch/invented-ascent-multipart.bag` (the app default) |
+| ROS1 .bag storage with typed topics + `missionviz_msgs` package | ✅ | `generator/missionviz_msgs/` definitions (msg/*.msg, types.py, matrix.py, bagio.py constants) + the `generator/missionviz/` generation module (model/rules/orchestrator/translator); **schema 3.0-bag** (object-based): flat data topics under their own free-form paths (never `/mviz/`), latched RecordingMeta on `/mviz/meta`, Event per message on `/mviz/events`, object snapshots on `/mviz/objects`; the `missionviz_msgs` package and the demo generator live in the `generator/` MissionViz-Generator submodule (`missionviz_msgs/` + `cases/launch/make_bag.py` + `write_demo_bag.py`), with the prebuilt bag committed at `generator/cases/launch/invented-ascent-multipart.bag` (the app default) |
 | Schema 3.0-bag object model + Console tab | ✅ | Objects = time series of `missionviz_msgs/Object` snapshots on `/mviz/objects` (id, label, `parent` = object tree ≠ TF tree, state active/deactivated, position_kind none/ephemeris/relative, `visualization_msgs/Marker` geometry); topic membership via reserved `/mviz/objects/<id>/topics` TopicList (shared topics → repeated timeline rows); abstract objects need no position; virtual `/mviz/objects/<id>/position` topics serve snapshot positions; parse errors reported as plain text (never corrected) in `catalog.parse_errors` → permanent rightmost **Console** tab with error-count badge. Files: `missionviz_msgs/msg/Object.msg`/`TopicList.msg`, `app/bagstore.py`, `app/static/js/console.js`, `adaptCatalog` in `app/static/js/api.js`; normative doc `docs/schema-v3-bag.md`; tests `tests/test_objects_schema.py` |
 | Server-side loading/decimation, binary series to browser | ✅ | `GET /api/topics/<path>?t0&t1&max_points` (uint32+JSON header + raw f8 columns, ETag/immutable), LRU in `app/cache.py`, `topicfetch.js` in the frontend |
 | Append-style bag builder for producers/notebooks | ✅ | `missionviz_msgs/rosbag.py` `Rosbag`: `append(topic, t, msg_type=..., fields={...})` / `append_series(...)`, auto `header.stamp`, latching, atomic publish on close; demo example rewritten to use it; `bagio.write_bag` wraps it |
@@ -108,7 +108,7 @@ requirements.md.
 ## Schema-2 trajectory/TF and compact timeline (verified batch)
 | Request | Status | Where |
 |---|---|---|
-| Absolute `EphemerisSample` and relative/TF `RelativeState` messages (introduced as additive schema 2.0-bag; **superseded by schema 3.0-bag** — clean break, legacy bags now refused) | ✅ | `missionviz_msgs/msg/`, `bagio.py`, `rosbag.py`, `app/bagstore.py`, `app/encode.py`; 9 ephemeris + 5 relative-state demo topics + object snapshot positions |
+| Absolute `EphemerisSample` and relative/TF `RelativeState` messages | ✅ | `missionviz_msgs/msg/`, `bagio.py`, `rosbag.py`, `app/bagstore.py`, `app/encode.py`; 9 ephemeris + 5 relative-state demo topics + object snapshot positions |
 | RViz-style TF display overlay (RGB frame axes/labels, green parent-child links) | ❌ Removed | Display overlay removed at user request — object labels identify objects on the globe. The functional TF graph (`plotting_tools/mapview/tf_tree.js`) is retained for relative-object poses, located events, and ATC camera attach |
 | Selected-topic counter bottom-left; density pills bottom-right | ✅ | `index.html`, `timebar.js`, `general.js`, bottom-bar CSS |
 | Crowded dots aggregate and zoom restores clickable dots | ✅ | dot stride from visible-window samples + 8 px crowd threshold; adjacent samples merge into **non-interactive crowd bars** (deliberately no per-sample hover tooltip), zooming back in restores individual clickable dots; Firefox full-window bars and five-second zoom dots |

@@ -13,8 +13,8 @@ MissionViz reviews recordings after they have been produced. It does **not** run
 - **[User Guide](docs/user-guide.md)** — quick start, learning paths, main console, original UI figures, and links to every task page.
 - **[Complete multi-page guide](docs/wiki/README.md)** — twelve cross-linked guides covering setup, recordings, workspace, globe/cameras, plots, color mapping, timeline, raw inspection, layouts, themes/exports, and troubleshooting.
 - **[Developer Guide](docs/developer-guide.md)** — architecture, data model, HTTP API, binary wire protocol, frontend modules, testing/CI, and screenshot automation.
-- **[Documentation home](docs/README.md)** — audience-based index, deep dives, technical references, and historical design documents.
-- **[Schema 3.0-bag](docs/schema-v3-bag.md)** — current normative recording format; **[Schema 2.0-bag](docs/schema-v2-bag.md)** and **[Schema 1.0-bag](docs/schema-v1-bag.md)** document legacy formats (refused at load).
+- **[Documentation home](docs/README.md)** — audience-based index, deep dives, and technical references.
+- **[Recording format](docs/recording-format.md)** — the normative recording format (object-based schema 3.0-bag).
 
 The guide includes real application screenshots stored in [`docs/images/`](docs/images/). They are regenerated from the real UI by the Doc images workflow; see [Automated documentation images](docs/developer-guide.md#65-automated-documentation-images).
 
@@ -131,4 +131,4 @@ GitHub Actions runs the Python 3.11–3.14 matrix, recursive JavaScript syntax c
 └── docker-compose.yml       # port 8000 + recordings volume + MVIZ_BAG
 ```
 
-For current behavior, use the [User Guide](docs/user-guide.md) and [Developer Guide](docs/developer-guide.md). [`docs/spec.md`](docs/spec.md) and [`docs/repo-skeleton.md`](docs/repo-skeleton.md) are historical v0 design records.
+For current behavior, use the [User Guide](docs/user-guide.md) and [Developer Guide](docs/developer-guide.md).

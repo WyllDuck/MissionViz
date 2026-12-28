@@ -147,7 +147,7 @@ def get_topic(request: Request, path: str, t0: float = 0.0, t1: float | None = N
             raise HTTPException(404, str(exc.args[0]) if exc.args else f"unknown topic: {topic}")
         CACHE.put(key, win)
     # Complex responses include topic/type/wire version so an immutable response
-    # cannot be reused by an incompatible decoder. Legacy ETags stay unchanged.
+    # cannot be reused by an incompatible decoder. Simple-type ETags are unchanged.
     wire_version = wire_version_for(win["ros_type"])
     etag_key = (f"v{wire_version}-{win['ros_type']}-{topic}-{t0}-{t1}-{max_points}"
                 if wire_version >= 2 else f"{t0}-{t1}-{max_points}")

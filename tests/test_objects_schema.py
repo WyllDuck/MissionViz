@@ -1,6 +1,6 @@
 """Schema 3.0-bag (object-based) tests: writer -> reader round trip, object
 tree, topic connections (shared topics), virtual position topics, parse-error
-reporting, and legacy-schema refusal. Uses synthetic bags, not the demo."""
+reporting, and format guards. Uses synthetic bags, not the demo."""
 
 
 import pytest
@@ -317,40 +317,40 @@ def test_empty_object_id_ignored(tmp_path):
     bag.close()
 
 
-# ---------------- legacy schema refusal (clean break) ----------------
+# ---------------- format guards ----------------
 
 def test_bag_without_objects_topic_refused(tmp_path):
     rec = base_rec()
     rec["objects"] = []
     path = write(tmp_path, rec)
-    with pytest.raises(ValueError, match="object-based"):
+    with pytest.raises(ValueError, match="no /mviz/objects"):
         BagRecording(path)
 
 
-def test_legacy_meta_md5_refused(tmp_path):
+def test_meta_definition_mismatch_refused(tmp_path):
     """A /mviz/meta whose message definition does not match the current
-    RecordingMeta (e.g. the legacy part-based schema) is refused cleanly."""
+    RecordingMeta is refused cleanly (format guard)."""
     from rosbags.typesys import Stores, get_typestore as _rosbags_typestore, get_types_from_msg
     from missionviz_msgs.types import MSG_DIR, MSG_NAMES
     # fresh typestore: every current msg EXCEPT RecordingMeta, then a
-    # legacy-shaped RecordingMeta variant (different md5)
+    # RecordingMeta variant with an extra field (different md5)
     ts = _rosbags_typestore(Stores.ROS1_NOETIC)
     for name in MSG_NAMES:
         if name == "RecordingMeta":
             continue
         ts.register(get_types_from_msg((MSG_DIR / f"{name}.msg").read_text(),
                                        cdr(f"missionviz_msgs/{name}")))
-    legacy_text = (MSG_DIR / "RecordingMeta.msg").read_text() + "string legacy_parts_json\n"
-    ts.register(get_types_from_msg(legacy_text, cdr("missionviz_msgs/RecordingMeta")))
-    path = tmp_path / "legacy.bag"
+    variant_text = (MSG_DIR / "RecordingMeta.msg").read_text() + "string extra_field\n"
+    ts.register(get_types_from_msg(variant_text, cdr("missionviz_msgs/RecordingMeta")))
+    path = tmp_path / "mismatch.bag"
     with Rosbag(str(path), epoch=EPOCH, typestore=ts) as bag:
         bag.append("/mviz/meta", 0.0, latching=True,
                    msg_type="missionviz_msgs/RecordingMeta",
                    fields={"name": "old", "epoch": EPOCH, "duration_s": 1.0,
-                           "legacy_parts_json": "[]"})
+                           "extra_field": "[]"})
         bag.append(OBJECTS_TOPIC, 0.0, msg_type="missionviz_msgs/Object",
                    fields={"id": "x"})
-    with pytest.raises(ValueError, match="legacy part-based schema"):
+    with pytest.raises(ValueError, match="definition mismatch"):
         BagRecording(path)
 
 

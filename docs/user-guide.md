@@ -38,7 +38,7 @@ This is the stable landing page for the complete, multi-page guide. Task pages l
 - **New user:** [Getting started](wiki/getting-started.md) → [Workspace and selection](wiki/workspace-selection.md) → [Timeline and playback](wiki/timeline-playback.md) → [2D plots](wiki/plot-2d.md).
 - **Trajectory reviewer:** [Recordings and watch mode](wiki/recordings-watch.md) → [Globe and cameras](wiki/globe-cameras.md) → [Trajectory deep dive](wiki/trajectory.md) → [TF frame graph deep dive](wiki/tf-tree.md).
 - **Telemetry analyst:** [2D plots](wiki/plot-2d.md) → [3D plots](wiki/plot-3d.md) → [Color mapping](wiki/color-mapping.md) → [Themes and exports](wiki/themes-exports.md).
-- **Recording producer:** [Recordings and watch mode](wiki/recordings-watch.md) → [Matrix and ROS inspection](wiki/data-inspection.md) → [Schema 3.0-bag](schema-v3-bag.md) → [Developer Guide](developer-guide.md).
+- **Recording producer:** [Recordings and watch mode](wiki/recordings-watch.md) → [Matrix and ROS inspection](wiki/data-inspection.md) → [Recording format](recording-format.md) → [Developer Guide](developer-guide.md).
 
 ## Quick start
 
@@ -90,7 +90,7 @@ All times are seconds relative to the recording epoch and are displayed as `T+�
 
 ## Objects and topic connections (schema 3.0)
 
-Recordings use the object-based **schema 3.0-bag** (legacy part-based 1.0/2.0 bags are refused — regenerate them with the current examples generator).
+Recordings use the object-based **schema 3.0-bag** format.
 
 - **Objects** are defined by a time series of snapshots on the reserved topic `/mviz/objects`. Each object has an id, a display label, a `parent`, a state, an optional position, and optional geometry.
 - **Object tree ≠ position/TF tree.** The `parent` field builds the object tree shown in the timeline; positions and the TF frame tree come from the position data (`EphemerisSample`/`RelativeState`) and can reference different parents. In the demo, the antenna's object parent is `electronics_bay` and the satellite's is `kick_stage`, while their TF references stay `vehicle`.
@@ -100,7 +100,7 @@ Recordings use the object-based **schema 3.0-bag** (legacy part-based 1.0/2.0 ba
 - **Geometry markers.** An object's 3D shape is an RViz-style `visualization_msgs/Marker` in its snapshots: CUBE/SPHERE/CYLINDER primitives (scale + color + pose offset) or a MESH_RESOURCE file address (glTF/GLB renders directly; STL/DAE need external conversion). Displayed dimensions are exaggerated ×100 so objects stay visible on the globe.
 - **Console tab.** User errors found in the bag (unknown parents, parent cycles, connections to undeclared topics, reserved-namespace topics, invalid state/position values, unsupported geometry, …) are never corrected silently: each is listed as a plain-text line in the permanent rightmost **Console** view tab, which carries an error-count badge; the offending information is ignored.
 
-See [Schema 3.0-bag](schema-v3-bag.md) for the normative format.
+See [Recording format](recording-format.md) for the normative format.
 
 ## Deep dives and references
 
@@ -109,7 +109,7 @@ The task pages above are the user path. These references go deeper without repla
 - [Trajectory messages](wiki/trajectory.md) — absolute `EphemerisSample` and relative `RelativeState` fields, frames, units, and examples.
 - [Earth-view TF frame graph](wiki/tf-tree.md) — the functional frame graph behind relative-object positions and camera attach: graph semantics, separation events, and troubleshooting.
 - [Compact timeline and time UX](wiki/compact-time.md) — compact-period mapping, density/crowding, persistence, and playback edge cases.
-- [Schema 3.0-bag](schema-v3-bag.md) — normative current recording format (object-based); [Schema 2.0-bag](schema-v2-bag.md) and [Schema 1.0-bag](schema-v1-bag.md) are LEGACY (superseded — legacy part-based bags are refused).
+- [Recording format](recording-format.md) — the normative recording format (object-based schema 3.0-bag).
 - [Developer Guide](developer-guide.md) — architecture, HTTP API, binary envelopes, frontend modules, testing, CI, and screenshot regeneration.
 - [Documentation home](README.md) — every audience and reference document in one place.
 
@@ -141,84 +141,5 @@ See [Timeline and playback](wiki/timeline-playback.md) for selection, transport,
 ![3D plot with colored boundary axes and labels](images/ui-plot3d-pane.png)
 
 See [3D plots](wiki/plot-3d.md) for the cube, interaction, color mapping, and vector export.
-
-## Legacy section links
-
-The previous single-page guide published deep links to the anchors below. They are retained here as a compatibility map; each entry now leads to the maintained task page rather than a second copy of the documentation.
-
-<a id="1-introduction"></a>
-- [1. Introduction](wiki/getting-started.md#missionviz-in-one-picture)
-<a id="2-getting-started"></a>
-- [2. Getting started](wiki/getting-started.md)
-<a id="21-run-with-docker-or-podman"></a>
-- [2.1 Run with Docker or Podman](wiki/getting-started.md#run-with-docker-or-podman)
-<a id="22-run-a-development-server"></a>
-- [2.2 Run a development server](wiki/getting-started.md#run-a-development-server)
-<a id="23-open-download-and-regenerate-recordings"></a>
-- [2.3 Open, download, and regenerate recordings](wiki/recordings-watch.md)
-<a id="24-a-first-five-minute-tour"></a>
-- [2.4 A first five-minute tour](#first-five-minute-tour)
-<a id="3-earth-and-3d-globe-view"></a>
-- [3. Earth and 3D globe view](wiki/globe-cameras.md)
-<a id="31-base-maps-and-layers"></a>
-- [3.1 Base maps and layers](wiki/globe-cameras.md#base-maps-and-layers)
-<a id="32-tracks-models-orientation-and-selection"></a>
-- [3.2 Tracks, models, orientation, and selection](wiki/globe-cameras.md#tracks-models-and-orientation)
-<a id="33-ksp-style-camera-modes"></a>
-- [3.3 KSP-style camera modes](wiki/globe-cameras.md#camera-modes)
-<a id="34-ned-widget"></a>
-- [3.4 NED widget](wiki/globe-cameras.md#ned-enu-and-ecef-widget)
-<a id="4-2d-multi-curve-plots"></a>
-- [4. 2D multi-curve plots](wiki/plot-2d.md)
-<a id="41-creating-and-editing-curves"></a>
-- [4.1 Creating and editing curves](wiki/plot-2d.md#creating-and-editing-curves)
-<a id="42-x-vs-y-plots"></a>
-- [4.2 X-vs-Y plots](wiki/plot-2d.md#x-vs-y-plots)
-<a id="43-cursor-current-time-markers-and-selection"></a>
-- [4.3 Cursor, current-time markers, and selection](wiki/plot-2d.md#cursor-current-time-and-period-selection)
-<a id="44-value-based-colors-paraview-transfer-functions"></a>
-- [4.4 Value-based colors](wiki/color-mapping.md)
-<a id="5-3d-plots"></a>
-- [5. 3D plots](wiki/plot-3d.md)
-<a id="51-building-a-3d-plot"></a>
-- [5.1 Building a 3D plot](wiki/plot-3d.md#building-a-3d-plot)
-<a id="52-reading-and-interacting-with-the-plot"></a>
-- [5.2 Reading and interacting with the plot](wiki/plot-3d.md#reading-and-interacting-with-the-plot)
-<a id="6-timeline-and-timebar"></a>
-- [6. Timeline and timebar](wiki/timeline-playback.md)
-<a id="61-sticky-rows-segments-and-events"></a>
-- [6.1 Sticky rows, segments, and events](wiki/timeline-playback.md#sticky-rows-segments-and-events)
-<a id="62-parts-and-topics"></a>
-- [6.2 Parts and topics](wiki/timeline-playback.md#parts-and-topics)
-<a id="63-excel-style-topic-multi-selection"></a>
-- [6.3 Excel-style topic multi-selection](wiki/timeline-playback.md#excel-style-topic-multi-selection)
-<a id="64-search-filter"></a>
-- [6.4 Search filter](wiki/timeline-playback.md#search-filter)
-<a id="65-time-window-and-playback-controls"></a>
-- [6.5 Time-window and playback controls](wiki/timeline-playback.md#time-window-and-playback-controls)
-<a id="66-compact-mode"></a>
-- [6.6 Compact mode](wiki/timeline-playback.md#compact-timeline-mode)
-<a id="67-compact-periods"></a>
-- [6.7 Compact periods](wiki/compact-time.md)
-<a id="7-inspector-and-side-panel"></a>
-- [7. Inspector and side panel](wiki/workspace-selection.md)
-<a id="71-pinned-live-values"></a>
-- [7.1 Pinned live values](wiki/workspace-selection.md#pinned-live-values)
-<a id="72-overrides-and-hud"></a>
-- [7.2 Overrides and HUD](wiki/workspace-selection.md#overrides-and-hud)
-<a id="73-view-tabs"></a>
-- [7.3 View tabs](wiki/tabs-layouts-preferences.md)
-<a id="74-matrix-constants-and-raw-ros-inspection"></a>
-- [7.4 Matrix constants and raw ROS inspection](wiki/data-inspection.md)
-<a id="75-theme-preference"></a>
-- [7.5 Theme preference](wiki/themes-exports.md#system-light-and-dark)
-<a id="8-export-view-configs-and-watch-mode"></a>
-- [8. Export, view configs, and watch mode](wiki/themes-exports.md)
-<a id="81-exporting"></a>
-- [8.1 Exporting](wiki/themes-exports.md#export-formats-and-fidelity)
-<a id="82-automated-disk-reloading-watch-mode"></a>
-- [8.2 Automated disk reloading (watch mode)](wiki/recordings-watch.md#atomic-reload-and-watch-mode)
-<a id="10-troubleshooting-and-preferences"></a>
-- [10. Troubleshooting and preferences](wiki/troubleshooting.md)
 
 Continue with the [complete wiki index](wiki/README.md), or go directly to the [Developer Guide](developer-guide.md) for API and implementation contracts.

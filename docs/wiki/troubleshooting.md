@@ -39,7 +39,7 @@ selection counter (left) and density/theme/bag/reload controls (right).*
 | Pane says **Map (fallback)** or **2D globe (fallback)** | WebGL/WebGL2 is unavailable or blocked. Enable graphics acceleration/WebGL in the browser, then reload. MissionViz tries a Leaflet map first, then a 2D canvas globe; timeline and plots remain usable either way. |
 | Globe is bare; tiles, terrain, or buildings missing | Those layers need internet (OSM tiles, Esri satellite, ArcGIS terrain, Overpass buildings). Select **Bare** for deliberate offline use. Online failure is not data loss — MissionViz falls back to the ellipsoid and shows a hint. |
 | 3D buildings never appear | Overpass is flaky under load: MissionViz tries ≥4 mirrors with retries, detects error pages returned with HTTP 200, applies a 30 s failure cooldown, and caches a bounding box only after success. Wait and pan/zoom to retrigger; check network connectivity. |
-| A part has no track or model | The part needs a position/ephemeris topic (or a TF parent edge for TF-only frames). Parts with `model: null` and no absolute/legacy position are timeline-only. |
+| A part has no track or model | The part needs a position/ephemeris topic (or a TF parent edge for TF-only frames). Parts with `model: null` and no absolute position are timeline-only. |
 | Camera won't follow a dead stage | Expected behavior is that following **survives** past the last sample (sampling clamps to the topic's `[t_start, t_end]`). If the part vanishes entirely, check its visibility checkbox and trace toggle. |
 
 Deep dives: [Globe and cameras §13](globe-cameras.md#13-troubleshooting) and

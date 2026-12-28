@@ -18,9 +18,6 @@ geometry), and object<->topic membership comes from the reserved per-object
 /mviz/objects/<id>/topics subtopics (missionviz_msgs/TopicList). A topic path
 may be connected to several objects.
 
-Legacy part-based bags (schema 1.0/2.0) are REFUSED with a clear error
-(clean break): the /mviz/meta connection md5 no longer matches.
-
 User errors found in the bag are never corrected: each one is reported as a
 plain-text line in catalog.parse_errors (shown in the UI Console tab) and the
 offending information is ignored.
@@ -67,10 +64,9 @@ TOPIC_LIST_ROS_TYPE = "missionviz_msgs/TopicList"
 TRAJECTORY_ROS_TYPES = frozenset((EPHEMERIS_ROS_TYPE, RELATIVE_STATE_ROS_TYPE))
 
 NUMERIC_COLUMNS = {
-    "sensor_msgs/NavSatFix": ("t", "lat", "lon", "alt"),
     "geometry_msgs/QuaternionStamped": ("t", "w", "x", "y", "z"),  # w-first on the wire
     "std_msgs/Float64": ("t", "v"),
-    "std_msgs/String": ("t", "v"),  # legacy String windows are plain JSON
+    "std_msgs/String": ("t", "v"),  # String windows are plain JSON (encode.py)
     MATRIX_ROS_TYPE: ("t", "v", "row_labels", "column_labels"),  # ragged JSON columns
     EPHEMERIS_ROS_TYPE: (
         "t", "x", "y", "z", "vx", "vy", "vz", "ax", "ay", "az",
@@ -101,15 +97,6 @@ SUPPORTED_MARKER_TYPES = frozenset((1, 2, 3, 10))  # CUBE, SPHERE, CYLINDER, MES
 # Reserved namespace: data topics must not live under /mviz/ (metadata only).
 RESERVED_PREFIX = "/mviz/"
 _CONNECTIONS_RE = re.compile(r"^/mviz/objects/([^/]+)/topics$")
-
-LEGACY_SCHEMA_MSG = (
-    "unsupported bag schema: this recording uses the legacy part-based schema "
-    "(1.0/2.0-bag). MissionViz now requires object-based bags (schema 3.0-bag): "
-    "objects defined on /mviz/objects, topic connections on "
-    "/mviz/objects/<id>/topics, flat topic catalog in /mviz/meta. "
-    "Regenerate the recording with the current examples generator."
-)
-
 
 def _event_position(m) -> dict | None:
     """Catalog `position` dict for an Event message, or None when unlocated."""
@@ -170,23 +157,22 @@ class BagRecording:
         if meta_conn is None:
             self.close()
             raise ValueError(f"not a MissionViz bag (no {META_TOPIC}): {path}")
-        # Clean break: refuse legacy part-based bags via the connection md5.
+        # Format guard: the meta message definition must match this version.
         _msgdef, md5 = self.ts.generate_msgdef(meta_conn.msgtype)
         if getattr(meta_conn, "digest", None) not in (None, md5):
             self.close()
-            raise ValueError(LEGACY_SCHEMA_MSG)
+            raise ValueError(
+                f"unsupported recording format ({META_TOPIC} definition mismatch): {path}")
         with self.lock:
             raw = next(iter(self.reader.messages(connections=[meta_conn])))[2]
         try:
             self._meta = self.ts.deserialize_ros1(raw, meta_conn.msgtype)
         except SerdeError as exc:
             self.close()
-            raise ValueError(LEGACY_SCHEMA_MSG) from exc
+            raise ValueError(f"cannot read {META_TOPIC}: {exc}") from exc
         if OBJECTS_TOPIC not in self.connections:
             self.close()
-            raise ValueError(
-                f"not an object-based MissionViz bag (no {OBJECTS_TOPIC} topic): {path}. "
-                + LEGACY_SCHEMA_MSG)
+            raise ValueError(f"not a MissionViz bag (no {OBJECTS_TOPIC} topic): {path}")
         self.epoch_ns = epoch_to_ns(self._meta.epoch)
         self.duration_s = float(self._meta.duration_s)
         self._bag_md5 = hashlib.md5(self.path.read_bytes()).hexdigest()
@@ -470,7 +456,7 @@ class BagRecording:
                             f"bag — topic ignored")
                 continue
             kind = KIND_FOR_ROS_TYPE.get(ti.ros_type, "scalar")
-            units = ti.units.split(",") if kind == "position_lla" and "," in ti.units else ti.units
+            units = ti.units
             topics.append({
                 "path": path, "name": ti.name or path, "type": kind, "ros_type": ti.ros_type,
                 "units": units, "frame": ti.frame,
@@ -625,12 +611,7 @@ class BagRecording:
             for _, ts_ns, raw in self.reader.messages(connections=[conn], start=start, stop=stop):
                 m = self.ts.deserialize_ros1(raw, conn.msgtype)
                 t = (ts_ns - self.epoch_ns) / 1e9
-                if ros_type == "sensor_msgs/NavSatFix":
-                    cols["t"].append(t)
-                    cols["lat"].append(m.latitude)
-                    cols["lon"].append(m.longitude)
-                    cols["alt"].append(m.altitude)
-                elif ros_type == "geometry_msgs/QuaternionStamped":
+                if ros_type == "geometry_msgs/QuaternionStamped":
                     q = m.quaternion  # ROS order (x,y,z,w) -> wire order (w,x,y,z)
                     cols["t"].append(t)
                     cols["w"].append(q.w)

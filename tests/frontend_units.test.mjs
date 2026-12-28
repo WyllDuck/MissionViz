@@ -19,7 +19,7 @@ function near(a, b, label, eps = 1e-9) { ok(Math.abs(a - b) <= eps, `${label} (g
 eq(niceStep(6000, 359 / 6000), 900, "niceStep pixel-aware narrow lane");
 eq(niceStep(6000, 1000 / 6000), 300, "niceStep wide lane fits 300 s labels (50 px)");
 eq(niceStep(6000, 1e9), 1, "niceStep huge lane picks 1 s");
-eq(niceStep(6000), 600, "niceStep legacy rule (<=12 labels)");
+eq(niceStep(6000), 600, "niceStep rule (<=12 labels)");
 eq(niceStep(60), 5, "niceStep small window");
 eq(niceStep(3600), 300, "niceStep 1 h window");
 // monotonicity: bigger lane -> never a bigger step

@@ -28,76 +28,85 @@ needed**. The demo recording lives at `generator/cases/launch/invented-ascent-mu
 server opens one active file at startup (path from the `MVIZ_BAG` environment
 variable).
 
-Inside the bag, three topic families make up a MissionViz recording:
+Inside the bag, four reserved topics plus the free-form data topics make up
+a MissionViz recording:
 
 | Topic | Contents |
 |---|---|
-| `/mviz/meta` | One **latched** `missionviz_msgs/RecordingMeta` message: the catalog — name, epoch, `duration_s`, `parts[]`, `segments[]`, and `topics[]` (`TopicInfo` per topic). |
-| `/mviz/events` | One `missionviz_msgs/Event` per event: `{header.stamp, t, name, kind, payload_json}`. |
-| `/mviz/<part>/<topic>` | The typed time series, one topic per message stream (types below). |
+| `/mviz/meta` | One **latched** `missionviz_msgs/RecordingMeta` message: the catalog — name, epoch, `duration_s`, `segments[]`, and a flat `topics[]` list (`TopicInfo` per topic). |
+| `/mviz/events` | One `missionviz_msgs/Event` per event: `{header.stamp, t, name, kind, payload_json, ...}`, with an optional location. |
+| `/mviz/objects` | A **time series** of `missionviz_msgs/Object` snapshots — one per object per update: id, label, `parent` (the object tree), state (active/deactivated), position (`EphemerisSample` or `RelativeState`), and `visualization_msgs/Marker` geometry. |
+| `/mviz/objects/<id>/topics` | One `missionviz_msgs/TopicList` per object per update: the topic paths **connected** to that object at that time (a topic path can appear in several objects' lists). |
+| `<free-form path>` | The typed time series, each under its own structure (e.g. `/telecom/link_quality`, `/propulsion/vehicle/thrust`) — never under the reserved `/mviz/` namespace. |
 
-The **catalog** the browser fetches first (`GET /api/recording`) is exactly
-this metadata — parts with their topics, segments, and events — **without the
-series**; each topic's samples arrive separately as binary column envelopes,
-server-decimated to a per-topic cap (`max_points`, default 2000). The bottom
-timeline renders the catalog directly: part rows, topic rows with lifetime
+The **catalog** the browser fetches first (`GET /api/recording`) is derived
+from this metadata — objects with their connected topics, segments, events,
+and any parse errors — **without the series**; each topic's samples arrive
+separately as binary column envelopes, server-decimated to a per-topic cap
+(`max_points`, default 2000). The reader also serves each positioned object's
+snapshot position as a **virtual topic** at `/mviz/objects/<id>/position`
+(not stored in the file; derived from the snapshots when reading), so the
+globe and plots consume object position like any other topic. The bottom
+timeline renders the catalog directly: object rows, topic rows with lifetime
 lines and data-point dots, segment lanes, and event markers.
 
-![MissionViz timeline showing the demo recording's catalog: segment lanes, event sublevels, the red playhead with its T+ pill, and part/topic rows with lifetime lines and data-point dots](../images/ui-timeline.png)
+![MissionViz timeline showing the demo recording's catalog: segment lanes, event sublevels, the red playhead with its T+ pill, and object/topic rows with lifetime lines and data-point dots](../images/ui-timeline.png)
 
 *Figure 1 — the demo recording as the timeline renders it: overlapping
 segment lanes, event sublevels with shapes/colors, the playhead pill, and
-part rows (Earth first) expanded into topic rows with lifetime lines and
+object rows (Earth first) expanded into topic rows with lifetime lines and
 data-point dots.*
 
 ## Recording data types
 
-Each topic has a display **kind** that maps to a ROS message type
-(`missionviz_msgs/bagio.py` owns the mapping):
+Each topic maps to a ROS message type (`missionviz_msgs/bagio.py` owns the
+mapping):
 
-| Kind | ROS message type | Notes |
-|---|---|---|
-| `ephemeris` | `missionviz_msgs/EphemerisSample` | Absolute Cartesian state (position/velocity/acceleration; ICRF, ECEF, or TEME). Schema 2. |
-| `relative_state` | `missionviz_msgs/RelativeState` | Local parent-child/TF state (`reference_id`/`target_id`, orientation `[w,x,y,z]` in the UI). Schema 2. |
-| `position_lla` | `sensor_msgs/NavSatFix` | Legacy latitude/longitude/altitude (deg, deg, m). |
-| `quaternion` | `geometry_msgs/QuaternionStamped` | Legacy attitude; ROS order `x,y,z,w`, UI order `w,x,y,z`. |
-| `scalar` | `std_msgs/Float64` | Ordinary numeric telemetry. |
-| `text` | `std_msgs/String` | Text and constants. |
-| `matrix` | `std_msgs/Float64MultiArray` | Matrix-valued constants with optional row/column labels; shown as tables, excluded from scalar plots. |
+| ROS message type | Contents |
+|---|---|
+| `missionviz_msgs/EphemerisSample` | Absolute Cartesian state: position/velocity/acceleration (ICRF, ECEF, or TEME) plus attitude quaternion `[w,x,y,z]` and angular velocity. |
+| `missionviz_msgs/RelativeState` | Local parent-child/TF state (`reference_id`/`target_id`, relative position, orientation `[w,x,y,z]`). |
+| `geometry_msgs/QuaternionStamped` | Attitude quaternion; ROS order `x,y,z,w` in the message, UI order `w,x,y,z`. |
+| `std_msgs/Float64` | Ordinary numeric telemetry. |
+| `std_msgs/String` | Text and constants. |
+| `std_msgs/Float64MultiArray` | Matrix-valued constants with optional row/column labels; shown as tables, excluded from scalar plots. |
 
 Per-topic `TopicInfo` metadata carries `units`, `frame`, `t_start`/`t_end`
-(the series bounds), `const`, `interp`, and `max_points`. Parts carry `id`,
-`label`, static `parent` metadata, `born`/`died` times, and `model`; a part
-whose `died` is earlier than the recording duration is a **dead part** that
-freezes at its last sample.
+(the series bounds), `const`, `interp`, and `max_points`. Objects carry `id`,
+`label`, `parent` (the object tree — distinct from the position/TF tree),
+`state` (active/deactivated), an optional position, and optional geometry; an
+object whose last snapshot is deactivated is a **dead object** whose position
+sampling clamps to its last sample. Abstract objects carry no position and
+are never drawn on the globe.
 
-The catalog's **`schema_version` is derived**: `2.0-bag` when
-`EphemerisSample`/`RelativeState` topics exist, otherwise `1.0-bag`. Legacy
-1.0 recordings remain fully readable.
+The catalog's **`schema_version` is `3.0-bag`**. Format guards refuse files
+that are not MissionViz recordings: a `/mviz/meta` definition mismatch or a
+missing `/mviz/objects` topic is reported as a clear error (an upload fails
+with HTTP 400 and the message).
 
 **The bundled demo** (`invented-ascent-multipart.bag`, verified against the
-file): epoch `2026-01-01T08:30:00Z`, duration 6,000 s, schema `2.0-bag`,
-11 parts (`earth`, `vehicle`, `electronics_bay`, `antenna`, `booster`,
-`fairing_a`, `fairing_b`, `kick_stage`, `satellite`, `boat`, `control_center`),
-66 topics (25 scalar, 11 quaternion, 9 position_lla, 9 ephemeris,
-7 relative_state, 3 text, 2 matrix), 13 events, and 7 segments. Its matrix
-topics are `/mviz/vehicle/aero/Cd` and `/mviz/vehicle/aero/Cm`, labeled 3×3
-body-frame tables (rows and columns `x`/`y`/`z`). The TF-only `electronics_bay`
-and `antenna` frames demonstrate relative pose reconstruction from the absolute
-vehicle parent without absolute topics of their own.
-`/mviz/electronics_bay/status` contains six raw String
-messages but loads four browser samples, making raw-versus-decimated inspection
-visible. The Sun crosses from night to day at T+3667.5, wind stays positive,
-and boat RPM remains a varying numeric channel. Regenerate it with
-`git submodule update --init generator && python generator/cases/launch/make_bag.py`; the writer
-publishes the file atomically (tmp + rename), so a running server picks it up via
-[reload/watch](#atomic-reload-and-watch-mode) — restart only to change the
-`MVIZ_BAG` path.
+file): epoch `2026-01-01T08:30:00Z`, duration 6,000 s, schema `3.0-bag`,
+13 objects (`earth`, `vehicle`, `electronics_bay`, `antenna`, `booster`,
+`fairing_a`, `fairing_b`, `kick_stage`, `satellite`, `boat`, `control_center`,
+`telecom_net`, `electrical_grid`), 62 topics (31 scalar, 11 quaternion,
+9 ephemeris, 5 relative-state, 4 text, 2 matrix), 13 events, and 7 segments.
+Its matrix topics are `/aero/vehicle/Cd` and `/aero/vehicle/Cm`, labeled 3×3
+body-frame tables (rows and columns `x`/`y`/`z`). `/telecom/link_quality` is
+connected to several objects and appears as a timeline row under each of
+them. `telecom_net` and `electrical_grid` are **abstract** objects — no
+position, never drawn on the globe. `electronics_bay` and `antenna` carry
+relative positions and are drawn through the TF graph from their parent's
+pose. `/status/electronics_bay/status` contains six raw String messages but
+loads four browser samples (`max_points: 4`), making raw-versus-decimated
+inspection visible. Regenerate it with
+`git submodule update --init generator && python generator/cases/launch/make_bag.py`;
+the writer publishes the file atomically (tmp + rename), so a running server
+picks it up via [reload/watch](#atomic-reload-and-watch-mode) — restart only
+to change the `MVIZ_BAG` path.
 
 For the normative field-by-field format reference, see
-[schema-v2-bag.md](../schema-v2-bag.md) (and
-[schema-v1-bag.md](../schema-v1-bag.md) for legacy); the friendly companion
-is the [trajectory guide](trajectory.md).
+[recording-format.md](../recording-format.md); the friendly companion is the
+[trajectory guide](trajectory.md).
 
 ## Open and download
 

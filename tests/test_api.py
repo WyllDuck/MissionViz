@@ -108,14 +108,14 @@ def test_catalog_structure():
     assert d["duration_s"] == 6000.0  # ascent + ~1.1 orbits after SECO
     assert d["epoch"] == "2026-01-01T08:30:00Z"
     assert d["parse_errors"] == []
-    assert "parts" not in d  # the part-based schema is gone
+    assert "parts" not in d  # flat object-based catalog
     # flat topic catalog: free-form paths, none under the reserved /mviz/ namespace
     topics = {t["path"]: t for t in d["topics"]}
     assert len(topics) == 62
     for t in d["topics"]:
         assert "series" not in t  # catalog carries typed topics but NO series
         assert not t["path"].startswith("/mviz/")
-        assert t["ros_type"] in ("sensor_msgs/NavSatFix", "geometry_msgs/QuaternionStamped",
+        assert t["ros_type"] in ("geometry_msgs/QuaternionStamped",
                                  "std_msgs/Float64", "std_msgs/String",
                                  "std_msgs/Float64MultiArray", "missionviz_msgs/EphemerisSample",
                                  "missionviz_msgs/RelativeState")
@@ -481,26 +481,6 @@ def _mini_rec(name="mini", extra_topic=False, duration=10.0):
     }
 
 
-def _legacy_parts_rec(name="old"):
-    """The OLD part-based recording-dict shape (schema 1.0/2.0): 'parts' with
-    part-scoped topics. The 3.0 writer no longer emits objects for this, so
-    the resulting bag must be REFUSED by the reader (clean break)."""
-    return {
-        "name": name, "epoch": EPOCH, "duration_s": 10.0,
-        "events": [{"t": 1.0, "name": "test-event", "kind": "imported"}],
-        "segments": [],
-        "parts": [{
-            "id": "v", "label": "V", "parent": None, "born": 0.0, "died": None, "model": None,
-            "topics": [{
-                "name": "position", "type": "position_lla", "units": ["deg", "deg", "m"],
-                "frame": "LLA", "t_start": 0.0, "t_end": 10.0,
-                "series": {"t": [0.0, 10.0], "lat": [0.0, 0.0], "lon": [-52.0, -52.0],
-                           "alt": [0.0, 100.0]},
-            }],
-        }],
-    }
-
-
 def test_event_positions_in_catalog(tmp_path):
     # events may carry a location as one of the two position messages
     # (EphemerisSample = absolute, RelativeState = TF-relative)
@@ -530,12 +510,13 @@ def test_event_positions_in_catalog(tmp_path):
         rec.close()
 
 
-def test_legacy_part_based_bag_refused(tmp_path):
-    """Clean break: a recording dict in the legacy part-based shape no longer
-    produces a loadable bag — the reader refuses it with a clear error.
-    (Refusal of legacy on-disk meta md5 is covered in tests/test_objects_schema.py.)"""
-    path = _write_bag_safe(tmp_path / "old.bag", _legacy_parts_rec("old"))
-    with pytest.raises(ValueError, match="legacy part-based schema"):
+def test_bag_without_objects_refused(tmp_path):
+    """A recording dict without objects yields a bag with no /mviz/objects
+    topic — the reader refuses it."""
+    rec = {"name": "no-objects", "epoch": EPOCH, "duration_s": 10.0,
+           "events": [], "segments": [], "topics": []}
+    path = _write_bag_safe(tmp_path / "no-objects.bag", rec)
+    with pytest.raises(ValueError, match="no /mviz/objects"):
         BagRecording(path)
 
 
@@ -576,9 +557,11 @@ def test_upload_invalid_rejected(tmp_path):
     assert r.status_code == 400
     r = client.post("/api/recording?filename=x.json", content=b"#ROSBAG V2.0\n{}")
     assert r.status_code == 400
-    # a legacy part-based bag is refused at the HTTP layer too
-    legacy_path = _write_bag_safe(tmp_path / "legacy.bag", _legacy_parts_rec("legacy"))
-    r = client.post("/api/recording?filename=legacy.bag", content=legacy_path.read_bytes())
+    # a bag without the objects topic is refused at the HTTP layer too
+    no_obj = _write_bag_safe(tmp_path / "no-objects.bag",
+                             {"name": "x", "epoch": EPOCH, "duration_s": 1.0,
+                              "events": [], "segments": [], "topics": []})
+    r = client.post("/api/recording?filename=no-objects.bag", content=no_obj.read_bytes())
     assert r.status_code == 400
     assert client.get("/api/meta").json()["name"] == _ORIGINAL_NAME
 

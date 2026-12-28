@@ -194,7 +194,7 @@ interpolation, log/invert/steps, range mode and manual bounds, special-value
 colors, and scalar-bar toggle — is stored in the pane's view-tab
 configuration: `mviz-tabs` (local storage) and config-version-2 YAML via
 **File → Save view config** (this tab or all tabs). Unknown fields are ignored
-on load for backward compatibility. If the driver topic no longer exists in
+on load. If the driver topic no longer exists in
 the recording, the color mapping is dropped when the configuration is loaded.
 
 ## 12. Troubleshooting

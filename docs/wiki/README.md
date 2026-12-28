@@ -11,7 +11,7 @@ The pages are ordered as a practical learning path. Every page links back here a
 | # | Page | Audience and coverage |
 |---|---|---|
 | 1 | [Getting started](getting-started.md) | New users and evaluators: Docker/Podman/local startup, online versus offline operation, the demo recording, and a first tour. |
-| 2 | [Recordings and watch mode](recordings-watch.md) | Recording reviewers and notebook users: parts/topics/segments/events, legacy and schema-2 data, matrix topics, open/download, manual reload, and atomic SSE watch updates. |
+| 2 | [Recordings and watch mode](recordings-watch.md) | Recording reviewers and notebook users: objects/topics/segments/events, data topics, matrix topics, open/download, manual reload, and atomic SSE watch updates. |
 | 3 | [Workspace and selection](workspace-selection.md) | All users: menus, first-run versus new empty tabs, split/float/dock/resize, inspector targets, pins/HUD, part/topic selection, and overrides. |
 | 4 | [Globe and cameras](globe-cameras.md) | Trajectory, attitude, and assembly reviewers: base maps, terrain, buildings, tracks/models, info layers, NED/ENU/ECEF, and Follow/FRM/ATC/FRZ/FIT. |
 | 5 | [2D plots](plot-2d.md) | Telemetry reviewers: the canonical drop rules, multi-curve and dual-axis plots, X-vs-Y, cursors/current-time markers, limits, events, and selection modes. |
@@ -38,10 +38,9 @@ These existing pages remain at stable URLs for readers who want the model and ed
 | Document | Purpose |
 |---|---|
 | [Documentation home](../README.md) | Audience-based index for every guide and reference. |
-| [User Guide landing page](../user-guide.md) | Short introduction, quick start, learning paths, original figures, and legacy-anchor map. |
+| [User Guide landing page](../user-guide.md) | Short introduction, quick start, learning paths, and figures. |
 | [Developer Guide](../developer-guide.md) | Architecture, HTTP API, binary wire protocol, frontend modules, testing, CI, and documentation-image automation. |
-| [Schema 2.0-bag](../schema-v2-bag.md) | Normative current recording format, including trajectory, relative-state, matrix, and raw-inspection data. |
-| [Schema 1.0-bag](../schema-v1-bag.md) | Legacy topic and envelope reference; legacy recordings remain supported. |
+| [Recording format](../recording-format.md) | Normative recording format: objects, topic connections, trajectory/relative-state, matrix, and raw-inspection data. |
 | [Requirements](../requirements.md) | Maintainer verification matrix, not a user tutorial. |
 | [Feature status](../feature-status.md) | Maintainer implementation status and known limitations. |
 
@@ -60,4 +59,4 @@ Routine captures block external OSM/Esri/terrain/Overpass requests and use fixed
 
 ## Contribution rule
 
-Edit these ordinary Markdown files and their capture definitions in the main repository. Do not create a separate wiki checkout or a competing documentation site. User behavior belongs in the task pages; normative wire formats belong in the schema documents; implementation and verification ownership belong in the Developer Guide and requirements matrix.
+Edit these ordinary Markdown files and their capture definitions in the main repository. Do not create a separate wiki checkout or a competing documentation site. User behavior belongs in the task pages; the normative wire format belongs in the recording-format reference; implementation and verification ownership belong in the Developer Guide and requirements matrix.

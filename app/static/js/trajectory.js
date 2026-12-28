@@ -1,20 +1,17 @@
 // Pure trajectory helpers shared by the API decoder, plots, and map renderers.
 // This module deliberately has no Cesium/DOM imports so it can be node-tested.
 
-// Absolute ephemerides are the primary position source in schema 2.0-bag.
-// NavSatFix topics remain supported for schema 1.0-bag and compatibility views.
+// Position topics are absolute ephemerides (EphemerisSample series).
 export function isPositionTopic(topic) {
-  return !!topic && (topic.type === "ephemeris" || topic.type === "position_lla");
+  return !!topic && topic.type === "ephemeris";
 }
 
 export function positionTopic(part) {
   if (!part) return null;
-  const ephemeris = part.topics.find((t) => t.type === "ephemeris");
-  const legacy = part.topics.find((t) => t.type === "position_lla");
-  if (ephemeris?.series?.t?.length) return ephemeris;
-  if (legacy?.series?.t?.length) return legacy;
-  // Catalog-time choice (before series arrive) still prefers schema 2.0.
-  return ephemeris || legacy || null;
+  const eph = part.topics.filter((t) => t.type === "ephemeris");
+  // Prefer a loaded series (the intrinsic virtual topic comes first); fall
+  // back to the catalog entry before series arrive.
+  return eph.find((t) => t.series?.t?.length) || eph[0] || null;
 }
 
 // WGS84 ECEF (m) -> geodetic latitude/longitude (deg) / ellipsoid height (m).

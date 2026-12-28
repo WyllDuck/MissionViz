@@ -1,10 +1,7 @@
-# MissionViz Recording Schema v3.0 — object-based ROS1 `.bag`
+# MissionViz Recording Format — object-based ROS1 `.bag`
 
-> **Status: CURRENT.** Schema **3.0-bag** is the normative MissionViz recording
-> format. It **supersedes** the part-based [schema 2.0-bag](schema-v2-bag.md) and
-> [schema 1.0-bag](schema-v1-bag.md) (both LEGACY). The break is **clean**:
-> legacy 1.0/2.0 bags are **refused** — regenerate them with the current
-> examples generator.
+This is the normative MissionViz recording format (catalog `schema_version`:
+`"3.0-bag"`).
 
 A recording is a single **ROS1 bag file** (`#ROSBAG V2.0`, normally lz4
 chunks), read and written with the pure-Python
@@ -33,9 +30,8 @@ live under `/mviz/`** — they use their own free-form paths (see
 | `/mviz/objects/<id>/position` | (virtual) | **Virtual topic** served by the reader: the object's snapshot position |
 
 A bag without `/mviz/meta` is not a MissionViz bag; a bag whose `/mviz/meta`
-message definition md5 does not match the current `RecordingMeta`, or without
-`/mviz/objects`, is refused as a **legacy part-based bag** (see
-[Legacy refusal](#legacy-refusal-clean-break)).
+message definition does not match the current `RecordingMeta`, or without
+`/mviz/objects`, is refused (see [Format guards](#format-guards)).
 
 ## `/mviz/meta` — `RecordingMeta` (latched)
 
@@ -90,8 +86,8 @@ the same object id.
 | `has_geometry` | `false` → no 3D representation |
 | `geometry` | `visualization_msgs/Marker` (RViz-style), when `has_geometry` |
 
-Only the two MissionViz position messages are possible for object position
-(**no `sensor_msgs/NavSatFix`**). `position_kind = POSITION_NONE` marks an
+Only the two MissionViz position messages are possible for object position.
+`position_kind = POSITION_NONE` marks an
 **abstract object**: no position required, never drawn on the map.
 
 ### Snapshot, lifetime, and state semantics
@@ -181,12 +177,11 @@ The display kind maps to a ROS message type:
 
 | Display kind | ROS1 type | Notes |
 |---|---|---|
-| `position_lla` | `sensor_msgs/NavSatFix` | legacy **data** topic only — never object position |
-| `quaternion` | `geometry_msgs/QuaternionStamped` | attitude/TF |
+| `quaternion` | `geometry_msgs/QuaternionStamped` | attitude series |
 | `scalar` | `std_msgs/Float64` | |
 | `text` | `std_msgs/String` | text/consts |
 | `matrix` | `std_msgs/Float64MultiArray` | see matrix note below |
-| `ephemeris` | `missionviz_msgs/EphemerisSample` | absolute position/velocity/acceleration |
+| `ephemeris` | `missionviz_msgs/EphemerisSample` | absolute state + attitude (orientation, angular velocity, covariance) |
 | `relative_state` | `missionviz_msgs/RelativeState` | relative/TF state |
 
 **Matrix constants** use standard `std_msgs/Float64MultiArray` with exactly
@@ -231,20 +226,18 @@ tab (with an error-count badge); `GET /api/meta` reports `n_errors`.
 | 15 | Unreadable message (object snapshot, event, TopicList) | the message |
 | 16 | Event with invalid `payload_json` | the payload |
 
-## Legacy refusal (clean break)
+## Format guards
 
-Legacy part-based bags (schema 1.0/2.0) are **refused** with a clear error:
+A bag is refused with a clear error when:
 
-- the `/mviz/meta` connection md5 no longer matches the current
-  `RecordingMeta` definition, or
+- `/mviz/meta` is missing (not a MissionViz bag),
+- the `/mviz/meta` message definition does not match the current
+  `RecordingMeta` (format mismatch), or
 - `/mviz/objects` is missing.
 
-`BagRecording` raises a `ValueError` explaining that object-based bags
-(schema 3.0-bag) are required; an upload of such a bag returns **HTTP 400**
-with the message. Regenerate legacy recordings with the current examples
-generator. `Part.msg` and `Model.msg` were deleted in the clean break; object
-geometry now travels as the `visualization_msgs/Marker` inside `Object`
-snapshots.
+`BagRecording` raises a `ValueError` with the reason; an upload of such a bag
+returns **HTTP 400** with the message. Object geometry travels as the
+`visualization_msgs/Marker` inside `Object` snapshots.
 
 ## Catalog JSON
 

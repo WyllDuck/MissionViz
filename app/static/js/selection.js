@@ -1,4 +1,4 @@
-import { state, globePanes, findPart, partColor, brighten, partTFQuat, partAbsoluteQuat, positionTopic } from './state.js';
+import { state, globePanes, findPart, partColor, brighten, partAbsoluteQuat, positionTopic } from './state.js';
 import { frameAllTracks, geometrySize } from './plotting_tools/mapview/view3d.js';
 import { renderProperties } from './settings.js';
 import { hprToLocal, localToHpr, clampRange } from './cammath.js';
@@ -272,29 +272,22 @@ function applyCamera(pane) {
   if (v.trackedEntity) v.trackedEntity = undefined;
   const pos = anchorPos(pane, t);
   if (!pos) return;
-  // anchor frame: ENU for 'frame', the body frame (ENU ∘ TF) for 'attach'
+  // anchor frame: ENU for 'frame', the body frame for 'attach'
   let F = Cesium.Transforms.eastNorthUpToFixedFrame(pos);
   if (pane.camMode === "attach") {
-    // Schema-2 TF poses are already absolute ECEF orientations; do not compose
-    // them with ENU a second time. Legacy bags retain the ENU∘TF path.
+    // TF poses and intrinsic attitudes are already absolute ECEF
+    // orientations; do not compose them with ENU a second time.
     const tfPose = pane.tfModel?.hasRelative ? pane.tfModel.sample(anchor, t) : null;
     if (tfPose?.orientation) {
       const q = tfPose.orientation; // [w,x,y,z] -> Cesium (x,y,z,w)
       const R = Cesium.Matrix3.fromQuaternion(new Cesium.Quaternion(q[1], q[2], q[3], q[0]), new Cesium.Matrix3());
       F = Cesium.Matrix4.fromRotationTranslation(R, pos);
     } else {
-      // Intrinsic snapshot attitude is already absolute ECEF; the legacy
-      // attitude topic is body-in-ENU and composes with the ENU frame.
-      const intrinsicQ = partAbsoluteQuat(anchor, t);
-      const q = intrinsicQ || partTFQuat(anchor, t);
+      // Intrinsic snapshot attitude (already absolute ECEF).
+      const q = partAbsoluteQuat(anchor, t);
       if (q) {
         const R = Cesium.Matrix3.fromQuaternion(q, new Cesium.Matrix3());
-        if (intrinsicQ) {
-          F = Cesium.Matrix4.fromRotationTranslation(R, pos);
-        } else {
-          const Rf = Cesium.Matrix4.getRotation(F, new Cesium.Matrix3());
-          F = Cesium.Matrix4.fromRotationTranslation(Cesium.Matrix3.multiply(Rf, R, new Cesium.Matrix3()), pos);
-        }
+        F = Cesium.Matrix4.fromRotationTranslation(R, pos);
       }
     }
   }
@@ -336,11 +329,6 @@ function applyCamera(pane) {
     );
   }
   v.camera.lookAtTransform(camF);
-}
-
-// legacy entry point (frame-mode tick): same as applyCamera now
-function followFrameTick(pane) {
-  applyCamera(pane);
 }
 
 // FIT: zoom so the selected part(s) fit the window perfectly
@@ -388,4 +376,4 @@ function zoomToSelection(ids) {
 }
 
 
-export { setHoverPart, wireHover, onPartClick, selectOnly, refreshSelectionClasses, applyEntityVisibility, setPartVisible, setTrace, updateGlobeSelection, selectionPoints, partPositionAt, anchorPartId, anchorPos, avgOf, followNow, followTick, followFrameTick, applyCamera, fitPane, frameGlobe, zoomToSelection };
+export { setHoverPart, wireHover, onPartClick, selectOnly, refreshSelectionClasses, applyEntityVisibility, setPartVisible, setTrace, updateGlobeSelection, selectionPoints, partPositionAt, anchorPartId, anchorPos, avgOf, followNow, followTick, applyCamera, fitPane, frameGlobe, zoomToSelection };

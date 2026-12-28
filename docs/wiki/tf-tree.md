@@ -18,7 +18,7 @@ still built from `RelativeState` messages and is used functionally:
 
 For the message fields themselves, see the
 [trajectory guide](trajectory.md) and the normative
-[schema-v3-bag.md](../schema-v3-bag.md). For the globe-side tour — base maps,
+[recording-format.md](../recording-format.md). For the globe-side tour — base maps,
 tracks, models, camera modes, and the NED/ENU/ECEF widget — see
 [Globe and cameras](globe-cameras.md).
 
@@ -45,11 +45,11 @@ these semantics:
   The static `parent` metadata is the **object tree** and is **not** used for
   transform math.
 - **The graph has relative data only when an edge carries a usable sample**
-  (`hasRelative`): recordings whose only attitude data is `QuaternionStamped`
-  TF topics still orient their models, but they get no relative reconstruction.
-- **Absolute position preference with legacy fallback:** each node's absolute
-  pose is resolved by preferring its `EphemerisSample` topic and falling back
-  to the legacy `position_lla` (NavSatFix) topic. This absolute pose is the
+  (`hasRelative`): attitude data carried only by `QuaternionStamped` topics
+  still orients models, but provides no relative reconstruction — edges come
+  only from `RelativeState` series.
+- **Absolute position preference:** each node's absolute pose is resolved
+  from its `EphemerisSample` position data. This absolute pose is the
   **source of truth** whenever it exists.
 - **Relative reconstruction:** when a node has no absolute position, its
   origin is reconstructed through its incoming relative edge:
@@ -57,11 +57,11 @@ these semantics:
   `q_child = q_parent ∘ q_relative`. This is what makes **TF-only frames**
   work.
 - **TF-only `electronics_bay` and `antenna` reconstruction:** both demo
-  objects deliberately have *no* absolute ephemeris or legacy position. Each
+  objects deliberately have *no* absolute position. Each
   origin is reconstructed through its direct `RelativeState` edge from the
   absolute `vehicle` parent, so neither needs an absolute topic of its own.
 - If `target_id` metadata is missing, the edge's child defaults to the topic's
-  owner part. An edge with a missing `reference_id` cannot be used for pose
+  owner object. An edge with a missing `reference_id` cannot be used for pose
   reconstruction.
 - Cycles, self-edges, and missing parents are guarded: the offending edge is
   skipped rather than throwing.
@@ -131,11 +131,10 @@ strictly before any kill time.
 
 The globe's **Attach (ATC)** camera mode — which rigidly attaches the camera
 to the anchor's body frame — reads its orientation from the **same TF graph**:
-when the recording has relative-state data, the attach mode samples the
-anchor's pose through the graph (schema-2 poses are already absolute ECEF
-orientations, so they are not composed with ENU a second time). Recordings
-without relative-state topics retain the older ENU∘TF path. This keeps the
-camera consistent with the object poses. See
+the attach mode prefers the anchor's own attitude quaternion when it has
+one (an absolute orientation, used directly) and otherwise samples the
+anchor's pose through the graph. This keeps the camera consistent with the
+object poses. See
 [Globe and cameras](globe-cameras.md) for all camera modes.
 
 ## 6. Demo offsets and fade
@@ -143,7 +142,7 @@ camera consistent with the object poses. See
 To keep the relative series meaningful, the demo applies small **body-frame
 offsets** to child trajectories, held through each edge's kill time and then
 **faded linearly to zero over 5 s**, so the adjusted absolute trajectories join
-the legacy independent ones smoothly:
+the independent absolute ones smoothly:
 
 | Child | Offset (parent body frame) | Held through | Faded out by |
 |---|---|---|---|
@@ -173,7 +172,7 @@ the absolute vehicle parent.
 For symptom-based fixes across the whole application, see
 [Troubleshooting](troubleshooting.md). For the message-level detail behind the
 graph, see the [trajectory guide](trajectory.md); for the normative format, see
-[schema-v3-bag.md](../schema-v3-bag.md).
+[recording-format.md](../recording-format.md).
 
 ---
 

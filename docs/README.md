@@ -10,7 +10,7 @@ Welcome to the MissionViz documentation. All guides are ordinary Markdown files 
 | **Reviewing a recording** | [Recordings and watch mode](wiki/recordings-watch.md) | [Globe and cameras](wiki/globe-cameras.md), [2D plots](wiki/plot-2d.md), [3D plots](wiki/plot-3d.md) |
 | **Inspecting raw data** | [Matrix and ROS inspection](wiki/data-inspection.md) | [Recordings and watch mode](wiki/recordings-watch.md), [Troubleshooting](wiki/troubleshooting.md) |
 | **Building a reusable workspace** | [Tabs, layouts, and preferences](wiki/tabs-layouts-preferences.md) | [Themes and exports](wiki/themes-exports.md) |
-| **Developing or producing recordings** | [Developer Guide](developer-guide.md) | [Schema 2.0-bag](schema-v2-bag.md), [Schema 1.0-bag](schema-v1-bag.md) |
+| **Developing or producing recordings** | [Developer Guide](developer-guide.md) | [Recording format](recording-format.md), [Generator documentation](../generator/docs/README.md) |
 | **Troubleshooting a problem** | [Troubleshooting](wiki/troubleshooting.md) | The relevant task page and [Developer Guide](developer-guide.md) |
 
 ## Complete user guide
@@ -30,7 +30,7 @@ The [wiki index](wiki/README.md) is the canonical ordered list of all twelve tas
 11. [Themes and exports](wiki/themes-exports.md)
 12. [Troubleshooting](wiki/troubleshooting.md)
 
-The [User Guide landing page](user-guide.md) adds a quick start, learning paths, the four original UI figures, and compatibility links for anchors published by the older single-page guide.
+The [User Guide landing page](user-guide.md) adds a quick start, learning paths, and the UI figures.
 
 ## Deep dives
 
@@ -43,17 +43,9 @@ The [User Guide landing page](user-guide.md) adds a quick start, learning paths,
 | Document | Audience and scope |
 |---|---|
 | [Developer Guide](developer-guide.md) | Repository architecture, data model, server API, binary envelopes, frontend modules, testing/CI, and documentation-image automation. |
-| [Schema 2.0-bag](schema-v2-bag.md) | Normative current ROS1 recording format: trajectory, relative-state/TF, matrix, legacy topics, raw inspection, and wire encoding. |
-| [Schema 1.0-bag](schema-v1-bag.md) | Normative legacy format; existing recordings remain supported. |
+| [Recording format](recording-format.md) | Normative ROS1 recording format: objects, topic connections, events/segments, data topics, and wire encoding. |
 | [Requirements](requirements.md) | Maintainer requirements-to-verification matrix. |
 | [Feature status](feature-status.md) | Maintainer implementation status and known limitations. |
-
-## Historical design documents
-
-- [Product Spec v0](spec.md) — the original product vision and decision history.
-- [Repo Skeleton & Build Plan v0](repo-skeleton.md) — the original proposed repository/build layout.
-
-These two documents are **historical design records**, not descriptions of the current application. Use the Developer Guide, current schemas, and user guide for current behavior.
 
 ## Images and regeneration
 

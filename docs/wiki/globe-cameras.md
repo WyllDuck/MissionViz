@@ -3,7 +3,7 @@
 [Documentation](../README.md) › [Wiki index](README.md) › Globe and cameras
 
 This page is the task guide for the **CesiumJS Earth view**: what the globe
-draws for each part, which base maps and layers are available, how the
+draws for each object, which base maps and layers are available, how the
 renderer falls back when WebGL is missing, and every camera mode and control
 (Follow/orbit, FRM, ATC, FRZ, FIT, Iso/Top/Orbit, the NED widget). It is written
 for trajectory, attitude, and assembly reviewers. For the message formats
@@ -31,34 +31,34 @@ frame-graph semantics, see the [TF frame graph deep dive](tf-tree.md).
 
 The globe pane is implemented by `MapViewTool` in
 `app/static/js/plotting_tools/mapview/view3d.js` on top of CesiumJS. For every
-part that has a position topic, the pane builds:
+positioned object, the pane builds:
 
 | Element | Behavior |
 |---|---|
-| **Trajectory polyline** | One line per part in the part's color, sampled from its position topic inside the topic's `[t_start, t_end]` window. |
-| **Track points** | Up to 150 sampled data points per part (stride = `ceil(samples/150)`), drawn as small dots with a light outline. They are also the targets of [color mapping](color-mapping.md) and period filtering. |
-| **Current-position marker + label** | A larger dot with the part ID label, placed at the master-clock time. |
-| **3D model** | A primitive model chosen by the part's `model.kind`: `rocket`, `fairing`, `satellite`, `boat`, or `building`. |
+| **Trajectory polyline** | One line per object in the object's color, sampled from its position inside the position topic's `[t_start, t_end]` window. |
+| **Track points** | Up to 150 sampled data points per object (stride = `ceil(samples/150)`), drawn as small dots with a light outline. They are also the targets of [color mapping](color-mapping.md) and period filtering. |
+| **Current-position marker + label** | A larger dot with the object ID label, placed at the master-clock time. |
+| **3D model** | Built from the object's `visualization_msgs/Marker` geometry: CUBE → box, SPHERE → ellipsoid, CYLINDER → cylinder, MESH_RESOURCE → glTF/GLB model (STL/DAE addresses are stored but need external conversion). |
 
-Position sampling prefers schema-2 `EphemerisSample` topics: ECEF samples are
-used directly, ICRF and TEME samples are rotated into the Earth-fixed frame at
-the sample time, and legacy `NavSatFix`-style topics fall back to
-longitude/latitude/altitude. Sampling is **clamped to the topic's
-`[t_start, t_end]`**, so a dead stage remains followable at its last sample
-instead of disappearing mid-playback. See the
+Position sampling uses the object's own position data: absolute
+`EphemerisSample` snapshots (ECEF samples used directly; ICRF and TEME samples
+rotated into the Earth-fixed frame at the sample time) or `RelativeState`
+snapshots reconstructed through the TF graph from the parent's pose. The
+reader serves each positioned object's snapshot position as a virtual topic
+`/mviz/objects/<id>/position`, so the globe consumes object position like any
+other topic. Sampling is **clamped to the topic's `[t_start, t_end]`**, so a
+dead object remains followable at its last sample instead of disappearing
+mid-playback. Abstract objects (no position) are never drawn. See the
 [trajectory guide](trajectory.md) for frames, units, and quaternion order.
 
-Model orientation follows the same rule as the TF graph: schema-2 recordings
-use the absolute ECEF orientation reconstructed from `RelativeState` edges;
-legacy recordings compose the local ENU frame with the part's quaternion TF
-topic. Rocket-like models are drawn at an exaggerated scale (`MODEL_SCALE =
-100`) so they stay visible during close following; boats and buildings use
-their recorded real-world dimensions. Rocket models include a nose cone,
-engine nozzles that gimbal while a thrust topic is positive, grid fins, and
-landing legs that appear below 8 km while descending.
+Model orientation prefers the object's own attitude — the orientation
+quaternion carried by its ephemeris/relative-state position data — and falls
+back to the TF-graph reconstruction. Displayed dimensions are the marker's
+scale × `MODEL_SCALE = 100` so objects stay visible on the globe; the marker's
+color is used unless the user overrode the object color.
 
-Use the part row's **show-on-globe checkbox** to hide a part, its context menu
-or inspector to toggle its **trace**, and hover a part row (or its globe
+Use the object row's **show-on-globe checkbox** to hide an object, its context menu
+or inspector to toggle its **trace**, and hover an object row (or its globe
 track) to cross-highlight the two. Selecting a period on the timeline filters
 tracks and track points to that period.
 
@@ -74,9 +74,9 @@ browsers can select OSM or satellite imagery (§2). Capture paused at T+480.2 s.
 *Value-based colors on the globe: the sampled track points are recolored by
 the driver topic's value at each point's recorded time (see
 [Color mapping](color-mapping.md#10-where-the-colors-appear)). Track lines keep
-their part colors. For this documentation close-up only, markers and models are
+their object colors. For this documentation close-up only, markers and models are
 hidden and the camera fits the ascent tracks so the point colors stay legible;
-in normal use those entities remain visible with their part colors.*
+in normal use those entities remain visible with their object colors.*
 
 <a id="base-maps-and-layers"></a>
 ## 2. Base maps, terrain, and graticule
@@ -127,7 +127,7 @@ Persisted as `mviz-buildings`.
 
 **Info layers** are six **hardcoded** whole-ellipsoid tint shells — fixed in
 the source, not user-defined — each driven by a scalar topic on the `earth`
-part. Every enabled layer tints a shell slightly above the surface
+object. Every enabled layer tints a shell slightly above the surface
 (1.002 × WGS84 radii), with opacity computed from the topic's value at the
 current playback time (clamped to 0–0.8):
 
@@ -163,7 +163,7 @@ troubleshooting are covered in the
 The Cesium renderer needs a working WebGL/WebGL2 context. If it cannot start,
 the pane degrades in place instead of breaking the app:
 
-1. **Leaflet tiled map** — a 2D map with recorded tracks and current part
+1. **Leaflet tiled map** — a 2D map with recorded tracks and current object
    positions (pane title: **Map (fallback)**).
 2. **Interactive 2D canvas globe** — drag to rotate, wheel to zoom,
    double-click to reset (pane title: **2D globe (fallback)**).
@@ -188,9 +188,9 @@ bottom-left **FIT / FRM / ATC / FRZ** buttons.
 | **Free** | — | Independent camera. Follow processing never reasserts it; Home and Top view use this mode so their framing is not immediately overridden. |
 | **Follow / orbit** | (default) | The camera position tracks the anchor (the selection, or the explicit *follow* object) while mouse drag orbits around it. Engaging it frames the anchor: a single object at ~4 km range, several objects via a bounding-sphere fit. |
 | **Frame (`FRM`)** | FRM | Camera rigidly attached to the anchor's local **ENU** frame, keeping its captured offset. Press again to return to Follow. |
-| **Attach (`ATC`)** | ATC | Camera rigidly attached to the anchor's **body frame**. Schema-2 recordings use the absolute ECEF orientation from the TF graph; legacy recordings compose ENU with the TF quaternion. If the vehicle pitches, rolls, or tumbles, the camera turns with it. Press again to return to Follow. |
+| **Attach (`ATC`)** | ATC | Camera rigidly attached to the anchor's **body frame** (ENU ∘ attitude quaternion), so the camera turns with the object. If the vehicle pitches, rolls, or tumbles, the camera turns with it. Press again to return to Follow. |
 | **Frozen (`FRZ`)** | FRZ | Keeps the current camera pose instead of following. Rotation then pivots around the frozen frame. Press again to release the freeze and resume Follow. |
-| **FIT** | FIT | Fits the current selection into the window (model-aware range for a single part, bounding sphere for several), or all tracks when there is no useful selection. Selecting `earth` frames the whole globe. |
+| **FIT** | FIT | Fits the current selection into the window (model-aware range for a single object, bounding sphere for several), or all tracks when there is no useful selection. Selecting `earth` frames the whole globe. |
 
 While playing, every non-free, non-frozen pane re-applies its camera each
 clock tick, so the view stays glued to the anchor across loop wraps and
@@ -221,8 +221,8 @@ The pane inspector's camera section exposes the full model:
   frame (turns with it) / frozen.
 - **follow** (`camAttach`) — choose a specific anchor object instead of using
   the current selection. With no explicit pick, the anchor is the first
-  selected part that has a position; a multi-part selection follows the
-  **average position** of the selected parts.
+  selected object that has a position; a multi-object selection follows the
+  **average position** of the selected objects.
 - **look at** (`camLookAt`) — keeps the camera position on the anchor while
   aiming its orientation at a second object.
 - **fixed rot.** (`camRot`) — heading/pitch/roll offsets in degrees, applied
@@ -243,7 +243,7 @@ pulls the camera in instead of locking it far away. The stored offset is then
 kept across loop wraps and teleports. Changing the follow object re-captures
 the offset.
 
-The master **follow** toggle (part selection in the timeline) enables or
+The master **follow** toggle (object selection in the timeline) enables or
 disables follow processing globally; selecting `earth` returns the camera to a
 whole-globe view.
 
@@ -279,7 +279,7 @@ dateline (the demo has orbital tracks), where a naive lon/lat rectangle
 becomes degenerate and would put the camera almost on the surface. The
 bounding-sphere fit is dateline-independent and also accounts for altitude.
 
-- **FIT** fits the selection (or all tracks without one); a single part gets a
+- **FIT** fits the selection (or all tracks without one); a single object gets a
   model-aware range derived from its recorded dimensions.
 - **Iso home** frames all tracks isometrically; with no tracks it falls back
   to a fixed whole-Earth view.
@@ -298,7 +298,7 @@ bounding-sphere fit is dateline-independent and also accounts for altitude.
 | OSM buildings | `mviz-buildings` |
 | Info layers | `mviz-layers` |
 
-Two related toggles are deliberately **session-only**: each part's
+Two related toggles are deliberately **session-only**: each object's
 show-on-globe visibility and its trace on/off state are not written to local
 storage or the view configuration, so they reset on reload. All other
 preferences above are browser-local; clearing site data restores defaults.
@@ -312,13 +312,13 @@ the stale reference is dropped.
 | Pane says **Map (fallback)** / **2D globe (fallback)** / **3D view unavailable** | WebGL/WebGL2 is unavailable or blocked. Enable graphics acceleration, then reload. Timeline and plots keep working either way. |
 | Globe is bare, or tiles/terrain/buildings are missing | Those layers need internet. Choose **Bare** deliberately for offline work; check tile/ArcGIS/Overpass connectivity otherwise. A failed base map auto-switches to Bare with a hint. |
 | Buildings never appear | Overpass may be down (30 s cooldown after failures); pan/zoom to re-query. The bbox is clamped, so whole-Earth views query only a small area around the camera. |
-| Camera will not follow the part | Check the master follow toggle, that the part has a position topic, and that the pane is not in Free or Frozen mode. A part whose samples ended stays followable at its last sample. |
+| Camera will not follow the object | Check the master follow toggle, that the object has a position, and that the pane is not in Free or Frozen mode. An object whose samples ended stays followable at its last sample. |
 | FRM/ATC seems to snap the camera far away | The offset is captured once on engage and clamped to 500 m–8 km; re-engage the mode from the view you want to keep. |
 | Iso/Top framing looks wrong after using ATC | Home/Top release the camera to Free mode first; if a stale anchor frame persists, press **Reset cameras**. |
 | Tracks vanish after selecting a period | Period selection filters globe tracks and track points to `[t0, t1]`; clear the selection on the timeline to restore them. |
 | A relative/TF-only object is misplaced | See the [TF frame graph troubleshooting](tf-tree.md#7-troubleshooting) — check that the parent has an absolute position and the relative edge is inside its active window. |
 | Clicking the NED widget does not change the convention | It opens a chooser menu rather than cycling; pick NED, ENU, or ECEF from the menu. |
-| Part visibility or trace resets on reload | Those two toggles are session-only by design (§12); re-apply them after a reload. |
+| Object visibility or trace resets on reload | Those two toggles are session-only by design (§12); re-apply them after a reload. |
 | Settings reset | Preferences are browser-local `localStorage`; clearing site data resets them. |
 
 ---
