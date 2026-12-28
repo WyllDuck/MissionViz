@@ -34,7 +34,7 @@ a MissionViz recording:
 | Topic | Contents |
 |---|---|
 | `/mviz/meta` | One **latched** `missionviz_msgs/RecordingMeta` message: the catalog — name, epoch, `duration_s`, `segments[]`, and a flat `topics[]` list (`TopicInfo` per topic). |
-| `/mviz/events` | One `missionviz_msgs/Event` per event: `{header.stamp, t, name, kind, payload_json, ...}`, with an optional location. |
+| `/mviz/events` | One `missionviz_msgs/Event` per event: `{header.stamp, t, name, kind, ...}`, with an optional location. |
 | `/mviz/objects` | A **time series** of `missionviz_msgs/Object` snapshots — one per object per update: id, label, `parent` (the object tree), state (active/deactivated), position (`EphemerisSample` or `RelativeState`), and `visualization_msgs/Marker` geometry. |
 | `/mviz/objects/<id>/topics` | One `missionviz_msgs/TopicList` per object per update: the topic paths **connected** to that object at that time (a topic path can appear in several objects' lists). |
 | `<free-form path>` | The typed time series, each under its own structure (e.g. `/telecom/link_quality`, `/propulsion/vehicle/thrust`) — never under the reserved `/mviz/` namespace. |

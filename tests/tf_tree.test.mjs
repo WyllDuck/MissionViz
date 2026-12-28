@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import {
   QUAT_IDENTITY, quatNormalize, quatMultiply, quatConjugate, quatRotate, quatSlerp,
-  parseFrameEdgeKills, buildTFTree,
+  buildTFTree,
 } from "../frontend/js/plotting_tools/mapview/tf_tree.js";
 
 let count = 0;
@@ -146,56 +146,6 @@ test("slerp endpoints, normalization, clamping, and shortest path", () => {
   // nearly-parallel inputs take the normalized-lerp branch
   nearQuat(quatSlerp(qz(10), qz(10.001), 0.5), qz(10.0005), 1e-6);
 });
-
-// ---- parseFrameEdgeKills ----------------------------------------------------
-
-test("demo body:child->parent entries parse to canonical reference/target", () => {
-  const events = [
-    { t: 150, name: "staging", kind: "imported", payload: { frame_edges_killed: ["body:booster->vehicle"] } },
-  ];
-  assert.deepEqual(parseFrameEdgeKills(events), [
-    { reference_id: "vehicle", target_id: "booster", t: 150 },
-  ]);
-  // multiple entries and events, sorted by t then ids
-  const many = parseFrameEdgeKills([
-    { t: 520, payload: { frame_edges_killed: ["body:satellite->vehicle", "body:kick_stage->vehicle"] } },
-    { t: 150, payload: { frame_edges_killed: ["body:booster->vehicle"] } },
-  ]);
-  assert.deepEqual(many, [
-    { reference_id: "vehicle", target_id: "booster", t: 150 },
-    { reference_id: "vehicle", target_id: "kick_stage", t: 520 },
-    { reference_id: "vehicle", target_id: "satellite", t: 520 },
-  ]);
-  // payload may arrive as a JSON string (defensive)
-  assert.deepEqual(parseFrameEdgeKills([{ t: 1, payload: '{"frame_edges_killed":["body:a->b"]}' }]), [
-    { reference_id: "b", target_id: "a", t: 1 },
-  ]);
-  // body: entries need no knowledge of part ids
-  assert.deepEqual(parseFrameEdgeKills([{ t: 2, payload: { frame_edges_killed: ["body:x->y"] } }]), [
-    { reference_id: "y", target_id: "x", t: 2 },
-  ]);
-});
-
-test("malformed kill entries and events are ignored safely", () => {
-  assert.deepEqual(parseFrameEdgeKills(null), []);
-  assert.deepEqual(parseFrameEdgeKills("nope"), []);
-  assert.deepEqual(parseFrameEdgeKills([null, 42, "x", {}]), []);
-  assert.deepEqual(parseFrameEdgeKills([{ t: NaN, payload: { frame_edges_killed: ["body:a->b"] } }]), []);
-  assert.deepEqual(parseFrameEdgeKills([{ payload: { frame_edges_killed: ["body:a->b"] } }]), []);
-  for (const bad of [null, 42, "not json", { other: 1 }]) {
-    assert.deepEqual(parseFrameEdgeKills([{ t: 1, payload: bad }]), []);
-  }
-  assert.deepEqual(parseFrameEdgeKills([{ t: 1 }]), []);
-  assert.deepEqual(parseFrameEdgeKills([{ t: 1, payload: { frame_edges_killed: "body:a->b" } }]), []);
-  const malformed = ["no-arrow", "->b", "a->", "a->b", "a->b->c", "body:->b", "body:x->", "", "  ->  ", 42, null, {}, ["a->b"]];
-  assert.deepEqual(parseFrameEdgeKills([{ t: 5, payload: { frame_edges_killed: malformed } }]), []);
-  // valid entries survive next to malformed ones
-  assert.deepEqual(
-    parseFrameEdgeKills([{ t: 5, payload: { frame_edges_killed: ["garbage", "body:a->b", 42] } }]),
-    [{ reference_id: "b", target_id: "a", t: 5 }],
-  );
-});
-
 
 // ---- buildTFTree: structure -------------------------------------------------
 
@@ -490,56 +440,6 @@ test("born=died edge cases: alive only at the single instant, frozen elsewhere",
   const weirdEdge = tree.edges.find((e) => e.target_id === "weird");
   assert.equal(tree.edgeActive(weirdEdge, 200), true);
   assert.equal(tree.edgeActive(weirdEdge, 150), false);
-  // a kill exactly at the born=died instant wins over the lifetime
-  const killed = buildTFTree(makeRec(parts, [
-    { t: 100, payload: { frame_edges_killed: ["body:blink->parent"] } },
-  ]), absPose({ parent: { position: [0, 0, 0], orientation: IDQ } }));
-  const killedEdge = killed.edges.find((e) => e.target_id === "blink");
-  assert.equal(killedEdge.killTime, 100);
-  assert.equal(killed.edgeActive(killedEdge, 100), false);
-});
-
-test("link activity immediately before, at, and after a kill", () => {
-  const parts = [
-    part("vehicle"),
-    part("booster", { parent: "vehicle", topics: [relTopic({
-      ref: "vehicle", tgt: "booster", tStart: 0, tEnd: 300,
-      samples: [{ t: 0, p: [10, 0, 0], q: IDQ }, { t: 300, p: [10, 0, 0], q: IDQ }],
-    })] }),
-  ];
-  const abs = absPose({ vehicle: { position: [0, 0, 0], orientation: IDQ } });
-  const tree = buildTFTree(makeRec(parts, [
-    { t: 150, name: "staging", payload: { frame_edges_killed: ["body:booster->vehicle"] } },
-  ]), abs);
-  const edge = tree.edges[0];
-  assert.equal(edge.killTime, 150);
-  assert.equal(tree.edgeActive(edge, 149.999), true);
-  assert.equal(tree.edgeActive(edge, 150), false); // at the kill time the link is gone
-  assert.equal(tree.edgeActive(edge, 150.001), false);
-  assert.equal(tree.edgeActive(edge, 299), false);
-  const before = tree.linkPositions(edge, 149.999);
-  assert.ok(before);
-  nearVec(before[0], [0, 0, 0]);
-  nearVec(before[1], [10, 0, 0]);
-  assert.equal(tree.linkPositions(edge, 150), null);
-  assert.equal(tree.linkPositions(edge, 200), null);
-  // the kill controls link visibility only: measurements stay valid for pose
-  nearVec(tree.sample("booster", 200).position, [10, 0, 0]);
-  nearQuat(tree.sample("booster", 200).orientation, IDQ);
-
-  // earliest kill wins when several kills hit the same edge
-  const multi = buildTFTree(makeRec(parts, [
-    { t: 150, payload: { frame_edges_killed: ["body:booster->vehicle"] } },
-    { t: 120, payload: { frame_edges_killed: ["body:booster->vehicle"] } },
-  ]), abs);
-  assert.equal(multi.edges[0].killTime, 120);
-
-  // kills for unknown edges are inert and never throw
-  const unknown = buildTFTree(makeRec(parts, [
-    { t: 150, payload: { frame_edges_killed: ["body:ghost->vehicle", "nonsense"] } },
-  ]), abs);
-  assert.equal(unknown.edges[0].killTime, null);
-  assert.equal(unknown.edgeActive(unknown.edges[0], 200), true);
 });
 
 test("topic window and child lifetime bound edgeActive", () => {
@@ -734,16 +634,6 @@ test("malformed topics, series rows, and callbacks are handled defensively", () 
   });
   nearVec(throwing.sample("c", 0).position, [1, 0, 0]);
 
-  // garbage events never break tree building
-  const badEvents = buildTFTree(makeRec([
-    part("p"),
-    part("c", { topics: [relTopic({
-      ref: "p", tgt: "c", tStart: 0, tEnd: 10,
-      samples: [{ t: 0, p: [1, 0, 0], q: IDQ }],
-    })] }),
-  ], [null, { t: "x" }, { t: 1, payload: "<<<" }, { t: 2, payload: { frame_edges_killed: [null, 4] } }]), absPose({ p: { position: [0, 0, 0], orientation: IDQ } }));
-  assert.equal(badEvents.edges[0].killTime, null);
-  nearVec(badEvents.sample("c", 5).position, [1, 0, 0]);
 });
 
 // ---- position kind / reference switching mid-recording ----------------------

@@ -523,8 +523,12 @@ def test_trajectory_tf_feature():
         assert hook in view, f"view3d.js missing functional TF hook {hook}"
     tree = read(JS / "plotting_tools" / "mapview" / "tf_tree.js")
     for hook in ["export function buildTFTree", "export function quatSlerp", "function edgeActive",
-                 "function linkPositions", "killTime"]:
+                 "function linkPositions"]:
         assert hook in tree, f"tf_tree.js missing {hook}"
+    # event payloads (payload_json / frame_edges_killed) were removed from the
+    # format: no kill-time plumbing may remain in the TF graph
+    for hook in ["killTime", "parseFrameEdgeKills", "frame_edges_killed", "payload"]:
+        assert hook not in tree, f"tf_tree.js still has removed event-payload hook {hook}"
     main = read(ROOT / "backend" / "main.py")
     assert "wire_version_for" in main and "etag_key" in main
     encode = read(ROOT / "backend" / "encode.py")

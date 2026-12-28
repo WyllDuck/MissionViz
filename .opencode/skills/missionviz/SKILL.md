@@ -38,7 +38,7 @@ Reading back: `missionviz.reader.read_bag()` / `Recording.from_bag()` (import AP
 Recording = ROS1 bag, **schema 3.0-bag (object-based)**:
 
 - `/mviz/meta` — latched `missionviz_msgs/RecordingMeta`: `name, epoch (ISO8601), duration_s, segments[], topics[] (TopicInfo)` — the FLAT topic catalog.
-- `/mviz/events` — one `missionviz_msgs/Event` per event: `{ t, name, kind, payload_json, position_kind, ephemeris, relative }`.
+- `/mviz/events` — one `missionviz_msgs/Event` per event: `{ t, name, kind, position_kind, ephemeris, relative }`.
 - `/mviz/objects` — time series of `missionviz_msgs/Object` snapshots: `{ id, label, parent (OBJECT tree), state (active/deactivated), position_kind, ephemeris, relative, has_geometry, geometry (visualization_msgs/Marker) }`.
 - `/mviz/objects/<id>/topics` — `missionviz_msgs/TopicList` time series: the topic paths connected to the object (full list per change; a topic may connect to several objects).
 - Data topics live under their OWN free-form paths (e.g. `/propulsion/vehicle/thrust`, `/telecom/link_quality`) — **never under `/mviz/`** (reserved namespace).

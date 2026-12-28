@@ -435,7 +435,7 @@ def test_text_and_event_envelopes():
     assert "json" in r.headers.get("content-type", "")
     d = decode_window(r.content)
     assert d["encoding"] == "json" and d["series"]["v"] == ["SAT-7"]
-    # events carry t / name / kind / payload in the catalog
+    # events carry t / name / kind in the catalog
     cat = get_catalog()
     for ev in cat["events"]:
         assert {"t", "name", "kind"} <= set(ev)

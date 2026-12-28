@@ -27,7 +27,7 @@ tracks, models, camera modes, and the NED/ENU/ECEF widget — see
 1. [How the frame graph is built](#1-how-the-frame-graph-is-built)
 2. [Example: the demo recording's tree](#2-example-the-demo-recordings-tree)
 3. [Interpolation and lifetime freezing](#3-interpolation-and-lifetime-freezing)
-4. [Edge killing at separation events (`frame_edges_killed`)](#4-edge-killing-at-separation-events-frame_edges_killed)
+4. [Edge activity windows](#4-edge-activity-windows)
 5. [The ATC camera uses the same graph](#5-the-atc-camera-uses-the-same-graph)
 6. [Demo offsets and fade](#6-demo-offsets-and-fade)
 7. [Troubleshooting](#7-troubleshooting)
@@ -98,34 +98,13 @@ Pose sampling between recorded samples behaves as follows:
   `[born, died]` lifetime, so dead or not-yet-born frames freeze consistently
   (a separated booster remains followable at its last sample).
 
-## 4. Edge killing at separation events (`frame_edges_killed`)
-
-Event payloads can carry a `frame_edges_killed` list, e.g.:
-
-```json
-{"frame_edges_killed": ["body:booster->vehicle"]}
-```
-
-The `body:<child>-><parent>` convention marks the left side as the child
-frame. When such an event occurs:
-
-- the matching **edge becomes inactive from the kill time onward** (at the
-  kill time it is already inactive) — `edgeActive` returns false;
-- the **recorded relative measurements remain valid** — killing an edge does
-  not erase the measurement, and pose reconstruction through that edge
-  continues to work after the kill.
-
-In the demo, edges are killed at:
-
-| Time | Event | Edges killed |
-|---|---|---|
-| 152 s | staging | `booster → vehicle` |
-| 200 s | fairing separation | `fairing_a → vehicle`, `fairing_b → vehicle` |
-| 520 s | SECO / separations | `satellite → vehicle`, `kick_stage → vehicle` |
+## 4. Edge activity windows
 
 An edge is **active** only while the time is inside the topic's
-`[t_start, t_end]` window, inside the child's `[born, died]` lifetime, and
-strictly before any kill time.
+`[t_start, t_end]` window and inside the child's `[born, died]` lifetime
+(`edgeActive`). Pose reconstruction (`sample`) is independent of edge
+activity: recorded relative measurements stay valid and keep reconstructing
+poses outside the active window (they freeze at the nearest end sample).
 
 ## 5. The ATC camera uses the same graph
 

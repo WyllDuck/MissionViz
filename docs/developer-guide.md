@@ -187,7 +187,7 @@ Complex-type string metadata travels in the binary header's `string_columns` obj
 | `TopicList` | `header`, `string[] topics` — connected topic paths, on the reserved per-object subtopic `/mviz/objects/<id>/topics` |
 | `Segment` | `name`, `t_start`, `t_end`; intervals may overlap |
 | `TopicInfo` | full `topic` path, display `name`, `ros_type`, `units`, `frame`, `t_start`, `t_end`, `const`, `interp`, `max_points` — NO `part_id` (flat list) |
-| `Event` | `header`, convenience `t`, `name`, `kind`, optional `payload_json`, optional location: `position_kind` (0 none / 1 ephemeris / 2 relative) + `ephemeris` / `relative` fields |
+| `Event` | `header`, convenience `t`, `name`, `kind`, optional location: `position_kind` (0 none / 1 ephemeris / 2 relative) + `ephemeris` / `relative` fields |
 | `EphemerisSample` | absolute `position`/`velocity`/`acceleration`, `orientation`, `angular_velocity`, `covariance`, `frame`, `time_system`, `center_body`, `propagator`, `object_id` |
 | `RelativeState` | `reference_id`, `target_id`, `frame_type`, local `position`/`velocity`, relative `orientation`, `angular_velocity`, `covariance` |
 
@@ -294,7 +294,7 @@ with Rosbag("mission.bag", epoch="2026-01-01T00:00:00Z") as bag:
     bag.append(
         "/mviz/events", t=12.0,
         msg_type="missionviz_msgs/Event",
-        fields={"t": 12.0, "name": "liftoff", "kind": "imported", "payload_json": "{}"},
+        fields={"t": 12.0, "name": "liftoff", "kind": "imported"},
     )
     # Objects are snapshot time series on /mviz/objects (REQUIRED: a bag
     # without /mviz/objects is not a MissionViz recording and is refused).

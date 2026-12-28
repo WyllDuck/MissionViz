@@ -244,12 +244,11 @@ tab (with an error-count badge); `GET /api/meta` reports `n_errors`.
 | 14 | Unknown ROS type on a declared topic | the topic |
 | 15 | Catalog/stream ROS type mismatch on a topic | the topic |
 | 16 | Unreadable message (object snapshot, event, TopicList, data sample) | the message |
-| 17 | Event with invalid `payload_json` or `position_kind` | the payload / the position |
+| 17 | Event with invalid `position_kind` | the position |
 
 Note: a position **kind or reference change between snapshots is NOT an
 error** — it is legal and produces one position segment per contiguous run
 (see [Virtual position topics](#virtual-position-topics)).
-| 16 | Event with invalid `payload_json` | the payload |
 
 ## Format guards
 

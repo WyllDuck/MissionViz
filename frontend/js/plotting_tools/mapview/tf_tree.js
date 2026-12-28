@@ -26,14 +26,7 @@
 // - One edge per topic with type "relative_state". Endpoints come from series
 //   metadata; target_id defaults to the topic's owner part when missing, and a
 //   missing reference_id leaves the edge unusable for pose reconstruction (it
-//   still appears in `edges` and can still be active/killed).
-// - Event payload.frame_edges_killed entries ("body:booster->vehicle" means
-//   child booster -> parent vehicle) become kill times on the matching
-//   canonical edge (reference_id="vehicle", target_id="booster"); see
-//   parseFrameEdgeKills for the exact parsing rules. A kill hides the *link*
-//   (edgeActive / linkPositions) from the kill time on — at the kill time the
-//   link is already gone — but never invalidates the relative measurements:
-//   sample() keeps reconstructing poses after a kill.
+//   still appears in `edges`).
 // - sample(id, t) clamps t to the node's own [born, died] lifetime (dead or
 //   not-yet-born frames freeze consistently), then:
 //     position:    absolutePose(id, t) wins when it supplies one (source of
@@ -50,9 +43,9 @@
 //   throw. When several incoming edges exist, recording order decides and
 //   position/orientation are sourced independently.
 // - edgeActive(edge, t) is a pure time-window predicate: inside the topic's
-//   [t_start, t_end] (inclusive), inside the child node's [born, died]
-//   (inclusive), and strictly before any kill time. It never throws, even for
-//   edges with missing parents or cycles.
+//   [t_start, t_end] (inclusive) and inside the child node's [born, died]
+//   (inclusive). It never throws, even for edges with missing parents or
+//   cycles.
 // - linkPositions(edge, t) returns [parentPosition, childPosition] (both
 //   sampled at the same t) only when the edge is active, both poses exist, and
 //   the segment is non-zero; otherwise null.
@@ -249,57 +242,6 @@ export function quatSlerp(a, b, u) {
   ]);
 }
 
-// ---------- frame-edge kill events ----------
-
-// Parse one frame_edges_killed entry into [reference_id, target_id] or null.
-// Syntax: "body:<child>-><parent>" — the "body:" prefix marks the left side as
-// the child/target frame, so the entry parses to reference_id=<parent>,
-// target_id=<child>. Anything else (non-string, missing/extra "->", empty
-// sides, missing prefix) is malformed and ignored safely.
-function parseKillEntry(raw) {
-  if (typeof raw !== "string") return null;
-  const s = raw.trim();
-  const arrow = s.indexOf("->");
-  if (arrow <= 0 || arrow !== s.lastIndexOf("->")) return null; // exactly one arrow
-  const left = s.slice(0, arrow).trim();
-  const right = s.slice(arrow + 2).trim();
-  if (!left.startsWith("body:")) return null;
-  const child = left.slice("body:".length).trim();
-  if (!child || !right) return null;
-  return [right, child]; // reference = parent (right), target = child (left)
-}
-
-// Parse /mviz/events into canonical frame-edge kill times.
-// Returns [{ reference_id, target_id, t }] sorted by t (then ids); when several
-// kills hit the same edge the earliest wins (buildTFTree takes the minimum).
-// Malformed events, payloads and entries are ignored silently. `payload` may
-// also be a JSON string (defensive: the server normally pre-parses it).
-export function parseFrameEdgeKills(events) {
-  const out = [];
-  const list = Array.isArray(events) ? events : [];
-  for (const ev of list) {
-    if (!ev || typeof ev !== "object") continue;
-    const t = finiteOr(ev.t, NaN);
-    if (!Number.isFinite(t)) continue;
-    let payload = ev.payload;
-    if (typeof payload === "string") {
-      try { payload = JSON.parse(payload); } catch { continue; }
-    }
-    if (!payload || typeof payload !== "object") continue;
-    const entries = payload.frame_edges_killed;
-    if (!Array.isArray(entries)) continue;
-    for (const raw of entries) {
-      const kill = parseKillEntry(raw);
-      if (kill) out.push({ reference_id: kill[0], target_id: kill[1], t });
-    }
-  }
-  out.sort((a, b) =>
-    a.t - b.t ||
-    (a.reference_id < b.reference_id ? -1 : a.reference_id > b.reference_id ? 1 : 0) ||
-    (a.target_id < b.target_id ? -1 : a.target_id > b.target_id ? 1 : 0));
-  return out;
-}
-
 // ---------- relative series sanitizing + sampling ----------
 
 // Reduce a raw RelativeState series to two independent tracks of clean samples:
@@ -382,7 +324,7 @@ function sampleTrackQuat(track, t) {
 //   nodes       Map<id, { id, label, part, born, died }>
 //   edges       [{ index, topic, ownerPartId, reference_id, target_id,
 //                  frameType, frameId, tStart, tEnd, childBorn, childDied,
-//                  killTime, posTrack, qTrack }]
+//                  posTrack, qTrack }]
 //   hasRelative true when any edge carries at least one usable sample
 //   sample(id, t)      -> { position: [x,y,z], orientation: [w,x,y,z] } | null
 //   edgeActive(edge, t) -> boolean
@@ -450,7 +392,6 @@ export function buildTFTree(rec, absolutePose) {
         tEnd,
         childBorn: -Infinity, // resolved from the child node below
         childDied: Infinity,
-        killTime: null,
         posTrack,
         qTrack,
       };
@@ -464,16 +405,6 @@ export function buildTFTree(rec, absolutePose) {
   for (const edge of edges) {
     const child = edge.target_id ? nodes.get(edge.target_id) : null;
     if (child) { edge.childBorn = child.born; edge.childDied = child.died; }
-  }
-
-  // ---- kill times from events (earliest kill per edge wins) ----
-  const kills = parseFrameEdgeKills(rec && rec.events);
-  for (const kill of kills) {
-    for (const edge of edges) {
-      if (edge.reference_id === kill.reference_id && edge.target_id === kill.target_id) {
-        if (edge.killTime == null || kill.t < edge.killTime) edge.killTime = kill.t;
-      }
-    }
   }
 
   const hasRelative = edges.some((e) => e.posTrack.t.length > 0 || e.qTrack.t.length > 0);
@@ -576,13 +507,11 @@ export function buildTFTree(rec, absolutePose) {
   }
 
   // Pure time-window predicate: topic [tStart, tEnd] inclusive, child
-  // [born, died] inclusive, and strictly before any kill time (at the kill
-  // time the link is already gone). Never throws, even with missing parents.
+  // [born, died] inclusive. Never throws, even with missing parents.
   function edgeActive(edge, t) {
     if (!edge || !Number.isFinite(t)) return false;
     if (t < edge.tStart || t > edge.tEnd) return false;
     if (t < edge.childBorn || t > edge.childDied) return false;
-    if (edge.killTime != null && t >= edge.killTime) return false;
     return true;
   }
 
