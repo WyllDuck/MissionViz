@@ -526,7 +526,7 @@ def test_trajectory_tf_feature():
 
 
 def test_compact_timeline_and_view_config_contract():
-    """Regression hooks for the schema-2 timeline UX and portable view configs."""
+    """Regression hooks for the timeline UX and portable view configs."""
     html = read(STATIC / "index.html")
     assert 'id="view-config-input"' in html
     bottombar = html.split('<div id="bottombar"', 1)[1].split('<input id="inp-time"', 1)[0]

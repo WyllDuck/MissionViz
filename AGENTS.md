@@ -45,7 +45,7 @@ container. Post-processing only — no simulation, no live streams, no control.
 │       ├── settings.js              #   settings DISPATCHER only: renderProperties() switches state.inspector.kind → owning module
 │       ├── general.js               #   general config UI (inspector kind "general", via Settings → General settings)
 │       ├── activitybar.js / trajectory.js / matrixview.js / messageinspect.js / topicinspect.js
-│       │                            #   bag status, schema-2 consumers, matrix tables, one-message and full-topic inspection
+│       │                            #   bag status, complex-type consumers, matrix tables, one-message and full-topic inspection
 │       ├── watch.js / reload.js     #   ⟳ button + auto-refresh wiring; in-place data swap on reload
 │       ├── exportpane.js            #   PNG/JPG/CSV + 2D SVG + exact current-scene 3D vector SVG
 │       ├── docshots.js              #   deterministic UI states for docs screenshots (window.MV.docShots)

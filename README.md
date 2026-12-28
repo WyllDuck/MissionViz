@@ -89,13 +89,14 @@ The top bar contains Start, Previous, Play/Pause, Next, End, Loop, Rate, and Mod
 
 ## Recording format and notebook updates
 
-Recordings are ROS1 `.bag` files read/written with the pure-Python [`rosbags`](https://pypi.org/project/rosbags/) library; no ROS installation is required. The latched `/mviz/meta` catalog describes parts, segments, events, and typed topics. Schema 2.0 adds:
+Recordings are ROS1 `.bag` files read/written with the pure-Python [`rosbags`](https://pypi.org/project/rosbags/) library; no ROS installation is required. The format is **schema 3.0-bag** (object-based): the latched `/mviz/meta` catalog describes the recording, segments, events, and the flat topic list; objects are a time series of snapshots on `/mviz/objects`; topic membership comes from the per-object `/mviz/objects/<id>/topics` lists.
 
-- `missionviz_msgs/EphemerisSample` for absolute Cartesian trajectories;
-- `missionviz_msgs/RelativeState` for local parent-child/TF transforms;
-- standard `std_msgs/Float64MultiArray` matrix topics with optional row/column labels.
+**Positions and TF transforms come only from the two missionviz message types:**
 
-Legacy `NavSatFix`, `QuaternionStamped`, `Float64`, and `String` topics remain supported. See the [schema references](docs/README.md#technical-references) for fields, units, frames, and wire columns.
+- `missionviz_msgs/EphemerisSample` — absolute Cartesian state (position, velocity, acceleration, orientation, …);
+- `missionviz_msgs/RelativeState` — local state in a reference frame (`reference_id` → `target_id`), which builds the TF graph.
+
+Object snapshots and event locations carry these same two messages (`position_kind` selects none/ephemeris/relative); the globe, the TF graph, and the camera modes all consume them. Data topics use ordinary ROS types (`std_msgs/Float64`, `std_msgs/String`, `geometry_msgs/QuaternionStamped`, `std_msgs/Float64MultiArray`) under their own free-form paths — never under `/mviz/`. See the [schema references](docs/README.md#technical-references) for fields, units, frames, and wire columns.
 
 For a notebook/recompute workflow, write the bag **atomically** (temporary file plus `os.replace`). The server polls the active file, broadcasts a diff over `GET /api/watch`, and the browser either refreshes in place or marks the bottom bag pill as changed. The bottom **⟳** button performs the same reload on demand; **File → Reload** instead reloads the browser page. See [Atomic reload and watch mode](docs/wiki/recordings-watch.md#atomic-reload-and-watch-mode).
 

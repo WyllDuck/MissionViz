@@ -481,7 +481,7 @@ const SHOTS = {
 
   // Raw ROS inspection: the Inspect-topic tab named after the topic, with every
   // undecimated message as plain text plus Refresh / Download .txt actions.
-  // Uses the schema-2 vehicle/ephemeris topic so the capture shows real nested
+  // Uses the vehicle/ephemeris topic so the capture shows real nested
   // EphemerisSample messages (the matrix-table shot covers aero/Cd separately).
   // The asynchronous full-text fetch is awaited before the capture.
   "raw-topic": async () => {

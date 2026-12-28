@@ -105,7 +105,7 @@ requirements.md.
 | HUD overlay as a table (name\|value\|unit), multi-line for complex vars, draggable anywhere, fully minimizable, dark + translucent, less translucent on hover | ✅ | `#hud` dark rgba(13,15,20,.48→.85 hover), `#hud-table`, `wireHud` drag/minimize (persisted `mviz-hudpos`/`mviz-hudmin`), click row expands components |
 | Compact timebar button: left side, pointing down | ✅ | `.tl-toggle` chip in the TIME row's label (▾ expanded / ▸ compact), plus the View menu "Compact timeline" entry |
 
-## Schema-2 trajectory/TF and compact timeline (verified batch)
+## Trajectory/TF and compact timeline (verified batch)
 | Request | Status | Where |
 |---|---|---|
 | Absolute `EphemerisSample` and relative/TF `RelativeState` messages | ✅ | `missionviz_msgs/msg/`, `bagio.py`, `rosbag.py`, `missionviz/reader.py (BagReader)`, `backend/encode.py`; 9 ephemeris + 5 relative-state demo topics + object snapshot positions |
