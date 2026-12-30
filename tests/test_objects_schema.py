@@ -19,7 +19,8 @@ def base_rec():
     return {
         "name": "t", "epoch": EPOCH, "duration_s": 100.0,
         "segments": [{"name": "s1", "t_start": 0.0, "t_end": 50.0}],
-        "events": [{"t": 10.0, "name": "ev", "kind": "imported"}],
+        "events": [{"t": 10.0, "name": "ev", "kind": "imported",
+                   "shape": "circle", "color": "#ff9500"}],
         "topics": [
             {"path": "/propulsion/thrust", "name": "thrust", "type": "scalar", "units": "N",
              "frame": "", "t_start": 0.0, "t_end": 100.0,
@@ -71,6 +72,8 @@ def test_catalog_shape(tmp_path):
     assert cat["schema_version"] == "3.0-bag"
     assert [t["path"] for t in cat["topics"]] == ["/propulsion/thrust", "/telecom/link"]
     assert cat["parse_errors"] == []
+    assert cat["events"][0]["shape"] == "circle"
+    assert cat["events"][0]["color"] == "#ff9500"
     objs = {o["id"]: o for o in cat["objects"]}
     assert set(objs) == {"vehicle", "ground", "net"}
     veh = objs["vehicle"]

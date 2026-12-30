@@ -743,8 +743,25 @@ function renderTimelineRows() {
     ...kinds.filter((k) => !state.evOrder.includes(k)),
   ];
   state.evOrder = order;
+  // Bag-defined event styling: shape/color ride in the Event messages and
+  // are group-consistent per kind (EventStyleRule). They seed evStyle when
+  // the user has no saved override for that kind (localStorage wins);
+  // otherwise the app default assignment applies.
+  const bagStyle = {};
+  for (const e of rec.events) {
+    const k = e.kind || "event";
+    if (!bagStyle[k] && (e.shape || e.color)) {
+      bagStyle[k] = { shape: e.shape || null, color: e.color || null };
+    }
+  }
   order.forEach((k, i) => {
-    if (!state.evStyle[k]) state.evStyle[k] = { shape: SHAPES[i % SHAPES.length], color: PALETTE[i % PALETTE.length] };
+    if (!state.evStyle[k]) {
+      const b = bagStyle[k] || {};
+      state.evStyle[k] = {
+        shape: b.shape || SHAPES[i % SHAPES.length],
+        color: b.color || PALETTE[i % PALETTE.length],
+      };
+    }
   });
   const manyLevels = order.length > 4;
   const top4 = state.compactTL && !state.evCollapsed && manyLevels; // compact mode keeps the top 4

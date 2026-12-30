@@ -104,7 +104,10 @@ exist).
                            duration_s, segments[], topics[] TopicInfo — FLAT topic list,
                            no part ownership)
 /mviz/events               one missionviz_msgs/Event per event {header.stamp, t, name, kind,
-                           position_kind, ephemeris, relative} — optional location
+                           shape, color, position_kind, ephemeris, relative} — optional location;
+                           shape (circle|square|triangle|diamond|star|cross|pentagon|hexagon) and
+                           color (#rrggbb[aa]) style the marker, consistent per kind group
+                           (EventStyleRule); the app seeds evStyle from the bag (user overrides win)
 /mviz/objects              TIME SERIES of missionviz_msgs/Object snapshots (one per object
                            per update): {header, id, label, parent (OBJECT tree, NOT the TF
                            tree), state (ACTIVE/DEACTIVATED), position_kind

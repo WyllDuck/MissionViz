@@ -442,6 +442,14 @@ def test_text_and_event_envelopes():
         assert isinstance(ev["t"], (int, float))
     kinds = {ev["kind"] for ev in cat["events"]}
     assert {"imported", "derived"} <= kinds
+    # the demo bag defines event styling in the messages: shape + color per
+    # event, consistent within each kind group (EventStyleRule)
+    groups = {}
+    for ev in cat["events"]:
+        assert {"shape", "color"} <= set(ev), ev
+        groups.setdefault(ev["kind"], set()).add((ev["shape"], ev["color"]))
+    for kind, styles in groups.items():
+        assert len(styles) == 1, f"kind {kind!r} has inconsistent styling: {styles}"
     # segments carry name + bounds
     for s in cat["segments"]:
         assert {"name", "t_start", "t_end"} <= set(s) and s["t_start"] < s["t_end"]
