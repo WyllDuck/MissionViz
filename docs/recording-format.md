@@ -357,5 +357,5 @@ never reads a half-written bag.
 The reverse direction also exists: `missionviz.reader.read_bag(path)` parses a
 .bag back into exactly this recording-dict shape (read → write reproduces the
 file byte-for-byte), and `Recording.from_bag(path)` builds the model classes —
-see `generator/docs/07-generating-with-the-module.md` in the
+see `generator/docs/08-generating-with-the-module.md` in the
 MissionViz-Generator submodule.
