@@ -24,7 +24,8 @@ def base_rec():
         "topics": [
             {"path": "/propulsion/thrust", "name": "thrust", "type": "scalar", "units": "N",
              "frame": "", "t_start": 0.0, "t_end": 100.0,
-             "series": {"t": [0.0, 50.0, 100.0], "v": [0.0, 2.2e6, 0.0]}},
+             "series": {"t": [0.0, 50.0, 100.0], "v": [0.0, 2.2e6, 0.0]},
+             "idle": [[0.0, 50.0]]},
             {"path": "/telecom/link", "name": "link", "type": "scalar", "units": "dB",
              "frame": "", "t_start": 0.0, "t_end": 100.0,
              "series": {"t": [0.0, 100.0], "v": [-80.0, -75.0]}},
@@ -74,6 +75,9 @@ def test_catalog_shape(tmp_path):
     assert cat["parse_errors"] == []
     assert cat["events"][0]["shape"] == "circle"
     assert cat["events"][0]["color"] == "#ff9500"
+    topics = {t["path"]: t for t in cat["topics"]}
+    assert topics["/propulsion/thrust"]["idle"] == [[0.0, 50.0]]
+    assert "idle" not in topics["/telecom/link"]
     objs = {o["id"]: o for o in cat["objects"]}
     assert set(objs) == {"vehicle", "ground", "net"}
     veh = objs["vehicle"]

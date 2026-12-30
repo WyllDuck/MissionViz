@@ -102,7 +102,11 @@ exist).
 ```
 /mviz/meta                 missionviz_msgs/RecordingMeta  (LATCHED catalog: name, epoch,
                            duration_s, segments[], topics[] TopicInfo — FLAT topic list,
-                           no part ownership)
+                           no part ownership; TopicInfo carries t_start/t_end, const,
+                           interp, max_points and idle — flat float64[] pairs [t1,t2,...]
+                           of silent periods whose boundaries must be sample times with
+                           no sample strictly between (IdleRule at generation); the
+                           catalog JSON exposes "idle" as [[t1,t2],...] when non-empty)
 /mviz/events               one missionviz_msgs/Event per event {header.stamp, t, name, kind,
                            shape, color, position_kind, ephemeris, relative} — optional location;
                            shape (circle|square|triangle|diamond|star|cross|pentagon|hexagon) and
