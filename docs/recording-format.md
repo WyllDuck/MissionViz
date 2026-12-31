@@ -61,7 +61,7 @@ by the `/mviz/objects` time series.
 | `const` | constant topic: single sample, zebra row in the UI |
 | `max_points` | server-side decimation cap (0 = default) |
 | `interp` | `""` \| `"step"` (sparse: sample only on change) |
-| `idle` | idle periods, flat `float64[]` pairs `[t1, t2, …]` (s since epoch) during which the topic sends no message — boundaries must be sample times, no sample strictly between (generator `IdleRule`); the catalog JSON carries `"idle": [[t1, t2], …]` only when non-empty |
+| `dark` | dark periods, flat `float64[]` pairs `[t1, t2, …]` (s since epoch) during which the topic sends no message — boundaries must be sample times, no sample strictly between (generator `DarkRule`); the catalog JSON carries `"dark": [[t1, t2], …]` only when non-empty |
 
 There is **no `part_id`** in `TopicInfo`: the path does not assign ownership.
 
