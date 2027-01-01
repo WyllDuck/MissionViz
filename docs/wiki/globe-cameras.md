@@ -41,14 +41,16 @@ positioned object, the pane builds:
 | **3D model** | Built from the object's `visualization_msgs/Marker` geometry: CUBE → box, SPHERE → ellipsoid, CYLINDER → cylinder, MESH_RESOURCE → glTF/GLB model (STL/DAE addresses are stored but need external conversion). |
 
 Position sampling uses the object's own position data: absolute
-`EphemerisSample` snapshots (ECEF samples used directly; ICRF and TEME samples
+`EphemerisSample` samples (ECEF samples used directly; ICRF and TEME samples
 rotated into the Earth-fixed frame at the sample time) or `RelativeState`
-snapshots reconstructed through the TF graph from the parent's pose. The
-reader serves each positioned object's snapshot position as a virtual topic
-`/mviz/objects/<id>/position`, so the globe consumes object position like any
+samples reconstructed through the TF graph from the parent's pose. Position
+lives in module-generated stored topics under `/mviz/position/<id>[/n]` (one
+per position segment), linked from the object via `PositionRef` records on
+`/mviz/objects/<id>/position`; the reader serves them through the normal
+windowed topic endpoint, so the globe consumes object position like any
 other topic. Sampling is **clamped to the topic's `[t_start, t_end]`**, so a
 dead object remains followable at its last sample instead of disappearing
-mid-playback. Abstract objects (no position) are never drawn. See the
+mid-playback. Abstract objects (no position topic) are never drawn. See the
 [trajectory guide](trajectory.md) for frames, units, and quaternion order.
 
 Model orientation prefers the object's own attitude — the orientation

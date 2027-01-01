@@ -13,21 +13,26 @@ The catalog reports `schema_version: "3.0-bag"`.
 In schema 3.0 the **objects** of a mission (vehicles, subsystems, abstract
 concepts) are first-class: they are defined by a time series of snapshots on a
 reserved topic, and topic membership is expressed through reserved per-object
-subtopics — **not** through the topic path structure.
+subtopics — **not** through the topic path structure. Object **position** is
+stored as module-generated topics under `/mviz/position/<id>`, linked from the
+object by address records.
 
 ## Reserved namespace `/mviz/`
 
 `/mviz/` is reserved for MissionViz metadata streams. **Data topics must never
 live under `/mviz/`** — they use their own free-form paths (see
-[Data topics](#data-topics)).
+[Data topics](#data-topics)). The one system-owned exception is the
+**module-generated position topics** under `/mviz/position/<id>` (written by
+the generator module at `generate()` time, never by hand).
 
 | Topic | Type | Role |
 |---|---|---|
 | `/mviz/meta` | `missionviz_msgs/RecordingMeta` | **Latched** catalog: recording identity, segments, FLAT topic list |
 | `/mviz/events` | `missionviz_msgs/Event` | One message per event (optional location) |
-| `/mviz/objects` | `missionviz_msgs/Object` | **Time series** of object snapshots (one per object per update) |
+| `/mviz/objects` | `missionviz_msgs/Object` | **Time series** of object snapshots — one message per object **state change** (position is NOT in this message) |
 | `/mviz/objects/<id>/topics` | `missionviz_msgs/TopicList` | Reserved per-object subtopic: topic paths **connected** to the object |
-| `/mviz/objects/<id>/position` | (virtual) | **Virtual topic** served by the reader: the object's snapshot position |
+| `/mviz/objects/<id>/position` | `missionviz_msgs/PositionRef` | Reserved per-object subtopic: **position link records** — the address of the object's active generated position topic |
+| `/mviz/position/<id>[/n]` | `missionviz_msgs/EphemerisSample` / `RelativeState` | **Generated position topics** — stored by the module, one per position segment, declared in `/mviz/meta` |
 
 A bag without `/mviz/meta` is not a MissionViz bag; a bag whose `/mviz/meta`
 message definition does not match the current `RecordingMeta`, or without
@@ -37,7 +42,8 @@ message definition does not match the current `RecordingMeta`, or without
 
 Published latched (like `rostopic pub -l`); this is the `rostopic info`
 catalog of the whole bag. Objects are **not** declared here — they are defined
-by the `/mviz/objects` time series.
+by the `/mviz/objects` time series. Generated position topics **are** declared
+here like any other topic (full `TopicInfo`).
 
 | Field | Meaning |
 |---|---|
@@ -48,14 +54,14 @@ by the `/mviz/objects` time series.
 | `segments[]` | `Segment {name, t_start, t_end}`; intervals may overlap |
 | `topics[]` | `TopicInfo[]` — the **FLAT** topic catalog (no part ownership) |
 
-`TopicInfo` fields (one per data topic):
+`TopicInfo` fields (one per topic, including generated position topics):
 
 | Field | Meaning |
 |---|---|
 | `topic` | full topic path, e.g. `/telecom/link_quality` (identity) |
 | `name` | display name, e.g. `link_quality` |
 | `ros_type` | ROS1 message type, e.g. `std_msgs/Float64` |
-| `units` | `""` or unit; position uses `"deg,deg,m"` |
+| `units` | `""` or unit; position uses `"m,m/s,m/s^2"` (ephemeris) or `"m,m/s,1"` (relative) |
 | `frame` | `""` \| `LLA` \| `body` \| … |
 | `t_start`, `t_end` | series lifetime (s since epoch) |
 | `const` | constant topic: single sample, zebra row in the UI |
@@ -67,10 +73,12 @@ There is **no `part_id`** in `TopicInfo`: the path does not assign ownership.
 
 ## `/mviz/objects` — `Object` snapshots
 
-Objects are published as a **time series of full snapshots** on
-`/mviz/objects` (one message per object per update, echo-able with
-`rostopic echo /mviz/objects`). A new snapshot updates the previous state of
-the same object id.
+Objects are published as a **time series of snapshots** on `/mviz/objects`,
+written **only on state change** (born, label, parent, state, geometry) —
+echo-able with `rostopic echo /mviz/objects`. A new snapshot updates the
+previous state of the same object id. **Position is not part of this
+message**: it lives in the generated `/mviz/position/<id>` topics (see
+[Generated position topics](#generated-position-topics)).
 
 `missionviz_msgs/Object` fields:
 
@@ -80,16 +88,13 @@ the same object id.
 | `id` | unique object id (empty ids are a parse error) |
 | `label` | display name |
 | `parent` | **object-tree** parent id, `""` = root — **not** the TF tree |
-| `state` | `STATE_ACTIVE = 0` / `STATE_DEACTIVATED = 1` |
-| `position_kind` | `POSITION_NONE = 0` (abstract) / `POSITION_EPHEMERIS = 1` / `POSITION_RELATIVE = 2` |
-| `ephemeris` | `missionviz_msgs/EphemerisSample`, when `position_kind = POSITION_EPHEMERIS` |
-| `relative` | `missionviz_msgs/RelativeState`, when `position_kind = POSITION_RELATIVE` |
+| `state` | `STATE_ACTIVE = 0` / `STATE_DEACTIVATED = 1` (`STATE_IDLE = 2` is specified — alive but not drawn — app handling pending) |
 | `has_geometry` | `false` → no 3D representation |
 | `geometry` | `visualization_msgs/Marker` (RViz-style), when `has_geometry` |
 
-Only the two MissionViz position messages are possible for object position.
-`position_kind = POSITION_NONE` marks an
-**abstract object**: no position required, never drawn on the map.
+Only the two MissionViz position messages are possible for object position
+(`EphemerisSample` / `RelativeState`) — but they travel in the **generated
+position topics**, not in `Object`.
 
 ### Snapshot, lifetime, and state semantics
 
@@ -113,12 +118,13 @@ the antenna's object parent is `electronics_bay` and the satellite's is
 
 ### Abstract vs real objects
 
-- **Real objects** carry position in their snapshots (`POSITION_EPHEMERIS` or
-  `POSITION_RELATIVE`) and are drawn on the globe.
-- **Abstract objects** (`POSITION_NONE`, e.g. the demo's `telecom_net` and
-  `electrical_grid`) need no position and are never drawn on the map; they
-  exist to group/connect topics. Geometry on an abstract object is a parse
-  error (see below).
+- **Real objects** have position: one or more generated position topics
+  under `/mviz/position/<id>`, linked from the object by `PositionRef`
+  records — and are drawn on the globe.
+- **Abstract objects** (e.g. the demo's `telecom_net` and `electrical_grid`)
+  have **no position link records** and no generated topic: no position
+  required, never drawn on the map; they exist to group/connect topics.
+  Geometry without any position link is a parse error (see below).
 
 ## `/mviz/objects/<id>/topics` — `TopicList` connections
 
@@ -139,27 +145,47 @@ is connected to 5 objects and `/electrical/battery_voltage` to 3; shared
 topics produce repeated timeline rows (one per object) while the series
 itself is fetched once per path.
 
-## Virtual position topics
+## Generated position topics
 
-The reader serves each **positioned** object's snapshot position as a
-**virtual topic** at `/mviz/objects/<id>/position`, with the same column
-layout as a real `ephemeris` / `relative_state` topic, through the normal
-`GET /api/topics/<path>` endpoint. The globe and plots consume object
-position like any other topic. Abstract objects have no virtual topic
-(`position_topic: null` in the catalog).
+An object's position is **stored in the bag as real topics**, written by the
+generator module at `generate()` time — nothing is derived on read:
+
+- **Stored topics** under `/mviz/position/<id>` (first segment) and
+  `/mviz/position/<id>/2`, `/3`, … (later segments) — deterministic addresses
+  derived from the object id, so read→write round-trips stay byte-identical.
+- **Declared** in `/mviz/meta` with a full `TopicInfo` (units, frame,
+  `t_start`/`t_end`, …) — position carries the same metadata as any topic.
+- **Linked by address**: the object carries a time-varying reference on its
+  reserved subtopic `/mviz/objects/<id>/position` — `PositionRef` records
+  (same full-record-at-change-time pattern as connections), each pointing at
+  the active position topic address; `""` means no position from that time on.
+- **Served like any topic**: the reader exposes them through the normal
+  `GET /api/topics/<path>` windowed/decimated endpoint (and raw
+  text/message inspection) — the globe and plots consume object position
+  like any other topic. Abstract objects have no generated topic and no link
+  records (`position_topic: null` in the catalog).
+- **Object messages only on change**: position-only updates produce no
+  `Object` message; their samples go to the stored topic. This keeps the bag
+  small and lets position run at any rate independently of state changes.
+
+The term **virtual topic** is reserved for a future feature (topics computed
+on the fly from other topics via macros) — these position topics are stored
+in the file.
 
 **The position kind and reference frame may change mid-recording** (e.g. an
 ISS refurbishment: ephemeris cruise → relative approach to the station →
-re-referenced to a tug → ephemeris departure). The reader splits the
-snapshots into **segments** — maximal contiguous runs sharing the same
+re-referenced to a tug → ephemeris departure). The module splits the position
+samples into **segments** — maximal contiguous runs sharing the same
 position kind and (for relative positions) `reference_id`/`target_id`/
-`frame_type`/`frame_id` — and serves **one virtual topic per segment**:
-`/mviz/objects/<id>/position` (first), `/mviz/objects/<id>/position/2`,
-`/mviz/objects/<id>/position/3`, …, each with its own message type. Every
-snapshot is served; a kind or reference change raises **no** parse error.
+`frame_type`/`frame_id` — and stores **one generated topic per segment**:
+`/mviz/position/<id>` (first), `/mviz/position/<id>/2`,
+`/mviz/position/<id>/3`, …, each with its own message type, plus a link
+record at each switch time. Every sample is stored; a kind or reference
+change raises **no** parse error.
 The catalog object entry carries `position_segments[]` (`{t0, t1, kind,
 topic, label, ...}` per segment; relative segments add `reference_id`,
-`target_id`, `frame_id`, `frame_type`) while the single-value
+`target_id`, `frame_id`, `frame_type`) and `position_refs` (the link series:
+`{t: [...], topics: [addr, ...]}`) while the single-value
 `position_topic` / `position_type` / `position_t_start` / `position_t_end`
 fields describe the **first** segment. The frontend creates one intrinsic
 timeline row per segment, builds the globe track segment by segment
@@ -192,7 +218,8 @@ marker type is a parse error (geometry ignored).
 
 Data topics live under their **own structure** — e.g. `/telecom/link_quality`,
 `/propulsion/vehicle/thrust`, `/electrical/battery_voltage`,
-`/attitude/<id>`, `/tf/<id>`, `/environment/...` — never under `/mviz/`.
+`/attitude/<id>`, `/tf/<id>`, `/environment/...` — never under `/mviz/`
+(the generated `/mviz/position/<id>` topics are the system-owned exception).
 The display kind maps to a ROS message type:
 
 | Display kind | ROS1 type | Notes |
@@ -231,25 +258,26 @@ tab (with an error-count badge); `GET /api/meta` reports `n_errors`.
 |---|---|---|
 | 1 | Empty object id | the snapshot |
 | 2 | Invalid `state` value | the state (previous state kept) |
-| 3 | Invalid `position_kind` value | the position |
+| 3 | Position link for an unknown object, or pointing at an undeclared / non-position topic | the link record |
 | 4 | Unsupported geometry type (not cube/sphere/cylinder/mesh) | the geometry |
-| 5 | Geometry on an abstract object (no position) | reported (abstract objects are not drawn) |
+| 5 | Geometry on an object with no position link | reported (object treated as abstract) |
 | 6 | Unknown `parent` | the parent link (object treated as root) |
 | 7 | Parent cycle | the offending parent link (cycle broken) |
 | 8 | `/mviz/objects/<id>/topics` for an object with no snapshots | the connection list |
 | 9 | Connected topic not declared in `/mviz/meta` | the connection |
-| 10 | Wrong message type on `/mviz/objects` or a `.../topics` subtopic | the stream |
+| 10 | Wrong message type on `/mviz/objects` or a `.../topics` / `.../position` subtopic | the stream |
 | 11 | Data topic under the reserved `/mviz/` namespace | the topic |
 | 12 | Topic declared in `/mviz/meta` but no messages in the bag | the topic |
 | 13 | Topic present in the bag but not declared in `/mviz/meta` | the topic |
 | 14 | Unknown ROS type on a declared topic | the topic |
 | 15 | Catalog/stream ROS type mismatch on a topic | the topic |
-| 16 | Unreadable message (object snapshot, event, TopicList, data sample) | the message |
+| 16 | Unreadable message (object snapshot, event, TopicList, PositionRef, data sample) | the message |
 | 17 | Event with invalid `position_kind` | the position |
+| 18 | Generated position topic not linked by any object | the topic |
 
-Note: a position **kind or reference change between snapshots is NOT an
-error** — it is legal and produces one position segment per contiguous run
-(see [Virtual position topics](#virtual-position-topics)).
+Note: a position **kind or reference change between samples is NOT an
+error** — it is legal and produces one position segment (generated topic)
+per contiguous run (see [Generated position topics](#generated-position-topics)).
 
 ## Format guards
 
@@ -269,86 +297,96 @@ returns **HTTP 400** with the message. Object geometry travels as the
 `GET /api/recording` returns
 `{schema_version: "3.0-bag", name, epoch, duration_s, events, segments,
 topics[] (flat), objects[], parse_errors[]}` — **without series** (series
-arrive per topic as binary column envelopes). Each `objects[]` entry:
-`{id, label, parent, born, died, state, abstract, position_type,
-position_topic, position_t_start, position_t_end, position_segments[], geometry, topics: [paths],
-connections: {t, topics}}`. `GET /api/meta` returns `n_objects` / `n_topics` /
-`n_events` / `n_errors` (no `n_parts`). See the
+arrive per topic as binary column envelopes). `topics[]` includes the
+generated position topics, flagged `"generated": true`. Each `objects[]`
+entry: `{id, label, parent, born, died, state, abstract, position_type,
+position_topic, position_t_start, position_t_end, position_segments[],
+position_refs: {t, topics}, geometry, topics: [paths],
+connections: {t, topics}}`. `GET /api/meta` returns `n_objects` / `n_topics`
+/ `n_events` / `n_errors` (no `n_parts`). See the
 [Developer Guide](developer-guide.md#23-catalog-json) for a full example and
 the browser adapter mapping (`adaptCatalog` in `js/api.js`: `rec.parts` =
 objects, position topic first + connected topics).
 
 ## Producer example
 
-The simplest producer is `missionviz.translator.write_bag(path, rec_dict)`.
-Below is a minimal **working** schema-3.0 recording dict (pattern copied from
-`base_rec()` in `tests/test_objects_schema.py`):
+The user-facing producer is the **`missionviz` module** (MissionViz-Generator
+submodule): you build a `Recording` with the model classes and call
+`generate()` — the module polices the format rules, derives the generated
+position topics + link records, and writes the bag atomically. Below is a
+minimal **working** schema-3.0 recording (pattern copied from `base_rec()`
+in `tests/test_objects_schema.py`):
 
 ```python
-from missionviz.translator import write_bag
+from missionviz import Recording, MissionObject, DataTopic, Event, Segment
+from missionviz.model import EphemerisPosition, PrimitiveGeometry, State
 
 EPOCH = "2026-01-01T00:00:00Z"
 
-rec = {
-    "name": "t", "epoch": EPOCH, "duration_s": 100.0,
-    "segments": [{"name": "s1", "t_start": 0.0, "t_end": 50.0}],
-    "events": [{"t": 10.0, "name": "ev", "kind": "imported"}],
-    # FLAT topic catalog; paths are free-form, never under /mviz/.
-    "topics": [
-        {"path": "/propulsion/thrust", "name": "thrust", "type": "scalar",
-         "units": "N", "frame": "", "t_start": 0.0, "t_end": 100.0,
-         "series": {"t": [0.0, 50.0, 100.0], "v": [0.0, 2.2e6, 0.0]}},
-        {"path": "/telecom/link", "name": "link", "type": "scalar",
-         "units": "dB", "frame": "", "t_start": 0.0, "t_end": 100.0,
-         "series": {"t": [0.0, 100.0], "v": [-80.0, -75.0]}},
-    ],
-    "objects": [
-        {"id": "vehicle", "label": "Vehicle", "parent": "",
-         "samples": [
-             {"t": 0.0,
-              "position": {"type": "ephemeris", "position": [6.4e6, 0.0, 0.0],
-                           "velocity": [0.0, 7500.0, 0.0], "frame": 1,
-                           "frame_id": "ecef", "object_id": "vehicle"},
-              "geometry": {"type": "cylinder", "scale": [2.0, 2.0, 20.0],
-                           "color": [0.8, 0.8, 0.9, 1.0]}},
-             {"t": 50.0,
-              "position": {"type": "ephemeris", "position": [6.5e6, 1.0e5, 0.0],
-                           "velocity": [0.0, 7600.0, 0.0], "frame": 1,
-                           "frame_id": "ecef", "object_id": "vehicle"}},
-             {"t": 80.0, "state": 1},  # STATE_DEACTIVATED -> died = 80.0
-         ],
-         "connections": {"t": [0.0],
-                         "topics": [["/propulsion/thrust", "/telecom/link"]]}},
-        {"id": "ground", "label": "Ground", "parent": "",
-         "samples": [{"t": 0.0,
-                      "position": {"type": "ephemeris",
-                                   "position": [6.3e6, 1.0e5, 0.0],
-                                   "frame": 1, "frame_id": "ecef"},
-                      "geometry": {"type": "cube", "scale": [5.0, 5.0, 3.0]}}],
-         "connections": {"t": [0.0], "topics": [["/telecom/link"]]}},
-        {"id": "net", "label": "Network", "parent": "vehicle",
-         "samples": [{"t": 0.0}],  # abstract: no position
-         "connections": {"t": [0.0], "topics": [["/telecom/link"]]}},
-    ],
-}
+rec = Recording("t", EPOCH, 100.0)
+rec.add_segment(Segment("s1", 0.0, 50.0))
+rec.add_event(Event(10.0, "ev", "imported"))
+# FLAT topic catalog; paths are free-form, never under /mviz/.
+rec.add_topic(DataTopic("/propulsion/thrust", "scalar",
+                        {"t": [0.0, 50.0, 100.0], "v": [0.0, 2.2e6, 0.0]},
+                        name="thrust", units="N"))
+rec.add_topic(DataTopic("/telecom/link", "scalar",
+                        {"t": [0.0, 100.0], "v": [-80.0, -75.0]},
+                        name="link", units="dB"))
 
-write_bag("mission.bag", rec)
+veh = MissionObject("vehicle", "Vehicle")
+veh.add_snapshot(0.0,
+                 position=EphemerisPosition((6.4e6, 0.0, 0.0),
+                                            velocity=(0.0, 7500.0, 0.0),
+                                            frame_id="ecef", object_id="vehicle"),
+                 geometry=PrimitiveGeometry("cylinder", scale=(2.0, 2.0, 20.0),
+                                             color=(0.8, 0.8, 0.9, 1.0)))
+veh.add_snapshot(50.0,   # position-only update: NO Object message written
+                 position=EphemerisPosition((6.5e6, 1.0e5, 0.0),
+                                            velocity=(0.0, 7600.0, 0.0),
+                                            frame_id="ecef", object_id="vehicle"))
+veh.add_snapshot(80.0, state=State.DEACTIVATED)   # -> died = 80.0
+veh.set_topics(0.0, "/propulsion/thrust", "/telecom/link")
+rec.add_object(veh)
+
+ground = MissionObject("ground", "Ground")
+ground.add_snapshot(0.0,
+                    position=EphemerisPosition((6.3e6, 1.0e5, 0.0), frame_id="ecef"),
+                    geometry=PrimitiveGeometry("cube", scale=(5.0, 5.0, 3.0)))
+ground.set_topics(0.0, "/telecom/link")
+rec.add_object(ground)
+
+net = MissionObject("net", "Network", parent="vehicle")
+net.add_snapshot(0.0)                    # abstract: no position
+net.set_topics(0.0, "/telecom/link")
+rec.add_object(net)
+
+rec.generate("mission.bag")              # rules policed -> .bag written atomically
 ```
 
 What this demonstrates:
 
-- **Object snapshots** on `/mviz/objects`: `vehicle` carries ephemeris
-  position + a cylinder Marker, and is deactivated at T+80 s (`died = 80.0`).
+- **Object snapshots** on `/mviz/objects`, written **only on change**:
+  `vehicle` gets two Object messages (born at T+0 with its cylinder Marker,
+  deactivated at T+80 s → `died = 80.0`); the position-only update at T+50
+  produces **no** Object message.
+- **Generated position topic**: the module stores the position samples as
+  `/mviz/position/vehicle` (an `EphemerisSample` series, declared in
+  `/mviz/meta`) and writes the `PositionRef` link record on
+  `/mviz/objects/vehicle/position` — the reader serves the topic through the
+  normal windowed endpoint.
 - **Shared topic**: `/telecom/link` is connected to three objects
   (`vehicle`, `ground`, `net`) — it appears under each of them.
-- **Abstract object**: `net` has no position (`position_topic: null`) but
-  keeps its object-tree parent (`vehicle`).
-- **Virtual position topic**: the reader serves
-  `/mviz/objects/vehicle/position` (an `EphemerisSample` column layout).
-- **Connections** are time series: `{"t": [...], "topics": [[path, ...], ...]}`
-  with one path list per timestamp.
+- **Abstract object**: `net` has no position (no generated topic, no link
+  records → `position_topic: null`) but keeps its object-tree parent
+  (`vehicle`).
+- **Connections** are time series: `set_topics(t, *paths)` records the
+  complete list at `t` (`connect`/`disconnect` derive new full lists).
 
-For incremental production use the append-style `Rosbag` builder
+The translator also exposes the dict level: `rec.to_dict()` returns the
+recording dict and `missionviz.translator.write_bag(path, rec_dict)` writes
+it (generated topics and link records are derived at `to_dict()` time). For
+incremental production use the append-style `Rosbag` builder
 (`missionviz.translator.rosbag`, importable as `from missionviz.translator
 import Rosbag`) directly — see the
 [Developer Guide](developer-guide.md#25-producing-bags). Write bags
@@ -356,7 +394,7 @@ import Rosbag`) directly — see the
 never reads a half-written bag.
 
 The reverse direction also exists: `missionviz.reader.read_bag(path)` parses a
-.bag back into exactly this recording-dict shape (read → write reproduces the
-file byte-for-byte), and `Recording.from_bag(path)` builds the model classes —
+.bag back into the recording-dict shape (read → write reproduces the file
+byte-for-byte), and `Recording.from_bag(path)` builds the model classes —
 see `generator/docs/08-generating-with-the-module.md` in the
 MissionViz-Generator submodule.

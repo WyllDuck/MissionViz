@@ -9,7 +9,7 @@ export function isPositionTopic(topic) {
 export function positionTopic(part) {
   if (!part) return null;
   const eph = part.topics.filter((t) => t.type === "ephemeris");
-  // Prefer a loaded series (the intrinsic virtual topic comes first); fall
+  // Prefer a loaded series (the intrinsic generated topic comes first); fall
   // back to the catalog entry before series arrive.
   return eph.find((t) => t.series?.t?.length) || eph[0] || null;
 }
@@ -17,7 +17,7 @@ export function positionTopic(part) {
 // ---- position segments: the position kind / reference frame may change ----
 // mid-recording (ephemeris cruise -> relative approach -> ephemeris departure,
 // possibly several times). The catalog carries one segment per contiguous run
-// (objects[].position_segments); each segment has its own virtual topic.
+// (objects[].position_segments); each segment has its own generated topic.
 
 export function positionSegments(part) {
   if (!part) return [];

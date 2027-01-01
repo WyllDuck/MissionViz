@@ -28,25 +28,29 @@ needed**. The demo recording lives at `generator/cases/launch/invented-ascent-mu
 server opens one active file at startup (path from the `MVIZ_BAG` environment
 variable).
 
-Inside the bag, four reserved topics plus the free-form data topics make up
-a MissionViz recording:
+Inside the bag, the reserved `/mviz/` topics plus the free-form data topics
+make up a MissionViz recording:
 
 | Topic | Contents |
 |---|---|
 | `/mviz/meta` | One **latched** `missionviz_msgs/RecordingMeta` message: the catalog — name, epoch, `duration_s`, `segments[]`, and a flat `topics[]` list (`TopicInfo` per topic). |
 | `/mviz/events` | One `missionviz_msgs/Event` per event: `{header.stamp, t, name, kind, ...}`, with an optional location. |
-| `/mviz/objects` | A **time series** of `missionviz_msgs/Object` snapshots — one per object per update: id, label, `parent` (the object tree), state (active/deactivated), position (`EphemerisSample` or `RelativeState`), and `visualization_msgs/Marker` geometry. |
-| `/mviz/objects/<id>/topics` | One `missionviz_msgs/TopicList` per object per update: the topic paths **connected** to that object at that time (a topic path can appear in several objects' lists). |
+| `/mviz/objects` | A **time series** of `missionviz_msgs/Object` snapshots — written only on state change (born, label, `parent`, state, geometry): id, label, `parent` (the object tree), state (active/deactivated), and `visualization_msgs/Marker` geometry. Position is not part of this message. |
+| `/mviz/objects/<id>/topics` | A **time series** of `missionviz_msgs/TopicList` full lists — written on connection change: the topic paths **connected** to that object at that time (a topic path can appear in several objects' lists). |
+| `/mviz/objects/<id>/position` | A **time series** of `missionviz_msgs/PositionRef` link records — one per link change: the full address of the object's active generated position topic at that time (`""` = none). |
+| `/mviz/position/<id>[/n]` | The module-generated **stored** position topics — one per position segment (`/mviz/position/<id>`, `/2`, `/3`, …): `EphemerisSample` (absolute) or `RelativeState` (relative) series, declared in `/mviz/meta` with a full `TopicInfo` and flagged `generated: true` in the catalog. |
 | `<free-form path>` | The typed time series, each under its own structure (e.g. `/telecom/link_quality`, `/propulsion/vehicle/thrust`) — never under the reserved `/mviz/` namespace. |
 
 The **catalog** the browser fetches first (`GET /api/recording`) is derived
 from this metadata — objects with their connected topics, segments, events,
 and any parse errors — **without the series**; each topic's samples arrive
 separately as binary column envelopes, server-decimated to a per-topic cap
-(`max_points`, default 2000). The reader also serves each positioned object's
-snapshot position as a **virtual topic** at `/mviz/objects/<id>/position`
-(not stored in the file; derived from the snapshots when reading), so the
-globe and plots consume object position like any other topic. The bottom
+(`max_points`, default 2000). Each positioned object's position lives in its
+generated `/mviz/position/<id>[/n]` topics — **stored in the file**, not
+derived at read time — linked from the object by the `PositionRef` records on
+`/mviz/objects/<id>/position`; the reader serves them through the normal
+windowed topic endpoint, so the globe and plots consume object position like
+any other topic. The bottom
 timeline renders the catalog directly: object rows, topic rows with lifetime
 lines and data-point dots, segment lanes, and event markers.
 
@@ -74,10 +78,10 @@ mapping):
 Per-topic `TopicInfo` metadata carries `units`, `frame`, `t_start`/`t_end`
 (the series bounds), `const`, `interp`, and `max_points`. Objects carry `id`,
 `label`, `parent` (the object tree — distinct from the position/TF tree),
-`state` (active/deactivated), an optional position, and optional geometry; an
-object whose last snapshot is deactivated is a **dead object** whose position
-sampling clamps to its last sample. Abstract objects carry no position and
-are never drawn on the globe.
+`state` (active/deactivated), and optional geometry — position is not part of
+the Object message; an object whose last snapshot is deactivated is a **dead
+object** whose position sampling clamps to its last sample. Abstract objects
+have no generated position topic and are never drawn on the globe.
 
 The catalog's **`schema_version` is `3.0-bag`**. Format guards refuse files
 that are not MissionViz recordings: a `/mviz/meta` definition mismatch or a
@@ -88,8 +92,10 @@ with HTTP 400 and the message).
 file): epoch `2026-01-01T08:30:00Z`, duration 6,000 s, schema `3.0-bag`,
 13 objects (`earth`, `vehicle`, `electronics_bay`, `antenna`, `booster`,
 `fairing_a`, `fairing_b`, `kick_stage`, `satellite`, `boat`, `control_center`,
-`telecom_net`, `electrical_grid`), 62 topics (31 scalar, 11 quaternion,
-9 ephemeris, 5 relative-state, 4 text, 2 matrix), 13 events, and 7 segments.
+`telecom_net`, `electrical_grid`), 73 topics (31 scalar, 11 quaternion,
+18 ephemeris, 7 relative-state, 4 text, 2 matrix — the ephemeris/relative-state
+counts include the 11 generated position topics under `/mviz/position/<id>`),
+13 events, and 7 segments.
 Its matrix topics are `/aero/vehicle/Cd` and `/aero/vehicle/Cm`, labeled 3×3
 body-frame tables (rows and columns `x`/`y`/`z`). `/telecom/link_quality` is
 connected to several objects and appears as a timeline row under each of

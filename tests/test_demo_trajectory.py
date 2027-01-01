@@ -1,8 +1,10 @@
 """Contract tests for the committed schema-3.0 (object-based) demo recording.
 
-The demo bag is only ever READ here. Positions of objects are served as
-virtual /mviz/objects/<id>/position topics; relative TF edges live on real
-/tf/<object> data topics; absolute states on /ephemeris/<object>.
+The demo bag is only ever READ here. Positions of objects are served from
+module-generated stored topics under /mviz/position/<id> (declared in
+/mviz/meta, linked from the objects via PositionRef records); relative TF
+edges live on real /tf/<object> data topics; absolute states on
+/ephemeris/<object>.
 """
 
 import numpy as np
@@ -28,13 +30,18 @@ def test_demo_schema3_catalog(recording):
     assert cat["parse_errors"] == []
     assert len(cat["objects"]) == 13
     topics = {t["path"]: t for t in cat["topics"]}
-    assert len(topics) == 62
-    assert sum(t["type"] == "ephemeris" for t in topics.values()) == 9
-    assert sum(t["type"] == "relative_state" for t in topics.values()) == 5
-    # flat catalog: no data topic under the reserved /mviz/ namespace
-    assert all(not p.startswith("/mviz/") for p in topics)
+    assert len(topics) == 73  # 62 user + 11 generated position topics
+    assert sum(t["type"] == "ephemeris" for t in topics.values()) == 18   # 9 user + 9 generated
+    assert sum(t["type"] == "relative_state" for t in topics.values()) == 7  # 5 user + 2 generated
+    # flat catalog: user topics outside /mviz/; generated position topics under
+    # /mviz/position/ and flagged
+    for path, topic in topics.items():
+        if topic.get("generated"):
+            assert path.startswith("/mviz/position/")
+        else:
+            assert not path.startswith("/mviz/")
     # bay/antenna carry no absolute ephemeris or /tf data topic; their
-    # position is served as virtual /mviz/objects/<id>/position (relative_state)
+    # position is served from generated /mviz/position/<id> topics (relative_state)
     assert "/ephemeris/electronics_bay" not in topics
     assert "/ephemeris/antenna" not in topics
     assert "/tf/electronics_bay" not in topics
@@ -59,9 +66,9 @@ def test_demo_schema3_catalog(recording):
     ("/tf/kick_stage", 519.5, [0, 0, -8], "kick_stage"),
     ("/tf/satellite", 100.0, [0, 0, 8], "satellite"),
     ("/tf/satellite", 519.5, [0, 0, 8], "satellite"),
-    # electronics_bay has no /tf data topic: its relative position is the
-    # virtual topic built from its Object snapshots
-    ("/mviz/objects/electronics_bay/position", 1000.0, [0, 0, 6], "electronics_bay"),
+    # electronics_bay has no /tf data topic: its relative position lives in
+    # its generated /mviz/position/electronics_bay topic
+    ("/mviz/position/electronics_bay", 1000.0, [0, 0, 6], "electronics_bay"),
 ])
 def test_demo_relative_offsets_and_metadata(recording, topic, t, expected, target):
     w = recording.read_window(topic, t, t, 0)
@@ -83,14 +90,14 @@ def test_demo_relative_only_antenna(recording):
     antenna = objs["antenna"]
     assert antenna["parent"] == "electronics_bay"
     assert antenna["position_type"] == "relative_state"
-    assert antenna["position_topic"] == "/mviz/objects/antenna/position"
+    assert antenna["position_topic"] == "/mviz/position/antenna"
     assert antenna["geometry"]["type_name"] == "cylinder"
     topics = {t["path"] for t in recording.catalog["topics"]}
     assert "/ephemeris/antenna" not in topics and "/tf/antenna" not in topics
 
-    w = recording.read_window("/mviz/objects/antenna/position", 0.0, 6000.0, 0)
+    w = recording.read_window("/mviz/position/antenna", 0.0, 6000.0, 0)
     assert w["ros_type"] == "missionviz_msgs/RelativeState"
-    assert w["count"] == 6001  # 1 Hz snapshot grid
+    assert w["count"] == 6001  # 1 Hz position grid
     c = w["columns"]
     positions = np.column_stack((c["px"], c["py"], c["pz"]))
     assert np.allclose(positions, np.tile([0, 0, 7.5], (6001, 1)), atol=2e-6, rtol=0)
@@ -101,9 +108,10 @@ def test_demo_relative_only_antenna(recording):
     assert set(c["frame_id"]) == {"vehicle_body"}
     assert np.unique(c["frame_type"]).tolist() == [1]
 
-    # virtual position topics are window-only: no raw message stream
-    with pytest.raises(KeyError):
-        recording.read_topic_message("/mviz/objects/antenna/position", 1000.0)
+    # generated position topics are real stored topics: raw message available
+    raw_pos = recording.read_topic_message("/mviz/position/antenna", 1000.0)
+    assert 'reference_id: "vehicle"' in raw_pos["text"]
+    assert 'target_id: "antenna"' in raw_pos["text"]
     # raw ROS text is available on the real /tf/<object> relative-state topics
     raw = recording.read_topic_message("/tf/booster", 100.0)
     assert 'reference_id: "vehicle"' in raw["text"]

@@ -156,11 +156,17 @@ A recording is one **ROS1 v2.0 `.bag`** (`#ROSBAG V2.0`, normally lz4-compressed
 /mviz/meta                 missionviz_msgs/RecordingMeta  (LATCHED catalog: name, epoch,
                            duration_s, segments[], topics[] TopicInfo — FLAT list)
 /mviz/events               missionviz_msgs/Event          (one message per event)
-/mviz/objects              missionviz_msgs/Object         (TIME SERIES of object snapshots)
+/mviz/objects              missionviz_msgs/Object         (TIME SERIES of object snapshots,
+                                                           written only on state change;
+                                                           position is NOT in this message)
 /mviz/objects/<id>/topics  missionviz_msgs/TopicList      (per-object connected topic paths)
-/mviz/objects/<id>/position  VIRTUAL topic served by the reader (snapshot position)
+/mviz/objects/<id>/position  missionviz_msgs/PositionRef   (position topic link records)
+/mviz/position/<id>[/n]    EphemerisSample / RelativeState (GENERATED position topics,
+                                                           stored by the module, one per
+                                                           segment, declared in /mviz/meta)
 <free-form path>           typed data series under their OWN structure (e.g.
-                           /telecom/link_quality) — NEVER under /mviz/ (reserved)
+                           /telecom/link_quality) — NEVER under /mviz/ (reserved;
+                           /mviz/position/ is the system-owned exception)
 ```
 
 | Display kind | ROS1 type | Server wire columns | Browser series shape |
@@ -183,7 +189,8 @@ Complex-type string metadata travels in the binary header's `string_columns` obj
 | Message | Important fields |
 |---|---|
 | `RecordingMeta` | `header`, `name`, ISO-8601 UTC `epoch`, `duration_s`, `Segment[] segments`, `TopicInfo[] topics` — FLAT topic catalog, no part ownership (latched on `/mviz/meta`) |
-| `Object` | `header`, `id`, `label`, `parent` (OBJECT tree, not the TF tree), `state` (`STATE_ACTIVE=0` / `STATE_DEACTIVATED=1`), `position_kind` (`POSITION_NONE=0` abstract / `POSITION_EPHEMERIS=1` / `POSITION_RELATIVE=2`), `ephemeris`, `relative`, `has_geometry`, `geometry` (`visualization_msgs/Marker`) — time series of snapshots on `/mviz/objects` |
+| `Object` | `header`, `id`, `label`, `parent` (OBJECT tree, not the TF tree), `state` (`STATE_ACTIVE=0` / `STATE_DEACTIVATED=1`), `has_geometry`, `geometry` (`visualization_msgs/Marker`) — time series of snapshots on `/mviz/objects`, written only on state change; position is NOT in this message (it lives in the generated `/mviz/position/<id>` topics) |
+| `PositionRef` | `header`, `string topic` — address of the object's active generated position topic; time series on the reserved per-object subtopic `/mviz/objects/<id>/position` |
 | `TopicList` | `header`, `string[] topics` — connected topic paths, on the reserved per-object subtopic `/mviz/objects/<id>/topics` |
 | `Segment` | `name`, `t_start`, `t_end`; intervals may overlap |
 | `TopicInfo` | full `topic` path, display `name`, `ros_type`, `units`, `frame`, `t_start`, `t_end`, `const`, `interp`, `max_points` — NO `part_id` (flat list) |
@@ -251,7 +258,7 @@ Object geometry travels as an RViz-style `visualization_msgs/Marker` inside `Obj
 }
 ```
 
-`topics[]` is the **flat** catalog (the full `path` is the identity; no part ownership). `objects[]` carries the object tree (`parent`), lifetime (`born`/`died`; `died: null` = still alive), `state` (`active`/`deactivated`), `abstract` (no position), the virtual `position_topic`, **`position_segments[]`** (one entry per contiguous run of snapshots sharing the same position kind/reference — the position kind and reference frame may change mid-recording; each segment has its own virtual topic `/mviz/objects/<id>/position[/n]` and the single-value `position_*` fields describe the first segment), `geometry` (the Marker dict; `null` = none), the connected `topics` (union over time, in catalog order) and the `connections` time series. A topic path may appear in several objects' `topics` (shared topics → repeated timeline rows). `parse_errors[]` lists user errors found in the bag as plain-text lines (the offending info is ignored, never corrected) — shown in the permanent Console tab. Position units may be returned as a list when the metadata contains comma-separated units. Topic `t_start`/`t_end` bound the series lifetime and are also used to clamp following and sampling at the edges.
+`topics[]` is the **flat** catalog (the full `path` is the identity; no part ownership) and includes the generated position topics, flagged `"generated": true`. `objects[]` carries the object tree (`parent`), lifetime (`born`/`died`; `died: null` = still alive), `state` (`active`/`deactivated`), `abstract` (no position link), the generated `position_topic`, **`position_segments[]`** (one entry per contiguous run of position samples sharing the same position kind/reference — the position kind and reference frame may change mid-recording; each segment has its own stored topic `/mviz/position/<id>[/n]` and the single-value `position_*` fields describe the first segment), **`position_refs`** (the PositionRef link series: `{t: [...], topics: [addr, ...]}`), `geometry` (the Marker dict; `null` = none), the connected `topics` (union over time, in catalog order) and the `connections` time series. A topic path may appear in several objects' `topics` (shared topics → repeated timeline rows). `parse_errors[]` lists user errors found in the bag as plain-text lines (the offending info is ignored, never corrected) — shown in the permanent Console tab. Position units may be returned as a list when the metadata contains comma-separated units. Topic `t_start`/`t_end` bound the series lifetime and are also used to clamp following and sampling at the edges.
 
 ### 2.4 Time, sparse data, and constants
 
@@ -302,7 +309,7 @@ with Rosbag("mission.bag", epoch="2026-01-01T00:00:00Z") as bag:
         "/mviz/objects", t=0.0,
         msg_type="missionviz_msgs/Object",
         fields={"id": "vehicle", "label": "Vehicle", "parent": "",
-                "state": 0, "position_kind": 0},
+                "state": 0},
     )
     # Topic membership via the reserved per-object subtopic.
     bag.append(
@@ -336,9 +343,9 @@ The routes live in `backend/main.py`; bag parsing/windowing is in the shared rea
 
 | Method and path | Inputs | Response and behavior |
 |---|---|---|
-| `GET /api/recording` | none | Typed catalog JSON: schema/name/epoch/duration, events, segments, flat `topics[]`, `objects[]` (object tree, lifetime, geometry, connected topics + connections series, virtual `position_topic`), and `parse_errors[]`, **without series**. |
+| `GET /api/recording` | none | Typed catalog JSON: schema/name/epoch/duration, events, segments, flat `topics[]` (incl. generated position topics, flagged `generated`), `objects[]` (object tree, lifetime, geometry, connected topics + connections series, `position_refs` links + `position_topic`/`position_segments[]`), and `parse_errors[]`, **without series**. |
 | `GET /api/meta` | none | `{name, epoch, duration_s, bag, n_objects, n_topics, n_events, n_errors}`. |
-| `GET /api/topics/{path:path}` | `t0=0`, optional `t1`, `max_points=2000` | One windowed topic. Numeric types return `application/octet-stream` binary columns; String and matrix return JSON. Also serves VIRTUAL object position topics `/mviz/objects/<id>/position` (from the Object snapshots). Unknown/unsupported topics return 404. |
+| `GET /api/topics/{path:path}` | `t0=0`, optional `t1`, `max_points=2000` | One windowed topic. Numeric types return `application/octet-stream` binary columns; String and matrix return JSON. Serves the generated object position topics `/mviz/position/<id>[/n]` like any stored topic. Unknown/unsupported topics return 404. |
 | `GET /api/topic-text/{path:path}` | none | `{topic, ros_type, count, text}` with every undecimated message and all nested fields in deterministic rostopic-echo-like text. Used by raw inspector tabs. |
 | `GET /api/topic-message/{path:path}?t=<s>` | finite bag time `t` | One complete message whose timestamp matches within 1.1 µs, including its actual `t` and full `text`; 404 when no sample matches. Used by single-message timeline selection. |
 | `GET /api/recording/bag` | none | `FileResponse` for the active `.bag`, with its filename. |
@@ -592,7 +599,7 @@ done
 | Suite | Coverage |
 |---|---|
 | `tests/test_api.py` | Catalog shape and demo invariants; meta/index routes; quaternion binary columns; scalar step/const behavior; orbit/lifetimes; unknown-topic 404; window clamping/decimation; ETag/304; text/event envelopes; SSE; bag download; valid/invalid upload; append-builder round trip; reload diff; watcher file-change detection |
-| `tests/test_objects_schema.py` | Schema-3.0 object model: writer→reader round trip, object-tree validation (unknown parents/cycles), shared topic connections, virtual position topics, reactivation, parse-error reporting (offending info ignored), format-guard refusal |
+| `tests/test_objects_schema.py` | Schema-3.0 object model: writer→reader round trip, object-tree validation (unknown parents/cycles), shared topic connections, generated position topics + PositionRef links, reactivation, parse-error reporting (offending info ignored), format-guard refusal |
 | `tests/test_matrix_raw_topics.py` | Standard Float64MultiArray producer/reader round trips, broadcasting and labels, ragged/per-sample matrices, strict JSON numbers, matrix window decimation, full-topic text, exact single-message lookup, demo 3×3 `aero/Cd`/`aero/Cm` metadata, and six-raw/four-loaded `electronics_bay/status` messages |
 | `tests/test_matrix_raw_frontend.py` | Matrix/raw module wiring, raw-route contracts, raw-topic-only persistence, non-scalar plot rejection, and Node-suite execution |
 | `tests/test_theme_export.py` | System preference and live OS changes, explicit overrides, same-turn export restoration, white raster compositing, transparent SVG, and Cesium capture-state restoration |

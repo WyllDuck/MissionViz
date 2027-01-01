@@ -623,7 +623,7 @@ function initGlobeView(container, pane) {
     });
 
     // ---- 3D model from the object's Marker geometry (schema 3.0) ----
-    // Position = the object's position topic (virtual /mviz/objects/<id>/position,
+    // Position = the object's position topic (generated /mviz/position/<id>,
     // served from the /mviz/objects snapshots). Orientation = the intrinsic
     // snapshot attitude (EphemerisSample.orientation, absolute ECEF), so the
     // model really pitches/turns with the data.

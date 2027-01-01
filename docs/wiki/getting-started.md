@@ -42,7 +42,7 @@ one ROS1 .bag recording → FastAPI server → browser webapp (CesiumJS globe + 
 
 The repository ships a demo recording,
 `generator/cases/launch/invented-ascent-multipart.bag` (an invented multipart
-ascent to orbit: 13 objects, 62 topics, 13 events, 7 segments, 6,000 s), so you can
+ascent to orbit: 13 objects, 73 topics (62 user + 11 generated position), 13 events, 7 segments, 6,000 s), so you can
 explore immediately before opening your own file.
 
 ## MissionViz in one picture

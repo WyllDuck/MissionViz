@@ -6,7 +6,7 @@ missionviz_msgs/ and the shared reader missionviz/reader.py, BagReader):
                                    list + objects + connections + parse_errors
   GET  /api/meta                   recording summary
   GET  /api/topics/<path>?t0&t1&max_points   windowed series, binary column envelope
-                                   (real topics and virtual /mviz/objects/<id>/position)
+                                   (user topics and generated /mviz/position/<id> topics)
   GET  /api/topic-text/<path>     full undecimated ROS message text for a topic
   GET  /api/topic-message/<path>?t=<s>       one complete ROS message at time t
   GET  /api/recording/bag          download the current .bag

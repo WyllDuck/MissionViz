@@ -14,6 +14,8 @@ from fastapi.testclient import TestClient
 
 import backend.main as main_module
 from missionviz.reader import BagReader
+from missionviz.model import (DataTopic, EphemerisPosition, MissionObject,
+                              Recording)
 from backend.encode import decode_window, encode_window
 from missionviz_msgs.bagio import META_TOPIC, OBJECTS_TOPIC, connections_topic
 from missionviz.translator import meta_fields, object_fields, write_bag
@@ -34,39 +36,28 @@ def _check_write_target(path):
 
 
 def matrix_recording(path):
-    """Write a matrix-topic bag to `path` (pytest tmp_path) and open it."""
+    """Write a matrix-topic bag to `path` (pytest tmp_path) and open it.
+
+    Built through the model API: the object's position becomes a generated
+    /mviz/position/vehicle topic + PositionRef link (derived at to_dict())."""
     path = _check_write_target(path)
-    rec = {
-        "name": "matrix-raw-test",
-        "epoch": EPOCH,
-        "duration_s": 20.0,
-        "events": [],
-        "segments": [],
-        "topics": [{
-            "path": "/aero/vehicle/Cd", "name": "Cd", "type": "matrix", "units": "1",
-            "frame": "body", "t_start": 0.0, "t_end": 10.0, "const": False,
-            "interp": "step", "max_points": 1,
-            "series": {
-                "t": [0.0, 10.0],
-                "v": [
-                    [[0.32, 0.01], [0.01, 0.28]],
-                    [[0.4, 0.02, 0.03]],
-                ],
-                "row_labels": [["x", "y"], ["r"]],
-                "column_labels": [["x", "y"], ["a", "b", "c"]],
-            },
-        }],
-        "objects": [{
-            "id": "vehicle", "label": "Vehicle", "parent": "",
-            "samples": [{
-                "t": 0.0,
-                "position": {"type": "ephemeris", "position": [6.4e6, 0.0, 0.0],
-                             "frame": 1, "frame_id": "ecef", "object_id": "vehicle"},
-            }],
-            "connections": {"t": [0.0], "topics": [["/aero/vehicle/Cd"]]},
-        }],
-    }
-    write_bag(path, rec)
+    rec = Recording("matrix-raw-test", EPOCH, 20.0)
+    rec.add_topic(DataTopic("/aero/vehicle/Cd", "matrix",
+                            {"t": [0.0, 10.0],
+                             "v": [
+                                 [[0.32, 0.01], [0.01, 0.28]],
+                                 [[0.4, 0.02, 0.03]],
+                             ],
+                             "row_labels": [["x", "y"], ["r"]],
+                             "column_labels": [["x", "y"], ["a", "b", "c"]]},
+                            name="Cd", units="1", frame="body",
+                            t_start=0.0, t_end=10.0, interp="step", max_points=1))
+    veh = MissionObject("vehicle", "Vehicle")
+    veh.add_snapshot(0.0, position=EphemerisPosition((6.4e6, 0.0, 0.0),
+                                                     frame_id="ecef", object_id="vehicle"))
+    veh.set_topics(0.0, "/aero/vehicle/Cd")
+    rec.add_object(veh)
+    write_bag(path, rec.to_dict())
     return BagReader(path)
 
 
@@ -217,11 +208,14 @@ def test_raw_http_routes_and_errors(tmp_path):
         assert client.get("/api/topic-text/aero/vehicle/missing").status_code == 404
         assert client.get("/api/topic-message/aero/vehicle/Cd", params={"t": 5.0}).status_code == 404
         assert client.get("/api/topic-message/aero/vehicle/Cd", params={"t": "nan"}).status_code == 400
-        # virtual position topics are window-only: no raw text/message inspection
-        assert client.get("/api/topic-text/mviz/objects/vehicle/position").status_code == 404
-        assert client.get("/api/topic-message/mviz/objects/vehicle/position", params={"t": 0.0}).status_code == 404
-        # ...but the window endpoint serves them
-        assert client.get("/api/topics/mviz/objects/vehicle/position").status_code == 200
+        # the PositionRef link stream and the generated position topic are real
+        # stored streams: raw text/message inspection works on both
+        assert client.get("/api/topic-text/mviz/objects/vehicle/position").status_code == 200
+        assert client.get("/api/topic-message/mviz/objects/vehicle/position", params={"t": 0.0}).status_code == 200
+        assert client.get("/api/topic-text/mviz/position/vehicle").status_code == 200
+        # the window endpoint serves the generated topic (not the link stream)
+        assert client.get("/api/topics/mviz/position/vehicle").status_code == 200
+        assert client.get("/api/topics/mviz/objects/vehicle/position").status_code == 404
     finally:
         main_module.RECORDING = previous
         main_module.CACHE.clear()
@@ -309,8 +303,12 @@ def test_raw_text_existing_nested_ros_types():
         assert name["count"] == 1
         assert 'data: "SAT-7"' in name["text"]
 
-        # virtual position topics have no raw message stream (window-only)
-        with pytest.raises(KeyError):
-            rec.read_topic_text("/mviz/objects/vehicle/position")
+        # the PositionRef link stream is a real stored stream: inspectable
+        links = rec.read_topic_text("/mviz/objects/vehicle/position")
+        assert links["ros_type"] == "missionviz_msgs/PositionRef"
+        assert 'topic: "/mviz/position/vehicle"' in links["text"]
+        # and the generated position topic has a full raw message stream
+        gen = rec.read_topic_text("/mviz/position/vehicle")
+        assert gen["count"] == 6001 and gen["ros_type"] == "missionviz_msgs/EphemerisSample"
     finally:
         rec.close()

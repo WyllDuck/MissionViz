@@ -2,8 +2,10 @@
 
 Schema 3.0-bag (object-based): synthetic recordings are written with a FLAT
 topic list (free-form paths outside the reserved /mviz/ namespace) plus
-objects whose snapshots carry the position; topics are connected to objects
-via /mviz/objects/<id>/topics. All bags are written under pytest tmp_path.
+objects connected to topics via /mviz/objects/<id>/topics; object position
+lives in module-generated stored topics under /mviz/position/<id> (built here
+through the model API, which derives them at to_dict() time). All bags are
+written under pytest tmp_path.
 """
 
 import json
@@ -16,6 +18,8 @@ from rosbags.rosbag1 import Reader
 
 from missionviz.reader import BagReader
 from backend.encode import decode_window, encode_window
+from missionviz.model import (DataTopic, EphemerisPosition, MissionObject,
+                              Recording)
 from missionviz_msgs import get_typestore
 from missionviz_msgs.bagio import KIND_FOR_ROS_TYPE, ROS_TYPE_FOR_KIND
 from missionviz.translator import Rosbag, write_bag, cdr
@@ -64,28 +68,23 @@ def _topic(path, name, kind, series, frame=""):
 
 
 def _write_recording(path, topics, name="trajectory"):
-    """Write an object-based (3.0-bag) recording: flat topics + one object
-    connected to all of them. `path` must be inside pytest tmp_path."""
+    """Write an object-based (3.0-bag) recording: flat topics + one positioned
+    object connected to all of them (built through the model API, which
+    derives the generated /mviz/position/obj topic + PositionRef link).
+    `path` must be inside pytest tmp_path."""
     path = _check_write_target(path)
     duration = max((topic["t_end"] for topic in topics), default=0.0)
-    rec = {
-        "name": name,
-        "epoch": EPOCH,
-        "duration_s": duration,
-        "events": [],
-        "segments": [],
-        "topics": topics,
-        "objects": [{
-            "id": "obj", "label": "Object", "parent": "",
-            "samples": [{
-                "t": 0.0,
-                "position": {"type": "ephemeris", "position": [6.4e6, 0.0, 0.0],
-                             "frame": 1, "frame_id": "ecef", "object_id": "obj"},
-            }],
-            "connections": {"t": [0.0], "topics": [[t["path"] for t in topics]]},
-        }],
-    }
-    write_bag(path, rec)
+    rec = Recording(name, EPOCH, duration)
+    for topic in topics:
+        rec.add_topic(DataTopic(topic["path"], topic["type"], topic["series"],
+                                name=topic["name"], units=topic.get("units", ""),
+                                frame=topic.get("frame", "")))
+    obj = MissionObject("obj", "Object")
+    obj.add_snapshot(0.0, position=EphemerisPosition((6.4e6, 0.0, 0.0),
+                                                     frame_id="ecef", object_id="obj"))
+    obj.set_topics(0.0, *[t["path"] for t in topics])
+    rec.add_object(obj)
+    write_bag(path, rec.to_dict())
     return path
 
 
@@ -395,7 +394,9 @@ def test_simple_topic_kinds_and_envelopes(tmp_path):
     _write_recording(path, topics, name="simple-mini")
     with _open_recording(path) as recording:
         assert recording.catalog["schema_version"] == "3.0-bag"
-        assert {topic["type"] for topic in recording.catalog["topics"]} == {
+        # user topics only — the generated /mviz/position/obj topic is separate
+        assert {topic["type"] for topic in recording.catalog["topics"]
+                if not topic.get("generated")} == {
             "quaternion", "scalar", "text",
         }
         speed = recording.read_window("/obj/speed", 0.0, 2.0, 2)

@@ -31,9 +31,10 @@ let watchPageHideWired = false;
 //   topic.name       = FULL PATH (unique identity within the object; keys)
 //   topic.label      = display name (rendered in rows/legends/titles)
 //   topic.path       = full path (API fetches)
-// The intrinsic position topics (/mviz/objects/<id>/position[/n], virtual
-// topics served from the object snapshots) come FIRST so positionTopic()
-// prefers them over any connected ephemeris topic. An object whose position
+// The intrinsic position topics (module-generated stored topics under
+// /mviz/position/<id>[/n], linked from the object via PositionRef records)
+// come FIRST so positionTopic() prefers them over any connected ephemeris
+// topic. An object whose position
 // kind / reference frame changes mid-recording has one intrinsic topic per
 // segment (objects[].position_segments); single-segment objects keep exactly
 // the previous single-topic shape.

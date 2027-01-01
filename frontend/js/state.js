@@ -408,7 +408,7 @@ function enuAxes(pos) {
 
 // Absolute body attitude (ECEF quaternion) at time t from the object's
 // INTRINSIC ephemeris attitude — EphemerisSample.orientation carried by the
-// snapshots (virtual /mviz/objects/<id>/position series): body frame relative
+// snapshots (generated /mviz/position/<id> series): body frame relative
 // to the ephemeris `frame`, converted to ECEF for ICRF/TEME with the same
 // time-dependent Earth-orientation matrices used for positions. Sampled with
 // the same clamp-to-lifetime + nearest-sample convention as position sampling.

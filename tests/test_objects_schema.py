@@ -1,62 +1,69 @@
 """Schema 3.0-bag (object-based) tests: writer -> reader round trip, object
-tree, topic connections (shared topics), virtual position topics, parse-error
-reporting, and format guards. Uses synthetic bags, not the demo."""
+tree, topic connections (shared topics), generated position topics, parse-error
+reporting, and format guards. Uses synthetic bags, not the demo.
+
+Fixtures are built through the model API: the model derives the stored
+generated position topics (/mviz/position/<id>[/n]) and the PositionRef link
+records at to_dict() time, exactly like user code.
+"""
 
 
 import pytest
 
 from missionviz.reader import BagReader
 from backend.encode import decode_window, encode_window
-from missionviz_msgs.bagio import OBJECTS_TOPIC, connections_topic, position_topic
+from missionviz.model import (DataTopic, EphemerisPosition, Event,
+                              MissionObject, PrimitiveGeometry,
+                              RelativePosition, Recording, Segment, State)
+from missionviz_msgs.bagio import OBJECTS_TOPIC, connections_topic, position_link_topic
 from missionviz.translator import write_bag, Rosbag, cdr
 from missionviz_msgs.types import get_typestore
 
 EPOCH = "2026-01-01T00:00:00Z"
 
 
+def _base_model():
+    """A minimal valid schema-3.0 recording (model API)."""
+    rec = Recording("t", EPOCH, 100.0)
+    rec.add_segment(Segment("s1", 0.0, 50.0))
+    rec.add_event(Event(10.0, "ev", "imported", shape="circle", color="#ff9500"))
+    rec.add_topic(DataTopic("/propulsion/thrust", "scalar",
+                            {"t": [0.0, 50.0, 100.0], "v": [0.0, 2.2e6, 0.0]},
+                            name="thrust", units="N", dark=[(0.0, 50.0)]))
+    rec.add_topic(DataTopic("/telecom/link", "scalar",
+                            {"t": [0.0, 100.0], "v": [-80.0, -75.0]},
+                            name="link", units="dB"))
+    veh = MissionObject("vehicle", "Vehicle")
+    veh.add_snapshot(0.0,
+                     position=EphemerisPosition((6.4e6, 0.0, 0.0),
+                                                velocity=(0.0, 7500.0, 0.0),
+                                                frame_id="ecef", object_id="vehicle"),
+                     geometry=PrimitiveGeometry("cylinder", scale=(2.0, 2.0, 20.0),
+                                                 color=(0.8, 0.8, 0.9, 1.0)))
+    veh.add_snapshot(50.0,
+                     position=EphemerisPosition((6.5e6, 1.0e5, 0.0),
+                                                velocity=(0.0, 7600.0, 0.0),
+                                                frame_id="ecef", object_id="vehicle"))
+    veh.add_snapshot(80.0, state=State.DEACTIVATED)
+    veh.set_topics(0.0, "/propulsion/thrust", "/telecom/link")
+    rec.add_object(veh)
+    ground = MissionObject("ground", "Ground")
+    ground.add_snapshot(0.0,
+                        position=EphemerisPosition((6.3e6, 1.0e5, 0.0),
+                                                   frame_id="ecef"),
+                        geometry=PrimitiveGeometry("cube", scale=(5.0, 5.0, 3.0)))
+    ground.set_topics(0.0, "/telecom/link")
+    rec.add_object(ground)
+    net = MissionObject("net", "Network", parent="vehicle")
+    net.add_snapshot(0.0)                     # abstract: no position
+    net.set_topics(0.0, "/telecom/link")
+    rec.add_object(net)
+    return rec
+
+
 def base_rec():
-    """A minimal valid schema-3.0 recording dict."""
-    return {
-        "name": "t", "epoch": EPOCH, "duration_s": 100.0,
-        "segments": [{"name": "s1", "t_start": 0.0, "t_end": 50.0}],
-        "events": [{"t": 10.0, "name": "ev", "kind": "imported",
-                   "shape": "circle", "color": "#ff9500"}],
-        "topics": [
-            {"path": "/propulsion/thrust", "name": "thrust", "type": "scalar", "units": "N",
-             "frame": "", "t_start": 0.0, "t_end": 100.0,
-             "series": {"t": [0.0, 50.0, 100.0], "v": [0.0, 2.2e6, 0.0]},
-             "dark": [[0.0, 50.0]]},
-            {"path": "/telecom/link", "name": "link", "type": "scalar", "units": "dB",
-             "frame": "", "t_start": 0.0, "t_end": 100.0,
-             "series": {"t": [0.0, 100.0], "v": [-80.0, -75.0]}},
-        ],
-        "objects": [
-            {"id": "vehicle", "label": "Vehicle", "parent": "",
-             "samples": [
-                 {"t": 0.0,
-                  "position": {"type": "ephemeris", "position": [6.4e6, 0.0, 0.0],
-                               "velocity": [0.0, 7500.0, 0.0], "frame": 1,
-                               "frame_id": "ecef", "object_id": "vehicle"},
-                  "geometry": {"type": "cylinder", "scale": [2.0, 2.0, 20.0],
-                               "color": [0.8, 0.8, 0.9, 1.0]}},
-                 {"t": 50.0,
-                  "position": {"type": "ephemeris", "position": [6.5e6, 1.0e5, 0.0],
-                               "velocity": [0.0, 7600.0, 0.0], "frame": 1,
-                               "frame_id": "ecef", "object_id": "vehicle"}},
-                 {"t": 80.0, "state": 1},
-             ],
-             "connections": {"t": [0.0], "topics": [["/propulsion/thrust", "/telecom/link"]]}},
-            {"id": "ground", "label": "Ground", "parent": "",
-             "samples": [{"t": 0.0,
-                          "position": {"type": "ephemeris", "position": [6.3e6, 1.0e5, 0.0],
-                                       "frame": 1, "frame_id": "ecef"},
-                          "geometry": {"type": "cube", "scale": [5.0, 5.0, 3.0]}}],
-             "connections": {"t": [0.0], "topics": [["/telecom/link"]]}},
-            {"id": "net", "label": "Network", "parent": "vehicle",
-             "samples": [{"t": 0.0}],  # abstract: no position
-             "connections": {"t": [0.0], "topics": [["/telecom/link"]]}},
-        ],
-    }
+    """The same recording as a recording dict (the write_bag input shape)."""
+    return _base_model().to_dict()
 
 
 def write(tmp_path, rec, name="t.bag"):
@@ -71,7 +78,11 @@ def test_catalog_shape(tmp_path):
     bag = BagReader(write(tmp_path, base_rec()))
     cat = bag.catalog
     assert cat["schema_version"] == "3.0-bag"
-    assert [t["path"] for t in cat["topics"]] == ["/propulsion/thrust", "/telecom/link"]
+    # 2 user topics + 2 generated position topics (vehicle, ground)
+    assert [t["path"] for t in cat["topics"]] == ["/propulsion/thrust", "/telecom/link",
+                                                  "/mviz/position/vehicle",
+                                                  "/mviz/position/ground"]
+    assert [t.get("generated") for t in cat["topics"]] == [None, None, True, True]
     assert cat["parse_errors"] == []
     assert cat["events"][0]["shape"] == "circle"
     assert cat["events"][0]["color"] == "#ff9500"
@@ -83,8 +94,9 @@ def test_catalog_shape(tmp_path):
     veh = objs["vehicle"]
     assert veh["parent"] is None and veh["born"] == 0.0 and veh["died"] == 80.0
     assert veh["state"] == "deactivated" and veh["abstract"] is False
-    assert veh["position_topic"] == "/mviz/objects/vehicle/position"
+    assert veh["position_topic"] == "/mviz/position/vehicle"
     assert veh["position_type"] == "ephemeris"
+    assert veh["position_refs"] == {"t": [0.0], "topics": ["/mviz/position/vehicle"]}
     assert veh["geometry"]["type_name"] == "cylinder"
     assert veh["geometry"]["scale"] == [2.0, 2.0, 20.0]
     assert veh["topics"] == ["/propulsion/thrust", "/telecom/link"]
@@ -98,28 +110,29 @@ def test_catalog_shape(tmp_path):
     bag.close()
 
 
-def test_virtual_position_topic_window(tmp_path):
+def test_generated_position_topic_window(tmp_path):
     bag = BagReader(write(tmp_path, base_rec()))
-    w = bag.read_window("/mviz/objects/vehicle/position", 0.0, 100.0, 2000)
+    w = bag.read_window("/mviz/position/vehicle", 0.0, 100.0, 2000)
     assert w["ros_type"] == "missionviz_msgs/EphemerisSample"
     assert w["count"] == 2
     assert list(w["columns"]["x"]) == [6.4e6, 6.5e6]
     assert w["columns"]["frame_id"] == ["ecef", "ecef"]
-    # windowing + decimation apply to virtual topics too
-    w2 = bag.read_window("/mviz/objects/vehicle/position", 40.0, 100.0, 2000)
+    # windowing + decimation apply to generated topics like any stored topic
+    w2 = bag.read_window("/mviz/position/vehicle", 40.0, 100.0, 2000)
     assert w2["count"] == 1 and list(w2["columns"]["x"]) == [6.5e6]
-    w3 = bag.read_window("/mviz/objects/vehicle/position", 0.0, 100.0, 1)
-    assert w3["count"] == 1
-    # unknown virtual topic -> KeyError
+    w3 = bag.read_window("/mviz/position/vehicle", 0.0, 100.0, 1)
+    assert w3["count"] == 2                      # count is the full window size
+    assert len(w3["columns"]["t"]) == 1          # columns are decimated
+    # unknown generated topic -> KeyError
     with pytest.raises(KeyError):
-        bag.read_window("/mviz/objects/ghost/position", 0.0, 100.0, 2000)
+        bag.read_window("/mviz/position/ghost", 0.0, 100.0, 2000)
     bag.close()
 
 
-def test_virtual_position_encodes_like_real_topic(tmp_path):
+def test_generated_position_encodes_like_real_topic(tmp_path):
     bag = BagReader(write(tmp_path, base_rec()))
-    w = bag.read_window("/mviz/objects/vehicle/position", 0.0, 100.0, 2000)
-    body, ctype = encode_window("/mviz/objects/vehicle/position", w["ros_type"], w["columns"])
+    w = bag.read_window("/mviz/position/vehicle", 0.0, 100.0, 2000)
+    body, ctype = encode_window("/mviz/position/vehicle", w["ros_type"], w["columns"])
     assert ctype == "application/octet-stream"
     dec = decode_window(body)
     assert dec["ros_type"] == "missionviz_msgs/EphemerisSample"
@@ -130,19 +143,17 @@ def test_virtual_position_encodes_like_real_topic(tmp_path):
 
 
 def test_relative_position_object(tmp_path):
-    rec = base_rec()
-    rec["objects"].append({
-        "id": "bay", "label": "Bay", "parent": "vehicle",
-        "samples": [{"t": 0.0, "position": {
-            "type": "relative", "reference_id": "vehicle", "target_id": "bay",
-            "frame_type": 1, "position": [0.0, 0.0, 6.0],
-            "orientation": [1.0, 0.0, 0.0, 0.0], "frame_id": "vehicle_body"}}],
-    })
-    bag = BagReader(write(tmp_path, rec))
+    rec = _base_model()
+    bay = MissionObject("bay", "Bay", parent="vehicle")
+    bay.add_snapshot(0.0, position=RelativePosition("vehicle", "bay", (0.0, 0.0, 6.0),
+                                                     frame_id="vehicle_body"))
+    rec.add_object(bay)
+    bag = BagReader(write(tmp_path, rec.to_dict()))
     obj = next(o for o in bag.catalog["objects"] if o["id"] == "bay")
     assert obj["position_type"] == "relative_state"
     assert obj["abstract"] is False
-    w = bag.read_window("/mviz/objects/bay/position", 0.0, 100.0, 2000)
+    assert obj["position_topic"] == "/mviz/position/bay"
+    w = bag.read_window("/mviz/position/bay", 0.0, 100.0, 2000)
     assert w["ros_type"] == "missionviz_msgs/RelativeState"
     assert w["columns"]["reference_id"] == ["vehicle"]
     assert w["columns"]["target_id"] == ["bay"]
@@ -211,12 +222,11 @@ def test_unknown_connected_topic_ignored(tmp_path):
     bag.close()
 
 
-def test_connections_for_unknown_object_ignored(tmp_path):
-    """A /mviz/objects/<id>/topics subtopic for an object with no snapshots is
-    reported and ignored."""
+def _raw_bag(path, rec, extra=None):
+    """Raw-build a bag from a recording dict (bypassing write_bag) to inject
+    messages the dict format cannot express. Generated position topics are
+    skipped (their series need their own message type)."""
     from missionviz.translator import meta_fields, object_fields
-    rec = base_rec()
-    path = tmp_path / "ghost_conn.bag"
     with Rosbag(str(path), epoch=EPOCH) as bag:
         bag.append("/mviz/meta", 0.0, latching=True,
                    msg_type="missionviz_msgs/RecordingMeta", fields=meta_fields(rec))
@@ -224,43 +234,48 @@ def test_connections_for_unknown_object_ignored(tmp_path):
             for s in obj["samples"]:
                 bag.append(OBJECTS_TOPIC, float(s["t"]),
                            msg_type="missionviz_msgs/Object", fields=object_fields(obj, s))
-        # connections subtopic for an object that never appears on /mviz/objects
+        if extra:
+            extra(bag)
+        for t in rec["topics"]:
+            if t.get("generated"):
+                continue
+            bag.append_series(t["path"], "std_msgs/Float64",
+                              t=t["series"]["t"], v=t["series"]["v"])
+    return path
+
+
+def test_connections_for_unknown_object_ignored(tmp_path):
+    """A /mviz/objects/<id>/topics subtopic for an object with no snapshots is
+    reported and ignored."""
+    rec = base_rec()
+
+    def extra(bag):
         bag.append(connections_topic("ghost"), 0.0,
                    msg_type="missionviz_msgs/TopicList",
                    fields={"topics": ["/telecom/link"]})
-        for t in rec["topics"]:
-            bag.append_series(t["path"], "std_msgs/Float64",
-                              t=t["series"]["t"], v=t["series"]["v"])
-    bag = BagReader(path)
+
+    bag = BagReader(_raw_bag(tmp_path / "ghost_conn.bag", rec, extra))
     assert any("unknown object 'ghost'" in e for e in errors_of(bag))
     assert all(o["id"] != "ghost" for o in bag.catalog["objects"])
     bag.close()
 
 
-def test_invalid_state_and_position_kind_reported(tmp_path):
-    from missionviz.translator import meta_fields, object_fields
+def test_invalid_state_and_position_link_reported(tmp_path):
     rec = base_rec()
-    path = tmp_path / "bad_fields.bag"
-    with Rosbag(str(path), epoch=EPOCH) as bag:
-        bag.append("/mviz/meta", 0.0, latching=True,
-                   msg_type="missionviz_msgs/RecordingMeta", fields=meta_fields(rec))
-        for obj in rec["objects"]:
-            for s in obj["samples"]:
-                bag.append(OBJECTS_TOPIC, float(s["t"]),
-                           msg_type="missionviz_msgs/Object", fields=object_fields(obj, s))
+
+    def extra(bag):
         # invalid state value
         bag.append(OBJECTS_TOPIC, 5.0, msg_type="missionviz_msgs/Object",
                    fields={"id": "vehicle", "state": 7})
-        # invalid position_kind value
-        bag.append(OBJECTS_TOPIC, 6.0, msg_type="missionviz_msgs/Object",
-                   fields={"id": "vehicle", "position_kind": 9})
-        for t in rec["topics"]:
-            bag.append_series(t["path"], "std_msgs/Float64",
-                              t=t["series"]["t"], v=t["series"]["v"])
-    bag = BagReader(path)
+        # position link pointing at an undeclared topic
+        bag.append(position_link_topic("vehicle"), 6.0,
+                   msg_type="missionviz_msgs/PositionRef",
+                   fields={"topic": "/nope/pos"})
+
+    bag = BagReader(_raw_bag(tmp_path / "bad_fields.bag", rec, extra))
     errs = errors_of(bag)
     assert any("invalid state 7" in e for e in errs)
-    assert any("invalid position_kind 9" in e for e in errs)
+    assert any("position link points at undeclared topic '/nope/pos'" in e for e in errs)
     veh = next(o for o in bag.catalog["objects"] if o["id"] == "vehicle")
     assert veh["state"] in ("active", "deactivated")  # invalid values ignored
     bag.close()
@@ -374,7 +389,7 @@ def test_not_a_missionviz_bag_refused(tmp_path):
 def test_meta_counts(tmp_path):
     bag = BagReader(write(tmp_path, base_rec()))
     m = bag.meta()
-    assert m["n_objects"] == 3 and m["n_topics"] == 2 and m["n_events"] == 1
+    assert m["n_objects"] == 3 and m["n_topics"] == 4 and m["n_events"] == 1
     assert m["n_errors"] == 0
     bag.close()
 
