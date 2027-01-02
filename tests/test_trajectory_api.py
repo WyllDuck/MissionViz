@@ -3,7 +3,7 @@
 Schema 3.0-bag (object-based): synthetic recordings are written with a FLAT
 topic list (free-form paths outside the reserved /mviz/ namespace) plus
 objects connected to topics via /mviz/objects/<id>/topics; object position
-lives in module-generated stored topics under /mviz/position/<id> (built here
+lives in module-generated stored topics under /mviz/tf/<id> (built here
 through the model API, which derives them at to_dict() time). All bags are
 written under pytest tmp_path.
 """
@@ -70,7 +70,7 @@ def _topic(path, name, kind, series, frame=""):
 def _write_recording(path, topics, name="trajectory"):
     """Write an object-based (3.0-bag) recording: flat topics + one positioned
     object connected to all of them (built through the model API, which
-    derives the generated /mviz/position/obj topic + PositionRef link).
+    derives the generated /mviz/tf/obj topic + TFRef link).
     `path` must be inside pytest tmp_path."""
     path = _check_write_target(path)
     duration = max((topic["t_end"] for topic in topics), default=0.0)
@@ -394,7 +394,7 @@ def test_simple_topic_kinds_and_envelopes(tmp_path):
     _write_recording(path, topics, name="simple-mini")
     with _open_recording(path) as recording:
         assert recording.catalog["schema_version"] == "3.0-bag"
-        # user topics only — the generated /mviz/position/obj topic is separate
+        # user topics only — the generated /mviz/tf/obj topic is separate
         assert {topic["type"] for topic in recording.catalog["topics"]
                 if not topic.get("generated")} == {
             "quaternion", "scalar", "text",

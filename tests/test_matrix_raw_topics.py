@@ -39,7 +39,7 @@ def matrix_recording(path):
     """Write a matrix-topic bag to `path` (pytest tmp_path) and open it.
 
     Built through the model API: the object's position becomes a generated
-    /mviz/position/vehicle topic + PositionRef link (derived at to_dict())."""
+    /mviz/tf/vehicle topic + TFRef link (derived at to_dict())."""
     path = _check_write_target(path)
     rec = Recording("matrix-raw-test", EPOCH, 20.0)
     rec.add_topic(DataTopic("/aero/vehicle/Cd", "matrix",
@@ -208,14 +208,14 @@ def test_raw_http_routes_and_errors(tmp_path):
         assert client.get("/api/topic-text/aero/vehicle/missing").status_code == 404
         assert client.get("/api/topic-message/aero/vehicle/Cd", params={"t": 5.0}).status_code == 404
         assert client.get("/api/topic-message/aero/vehicle/Cd", params={"t": "nan"}).status_code == 400
-        # the PositionRef link stream and the generated position topic are real
+        # the TFRef link stream and the generated position topic are real
         # stored streams: raw text/message inspection works on both
-        assert client.get("/api/topic-text/mviz/objects/vehicle/position").status_code == 200
-        assert client.get("/api/topic-message/mviz/objects/vehicle/position", params={"t": 0.0}).status_code == 200
-        assert client.get("/api/topic-text/mviz/position/vehicle").status_code == 200
+        assert client.get("/api/topic-text/mviz/objects/vehicle/tf").status_code == 200
+        assert client.get("/api/topic-message/mviz/objects/vehicle/tf", params={"t": 0.0}).status_code == 200
+        assert client.get("/api/topic-text/mviz/tf/vehicle").status_code == 200
         # the window endpoint serves the generated topic (not the link stream)
-        assert client.get("/api/topics/mviz/position/vehicle").status_code == 200
-        assert client.get("/api/topics/mviz/objects/vehicle/position").status_code == 404
+        assert client.get("/api/topics/mviz/tf/vehicle").status_code == 200
+        assert client.get("/api/topics/mviz/objects/vehicle/tf").status_code == 404
     finally:
         main_module.RECORDING = previous
         main_module.CACHE.clear()
@@ -303,12 +303,12 @@ def test_raw_text_existing_nested_ros_types():
         assert name["count"] == 1
         assert 'data: "SAT-7"' in name["text"]
 
-        # the PositionRef link stream is a real stored stream: inspectable
-        links = rec.read_topic_text("/mviz/objects/vehicle/position")
-        assert links["ros_type"] == "missionviz_msgs/PositionRef"
-        assert 'topic: "/mviz/position/vehicle"' in links["text"]
+        # the TFRef link stream is a real stored stream: inspectable
+        links = rec.read_topic_text("/mviz/objects/vehicle/tf")
+        assert links["ros_type"] == "missionviz_msgs/TFRef"
+        assert 'topic: "/mviz/tf/vehicle"' in links["text"]
         # and the generated position topic has a full raw message stream
-        gen = rec.read_topic_text("/mviz/position/vehicle")
+        gen = rec.read_topic_text("/mviz/tf/vehicle")
         assert gen["count"] == 6001 and gen["ros_type"] == "missionviz_msgs/EphemerisSample"
     finally:
         rec.close()

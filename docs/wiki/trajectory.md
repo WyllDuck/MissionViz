@@ -45,12 +45,12 @@ Both message types appear in two places:
 - as **free-form data topics** under their own structure (e.g.
   `/ephemeris/vehicle`, `/tf/booster`) — never under the reserved `/mviz/`
   namespace; and
-- as **module-generated position topics** under `/mviz/position/<id>` (first
-  segment) and `/mviz/position/<id>/2`, `/3`, … (one per position segment) —
+- as **module-generated TF topics** under `/mviz/tf/<id>` (first
+  segment) and `/mviz/tf/<id>/2`, `/3`, … (one per position segment) —
   stored `EphemerisSample` (absolute) or `RelativeState` (relative) series
   declared in `/mviz/meta` with a full `TopicInfo`. Each object links to its
-  active position topic via `PositionRef` records on the reserved subtopic
-  `/mviz/objects/<id>/position` (`Object` messages themselves carry no
+  active main-TF topic via `TFRef` records on the reserved subtopic
+  `/mviz/objects/<id>/tf` (`Object` messages themselves carry no
   position — they are written only on state change), and the reader serves
   the generated topics through the normal windowed endpoint, so the globe and
   plots consume object position like any other topic.
@@ -64,8 +64,8 @@ Typical topic layout:
 /mviz/events                    one Event per event
 /mviz/objects                   Object snapshot time series (state changes only; no position)
 /mviz/objects/<id>/topics       TopicList: the object's connected topic paths
-/mviz/objects/<id>/position     PositionRef: the object's active position topic address
-/mviz/position/<id>[/n]         generated position topics (EphemerisSample/RelativeState, one per segment)
+/mviz/objects/<id>/tf     TFRef: the object's active main-TF topic address
+/mviz/tf/<id>[/n]         generated TF topics (EphemerisSample/RelativeState, one per segment)
 /ephemeris/<id>                 missionviz_msgs/EphemerisSample (free-form path)
 /tf/<id>                        missionviz_msgs/RelativeState (free-form path)
 <any other path>                Float64 / String / QuaternionStamped / Float64MultiArray

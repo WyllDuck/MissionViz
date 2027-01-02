@@ -44,13 +44,16 @@ Position sampling uses the object's own position data: absolute
 `EphemerisSample` samples (ECEF samples used directly; ICRF and TEME samples
 rotated into the Earth-fixed frame at the sample time) or `RelativeState`
 samples reconstructed through the TF graph from the parent's pose. Position
-lives in module-generated stored topics under `/mviz/position/<id>[/n]` (one
-per position segment), linked from the object via `PositionRef` records on
-`/mviz/objects/<id>/position`; the reader serves them through the normal
+lives in module-generated stored topics under `/mviz/tf/<id>[/n]` (one
+per position segment), linked from the object via `TFRef` records on
+`/mviz/objects/<id>/tf`; the reader serves them through the normal
 windowed topic endpoint, so the globe consumes object position like any
 other topic. Sampling is **clamped to the topic's `[t_start, t_end]`**, so a
 dead object remains followable at its last sample instead of disappearing
-mid-playback. Abstract objects (no position topic) are never drawn. See the
+mid-playback. Abstract objects (no main TF) are never drawn. Sub-TF frames
+(frames with no object of their own) draw as small owner-colored markers with
+name labels at the frame origin, resolved through the TF graph and hidden
+while the owner is idle or dead. See the
 [trajectory guide](trajectory.md) for frames, units, and quaternion order.
 
 Model orientation prefers the object's own attitude — the orientation
@@ -150,7 +153,7 @@ Persisted as JSON in `mviz-layers`.
 parent-child links on the globe — the object labels identify every object. A
 functional frame graph is still built from `RelativeState` topics
 (`plotting_tools/mapview/tf_tree.js`): objects whose position is relative
-(`position_type: relative_state`, e.g. `electronics_bay`/`antenna`) are drawn
+(`tf_type: relative_state`, e.g. `electronics_bay`/`antenna`) are drawn
 like any other positioned object — track, marker, model, and label — with their
 samples composed through the graph (parent pose ∘ relative transform); located
 events whose position is relative to a frame are placed through the graph too,

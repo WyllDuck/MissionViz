@@ -37,8 +37,9 @@ make up a MissionViz recording:
 | `/mviz/events` | One `missionviz_msgs/Event` per event: `{header.stamp, t, name, kind, ...}`, with an optional location. |
 | `/mviz/objects` | A **time series** of `missionviz_msgs/Object` snapshots — written only on state change (born, label, `parent`, state, geometry): id, label, `parent` (the object tree), state (active/deactivated), and `visualization_msgs/Marker` geometry. Position is not part of this message. |
 | `/mviz/objects/<id>/topics` | A **time series** of `missionviz_msgs/TopicList` full lists — written on connection change: the topic paths **connected** to that object at that time (a topic path can appear in several objects' lists). |
-| `/mviz/objects/<id>/position` | A **time series** of `missionviz_msgs/PositionRef` link records — one per link change: the full address of the object's active generated position topic at that time (`""` = none). |
-| `/mviz/position/<id>[/n]` | The module-generated **stored** position topics — one per position segment (`/mviz/position/<id>`, `/2`, `/3`, …): `EphemerisSample` (absolute) or `RelativeState` (relative) series, declared in `/mviz/meta` with a full `TopicInfo` and flagged `generated: true` in the catalog. |
+| `/mviz/objects/<id>/tf` | A **time series** of `missionviz_msgs/TFRef` link records — one per link change: the full address of the object's active generated TF topic at that time (`""` = none). |
+| `/mviz/tf/<id>[/n]` | The module-generated **stored** main-TF topics — one per position segment (`/mviz/tf/<id>`, `/2`, `/3`, …): `EphemerisSample` (absolute) or `RelativeState` (relative) series, declared in `/mviz/meta` with a full `TopicInfo` and flagged `generated: true` + `tf: "main"` in the catalog. |
+| `/mviz/tf/<name>[/n]` | The module-generated **stored** sub-TF topics — frames with no object of their own (sensors, attachment points), connected to objects through their topics lists; flagged `tf: "sub"` and listed in `objects[].sub_tfs`. |
 | `<free-form path>` | The typed time series, each under its own structure (e.g. `/telecom/link_quality`, `/propulsion/vehicle/thrust`) — never under the reserved `/mviz/` namespace. |
 
 The **catalog** the browser fetches first (`GET /api/recording`) is derived
@@ -46,9 +47,9 @@ from this metadata — objects with their connected topics, segments, events,
 and any parse errors — **without the series**; each topic's samples arrive
 separately as binary column envelopes, server-decimated to a per-topic cap
 (`max_points`, default 2000). Each positioned object's position lives in its
-generated `/mviz/position/<id>[/n]` topics — **stored in the file**, not
-derived at read time — linked from the object by the `PositionRef` records on
-`/mviz/objects/<id>/position`; the reader serves them through the normal
+generated `/mviz/tf/<id>[/n]` topics — **stored in the file**, not
+derived at read time — linked from the object by the `TFRef` records on
+`/mviz/objects/<id>/tf`; the reader serves them through the normal
 windowed topic endpoint, so the globe and plots consume object position like
 any other topic. The bottom
 timeline renders the catalog directly: object rows, topic rows with lifetime
@@ -81,7 +82,7 @@ Per-topic `TopicInfo` metadata carries `units`, `frame`, `t_start`/`t_end`
 `state` (active/deactivated), and optional geometry — position is not part of
 the Object message; an object whose last snapshot is deactivated is a **dead
 object** whose position sampling clamps to its last sample. Abstract objects
-have no generated position topic and are never drawn on the globe.
+have no generated TF topic and are never drawn on the globe.
 
 The catalog's **`schema_version` is `3.0-bag`**. Format guards refuse files
 that are not MissionViz recordings: a `/mviz/meta` definition mismatch or a
@@ -94,7 +95,7 @@ file): epoch `2026-01-01T08:30:00Z`, duration 6,000 s, schema `3.0-bag`,
 `fairing_a`, `fairing_b`, `kick_stage`, `satellite`, `boat`, `control_center`,
 `telecom_net`, `electrical_grid`), 73 topics (31 scalar, 11 quaternion,
 18 ephemeris, 7 relative-state, 4 text, 2 matrix — the ephemeris/relative-state
-counts include the 11 generated position topics under `/mviz/position/<id>`),
+counts include the 11 generated TF topics under `/mviz/tf/<id>`),
 13 events, and 7 segments.
 Its matrix topics are `/aero/vehicle/Cd` and `/aero/vehicle/Cm`, labeled 3×3
 body-frame tables (rows and columns `x`/`y`/`z`). `/telecom/link_quality` is

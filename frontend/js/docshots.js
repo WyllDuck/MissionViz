@@ -145,7 +145,7 @@ const SHOTS = {
       {
         type: "plot",
         series: [
-          { partId: "vehicle", topicName: "/mviz/objects/vehicle/position", comp: "alt" },
+          { partId: "vehicle", topicName: "/mviz/tf/vehicle", comp: "alt" },
           { partId: "vehicle", topicName: "/status/vehicle/speed", axis: "y1" },
         ],
       },
@@ -196,7 +196,7 @@ const SHOTS = {
       {
         type: "plot",
         series: [
-          { partId: "vehicle", topicName: "/mviz/objects/vehicle/position", comp: "alt" },
+          { partId: "vehicle", topicName: "/mviz/tf/vehicle", comp: "alt" },
           { partId: "vehicle", topicName: "/status/vehicle/speed", axis: "y1" },
         ],
       },
@@ -312,7 +312,7 @@ const SHOTS = {
         series: null,
         xy: {
           x: { partId: "vehicle", topicName: "/status/vehicle/speed" },
-          y: { partId: "vehicle", topicName: "/mviz/objects/vehicle/position", comp: "alt" },
+          y: { partId: "vehicle", topicName: "/mviz/tf/vehicle", comp: "alt" },
         },
       },
     ]);
@@ -327,7 +327,7 @@ const SHOTS = {
       { type: "globe" },
       {
         type: "plot",
-        series: [{ partId: "vehicle", topicName: "/mviz/objects/vehicle/position", comp: "alt" }],
+        series: [{ partId: "vehicle", topicName: "/mviz/tf/vehicle", comp: "alt" }],
         colorBy: colorBySpeed(),
       },
     ]);
@@ -343,7 +343,7 @@ const SHOTS = {
       {
         type: "plot",
         series: [
-          { partId: "vehicle", topicName: "/mviz/objects/vehicle/position", comp: "alt" },
+          { partId: "vehicle", topicName: "/mviz/tf/vehicle", comp: "alt" },
           { partId: "vehicle", topicName: "/status/vehicle/speed", axis: "y1" },
         ],
       },
@@ -526,7 +526,7 @@ const SHOTS = {
       { type: "globe" },
       {
         type: "plot",
-        series: [{ partId: "vehicle", topicName: "/mviz/objects/vehicle/position", comp: "alt" }],
+        series: [{ partId: "vehicle", topicName: "/mviz/tf/vehicle", comp: "alt" }],
         colorBy: colorBySpeed(),
       },
     ]);

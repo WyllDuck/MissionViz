@@ -3,7 +3,7 @@ tree, topic connections (shared topics), generated position topics, parse-error
 reporting, and format guards. Uses synthetic bags, not the demo.
 
 Fixtures are built through the model API: the model derives the stored
-generated position topics (/mviz/position/<id>[/n]) and the PositionRef link
+generated position topics (/mviz/tf/<id>[/n]) and the TFRef link
 records at to_dict() time, exactly like user code.
 """
 
@@ -16,7 +16,7 @@ from missionviz.model import (DataTopic, EphemerisPosition, Event,
                               MissionObject, PrimitiveGeometry,
                               RelativePosition, Recording, Segment, State)
 from missionviz.model import Recording as _Recording  # noqa: F401"
-from missionviz_msgs.bagio import OBJECTS_TOPIC, connections_topic, position_link_topic
+from missionviz_msgs.bagio import OBJECTS_TOPIC, connections_topic, tf_link_topic
 from missionviz.translator import write_bag, Rosbag, cdr
 from missionviz_msgs.types import get_typestore
 
@@ -81,8 +81,8 @@ def test_catalog_shape(tmp_path):
     assert cat["schema_version"] == "3.0-bag"
     # 2 user topics + 2 generated position topics (vehicle, ground)
     assert [t["path"] for t in cat["topics"]] == ["/propulsion/thrust", "/telecom/link",
-                                                  "/mviz/position/vehicle",
-                                                  "/mviz/position/ground"]
+                                                  "/mviz/tf/vehicle",
+                                                  "/mviz/tf/ground"]
     assert [t.get("generated") for t in cat["topics"]] == [None, None, True, True]
     assert cat["parse_errors"] == []
     assert cat["events"][0]["shape"] == "circle"
@@ -95,15 +95,15 @@ def test_catalog_shape(tmp_path):
     veh = objs["vehicle"]
     assert veh["parent"] is None and veh["born"] == 0.0 and veh["died"] == 80.0
     assert veh["state"] == "deactivated" and veh["abstract"] is False
-    assert veh["position_topic"] == "/mviz/position/vehicle"
-    assert veh["position_type"] == "ephemeris"
-    assert veh["position_refs"] == {"t": [0.0], "topics": ["/mviz/position/vehicle"]}
+    assert veh["tf_topic"] == "/mviz/tf/vehicle"
+    assert veh["tf_type"] == "ephemeris"
+    assert veh["tf_refs"] == {"t": [0.0], "topics": ["/mviz/tf/vehicle"]}
     assert veh["geometry"]["type_name"] == "cylinder"
     assert veh["geometry"]["scale"] == [2.0, 2.0, 20.0]
     assert veh["topics"] == ["/propulsion/thrust", "/telecom/link"]
     # abstract object: no position, object-tree parent kept
     net = objs["net"]
-    assert net["abstract"] is True and net["position_topic"] is None
+    assert net["abstract"] is True and net["tf_topic"] is None
     assert net["parent"] == "vehicle"
     # shared topic: /telecom/link connected to three objects
     assert objs["ground"]["topics"] == ["/telecom/link"]
@@ -111,29 +111,29 @@ def test_catalog_shape(tmp_path):
     bag.close()
 
 
-def test_generated_position_topic_window(tmp_path):
+def test_generated_tf_topic_window(tmp_path):
     bag = BagReader(write(tmp_path, base_rec()))
-    w = bag.read_window("/mviz/position/vehicle", 0.0, 100.0, 2000)
+    w = bag.read_window("/mviz/tf/vehicle", 0.0, 100.0, 2000)
     assert w["ros_type"] == "missionviz_msgs/EphemerisSample"
     assert w["count"] == 2
     assert list(w["columns"]["x"]) == [6.4e6, 6.5e6]
     assert w["columns"]["frame_id"] == ["ecef", "ecef"]
     # windowing + decimation apply to generated topics like any stored topic
-    w2 = bag.read_window("/mviz/position/vehicle", 40.0, 100.0, 2000)
+    w2 = bag.read_window("/mviz/tf/vehicle", 40.0, 100.0, 2000)
     assert w2["count"] == 1 and list(w2["columns"]["x"]) == [6.5e6]
-    w3 = bag.read_window("/mviz/position/vehicle", 0.0, 100.0, 1)
+    w3 = bag.read_window("/mviz/tf/vehicle", 0.0, 100.0, 1)
     assert w3["count"] == 2                      # count is the full window size
     assert len(w3["columns"]["t"]) == 1          # columns are decimated
     # unknown generated topic -> KeyError
     with pytest.raises(KeyError):
-        bag.read_window("/mviz/position/ghost", 0.0, 100.0, 2000)
+        bag.read_window("/mviz/tf/ghost", 0.0, 100.0, 2000)
     bag.close()
 
 
 def test_generated_position_encodes_like_real_topic(tmp_path):
     bag = BagReader(write(tmp_path, base_rec()))
-    w = bag.read_window("/mviz/position/vehicle", 0.0, 100.0, 2000)
-    body, ctype = encode_window("/mviz/position/vehicle", w["ros_type"], w["columns"])
+    w = bag.read_window("/mviz/tf/vehicle", 0.0, 100.0, 2000)
+    body, ctype = encode_window("/mviz/tf/vehicle", w["ros_type"], w["columns"])
     assert ctype == "application/octet-stream"
     dec = decode_window(body)
     assert dec["ros_type"] == "missionviz_msgs/EphemerisSample"
@@ -151,10 +151,10 @@ def test_relative_position_object(tmp_path):
     rec.add_object(bay)
     bag = BagReader(write(tmp_path, rec.to_dict()))
     obj = next(o for o in bag.catalog["objects"] if o["id"] == "bay")
-    assert obj["position_type"] == "relative_state"
+    assert obj["tf_type"] == "relative_state"
     assert obj["abstract"] is False
-    assert obj["position_topic"] == "/mviz/position/bay"
-    w = bag.read_window("/mviz/position/bay", 0.0, 100.0, 2000)
+    assert obj["tf_topic"] == "/mviz/tf/bay"
+    w = bag.read_window("/mviz/tf/bay", 0.0, 100.0, 2000)
     assert w["ros_type"] == "missionviz_msgs/RelativeState"
     assert w["columns"]["reference_id"] == ["vehicle"]
     assert w["columns"]["target_id"] == ["bay"]
@@ -268,15 +268,15 @@ def test_invalid_state_and_position_link_reported(tmp_path):
         # invalid state value
         bag.append(OBJECTS_TOPIC, 5.0, msg_type="missionviz_msgs/Object",
                    fields={"id": "vehicle", "state": 7})
-        # position link pointing at an undeclared topic
-        bag.append(position_link_topic("vehicle"), 6.0,
-                   msg_type="missionviz_msgs/PositionRef",
+        # TF link pointing at an undeclared topic
+        bag.append(tf_link_topic("vehicle"), 6.0,
+                   msg_type="missionviz_msgs/TFRef",
                    fields={"topic": "/nope/pos"})
 
     bag = BagReader(_raw_bag(tmp_path / "bad_fields.bag", rec, extra))
     errs = errors_of(bag)
     assert any("invalid state 7" in e for e in errs)
-    assert any("position link points at undeclared topic '/nope/pos'" in e for e in errs)
+    assert any("TF link points at undeclared topic '/nope/pos'" in e for e in errs)
     veh = next(o for o in bag.catalog["objects"] if o["id"] == "vehicle")
     assert veh["state"] in ("active", "deactivated")  # invalid values ignored
     bag.close()
@@ -362,7 +362,7 @@ def test_idle_periods_in_catalog(tmp_path):
     assert veh_c["born"] == 0.0 and veh_c["died"] == 80.0  # idle never kills
     assert veh_c["state"] == "deactivated"                  # final state wins
     # position kept emitting through the idle period (generated topic)
-    w = bag.read_window("/mviz/position/vehicle", 0.0, 100.0, 0)
+    w = bag.read_window("/mviz/tf/vehicle", 0.0, 100.0, 0)
     assert w["count"] == 5                                  # 0,10,25,40,50 samples
     # no other object is idle
     assert all("idle" not in o for o in bag.catalog["objects"] if o["id"] != "vehicle")

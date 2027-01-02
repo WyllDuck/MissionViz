@@ -642,12 +642,12 @@ test("kind switching: in-window segment edge wins and a reference switch resolve
   // visitor: relative to station on [0,50], then relative to tug on [60,100]
   // (two intrinsic segment topics, as adaptCatalog builds them).
   const seg1 = relTopic({
-    ref: "station", tgt: "visitor", name: "/mviz/objects/visitor/position",
+    ref: "station", tgt: "visitor", name: "/mviz/tf/visitor",
     tStart: 0, tEnd: 50,
     samples: [{ t: 0, p: [1, 0, 0], q: IDQ }, { t: 50, p: [2, 0, 0], q: IDQ }],
   });
   const seg2 = relTopic({
-    ref: "tug", tgt: "visitor", name: "/mviz/objects/visitor/position/2",
+    ref: "tug", tgt: "visitor", name: "/mviz/objects/visitor/tf/2",
     tStart: 60, tEnd: 100,
     samples: [{ t: 60, p: [0, 1, 0], q: IDQ }, { t: 100, p: [0, 2, 0], q: IDQ }],
   });
@@ -698,6 +698,94 @@ test("an out-of-window edge never overrides an available absolute attitude", () 
   const inWin = tree.sample("craft", 5);
   nearVec(inWin.position, [5, 5, 5]);
   nearQuat(inWin.orientation, qz(30));
+});
+
+// ---- sub-TF frames: nodes with no object of their own -----------------------
+
+test("sub-TF frame resolves through the graph (relative to its owner)", () => {
+  // vehicle at origin (absolute), heatshield relative to vehicle, temp_sensor
+  // a SUB-TF frame relative to the heatshield — connected via the topics list
+  const shieldTopic = relTopic({
+    ref: "vehicle", tgt: "heatshield", name: "/mviz/tf/heatshield",
+    samples: [{ t: 0, p: [0, 0, 2] }],
+  });
+  const sensorTopic = relTopic({
+    ref: "heatshield", tgt: "temp_sensor", name: "/mviz/tf/temp_sensor",
+    samples: [{ t: 0, p: [0.5, 0, 0] }],
+  });
+  const shield = part("heatshield", {
+    born: 0, died: null,
+    topics: [shieldTopic, sensorTopic],
+  });
+  shield.sub_tfs = [{ path: "/mviz/tf/temp_sensor", name: "temp_sensor" }];
+  const vehicle = part("vehicle", { born: 0, died: null, topics: [] });
+  const tree = buildTFTree(
+    makeRec([vehicle, shield]),
+    absPose({ vehicle: { position: [100, 0, 0], orientation: QUAT_IDENTITY } }),
+  );
+  // the frame is a graph node even though it is not an object
+  assert.ok(tree.nodes.get("temp_sensor"), "sub-TF frame registered as a node");
+  assert.equal(tree.nodes.get("temp_sensor").isSubTf, true);
+  assert.equal(tree.nodes.get("temp_sensor").ownerPartId, "heatshield");
+  const pose = tree.sample("temp_sensor", 10);
+  assert.ok(pose, "sub-TF frame pose resolves");
+  nearVec(pose.position, [100.5, 0, 2]); // vehicle + shield offset + sensor offset
+});
+
+test("sub-TF frame lifetime comes from its topic window", () => {
+  const sensorTopic = relTopic({
+    ref: "vehicle", tgt: "temp_sensor", name: "/mviz/tf/temp_sensor",
+    samples: [{ t: 5, p: [1, 0, 0] }], tStart: 5, tEnd: 50,
+  });
+  const vehicle = part("vehicle", {
+    born: 0, died: null,
+    topics: [sensorTopic],
+    });
+  vehicle.sub_tfs = [{ path: "/mviz/tf/temp_sensor", name: "temp_sensor" }];
+  const tree = buildTFTree(
+    makeRec([vehicle]),
+    absPose({ vehicle: { position: [0, 0, 0], orientation: QUAT_IDENTITY } }),
+  );
+  const node = tree.nodes.get("temp_sensor");
+  assert.equal(node.born, 5);
+  assert.equal(node.died, 50);
+  // outside the window the pose freezes at the window bounds (node clamping)
+  assert.ok(tree.sample("temp_sensor", 100), "after the window: frozen, not null");
+});
+
+test("segmented sub-TF frame spans all segment windows", () => {
+  const seg1 = relTopic({
+    ref: "vehicle", tgt: "boom", name: "/mviz/tf/boom",
+    samples: [{ t: 0, p: [1, 0, 0] }], tStart: 0, tEnd: 40,
+  });
+  const seg2 = relTopic({
+    ref: "vehicle", tgt: "boom", name: "/mviz/tf/boom/2",
+    samples: [{ t: 50, p: [2, 0, 0] }], tStart: 50, tEnd: 90,
+  });
+  const vehicle = part("vehicle", { born: 0, died: null, topics: [seg1, seg2] });
+  vehicle.sub_tfs = [
+    { path: "/mviz/tf/boom", name: "boom" },
+    { path: "/mviz/tf/boom/2", name: "boom" },
+  ];
+  const tree = buildTFTree(
+    makeRec([vehicle]),
+    absPose({ vehicle: { position: [0, 0, 0], orientation: QUAT_IDENTITY } }),
+  );
+  const node = tree.nodes.get("boom");
+  assert.equal(node.born, 0);
+  assert.equal(node.died, 90);
+});
+
+test("sub-TF frame never shadows an object id", () => {
+  const sensorTopic = relTopic({
+    ref: "vehicle", tgt: "vehicle", name: "/mviz/tf/vehicle",
+    samples: [{ t: 0, p: [1, 0, 0] }],
+  });
+  const vehicle = part("vehicle", { born: 0, died: null, topics: [sensorTopic] });
+  vehicle.sub_tfs = [{ path: "/mviz/tf/vehicle", name: "vehicle" }];
+  const tree = buildTFTree(makeRec([vehicle]), absPose({}));
+  assert.equal(tree.nodes.get("vehicle").isSubTf, undefined,
+    "object node wins over a colliding sub-TF name");
 });
 
 console.log(`all ${count} tf_tree tests passed`);

@@ -1,4 +1,4 @@
-import { state, MODEL_SCALE, TERRAIN_URL, partColor, partDisplayColor, enuAxes, cssVar, findTopic, showHint, globePanes, positionSegments, positionSegmentAt, positionRange, hasPosition, segmentTopic, findPart, sampleIndexAt, partAbsoluteQuat, eventKey, visibleEvents, saveLabelOff, partIdleAt } from '../../state.js';
+import { state, MODEL_SCALE, TERRAIN_URL, partColor, partDisplayColor, enuAxes, cssVar, findTopic, showHint, globePanes, positionSegments, positionSegmentAt, positionRange, hasPosition, segmentTopic, findPart, sampleIndexAt, partAbsoluteQuat, ephemerisQuatAt, subTfFrames, findSubTfFrame, subTfSegmentAt, eventKey, visibleEvents, saveLabelOff, partIdleAt } from '../../state.js';
 import { arrowPath, diamondPoints, arrangeLabels, boxEdgeAnchor, labelBoxPoints, darkenColor, LABEL_SLANT } from '../../labelarrow.js';
 import { buildTFTree } from './tf_tree.js';
 import { applyEntityVisibility, setHoverPart, wireHover, selectionPoints, avgOf, anchorPos, followNow } from '../../selection.js';
@@ -148,6 +148,25 @@ function updateLabelOverlay(pane) {
         title: `${part.label || part.id} — drag to move the label, double-click to reset`,
       });
     }
+    // sub-TF frame tags: small name labels at each frame's origin, hidden
+    // with the owner (idle / not visible / outside its lifetime)
+    const tNow = Cesium.JulianDate.secondsDifference(now, state.epoch);
+    for (const part of state.rec.parts) {
+      if (part.id === "earth") continue;
+      if (!(state.partVis[part.id] ?? true)) continue;
+      if (partIdleAt(part, state.currentT)) continue;
+      if (tNow < part.born) continue;
+      if (part.died != null && tNow > part.died) continue;
+      for (const frame of subTfFrames(part)) {
+        const fpos = subTfCartesian(pane, frame, tNow);
+        if (!fpos) continue;
+        items.push({
+          key: `subtf:${part.id}:${frame.name}`, kind: "part", text: frame.name,
+          pos: fpos, color: partColor(part.id),
+          title: `${frame.name} — sub-TF frame of ${part.label || part.id} (drag to move the label, double-click to reset)`,
+        });
+      }
+    }
   }
   // located events picked in the event tree (colors = timebar kind colors);
   // the tree lists located events only, and the loop guards anyway
@@ -263,6 +282,42 @@ function tfCartesian(v) { return new Cesium.Cartesian3(v[0], v[1], v[2]); }
 // relative transform); null when the graph cannot resolve it.
 function tfGraphCartesian(pane, partId, t) {
   const pose = pane.tfModel?.hasRelative ? pane.tfModel.sample(partId, t) : null;
+  return pose?.position ? tfCartesian(pose.position) : null;
+}
+
+// Absolute pose of ANY frame — an object id or a sub-TF frame name — for the
+// TF graph's absolutePose callback. Objects use their intrinsic ephemeris
+// segments; sub-TF frames sample their own generated ephemeris topic
+// (relative frames return null here and resolve through the graph instead).
+function framePoseAt(id, t) {
+  if (findPart(id)) return absolutePoseAt(id, t);
+  const frame = findSubTfFrame(state.rec, id);
+  if (!frame) return null;
+  const seg = subTfSegmentAt(frame, t);
+  if (!seg || seg.kind !== "ephemeris") return null;
+  const topic = seg.topic;
+  if (!topic?.series?.t?.length) return null;
+  const i = positionIndexAt(topic, t);
+  if (i < 0) return null;
+  const c = positionCartesian(topic, i);
+  const q = ephemerisQuatAt(topic, t);
+  return {
+    position: [c.x, c.y, c.z],
+    orientation: q ? [q.w, q.x, q.y, q.z] : null,
+  };
+}
+
+// ECEF position of a sub-TF frame at time t: ephemeris segments sample their
+// own series (with per-sample frame conversion); relative segments compose
+// through the pane's TF graph. Null when unresolvable.
+function subTfCartesian(pane, frame, t) {
+  const seg = subTfSegmentAt(frame, t);
+  if (!seg) return null;
+  if (seg.kind === "ephemeris") {
+    const i = positionIndexAt(seg.topic, t);
+    return i < 0 ? null : positionCartesian(seg.topic, i);
+  }
+  const pose = pane.tfModel?.hasRelative ? pane.tfModel.sample(frame.name, t) : null;
   return pose?.position ? tfCartesian(pose.position) : null;
 }
 function tfQuaternion(q) { // [w,x,y,z] row -> Cesium.Quaternion (x,y,z,w)
@@ -564,7 +619,7 @@ function initGlobeView(container, pane) {
   pane.byPart = {};
   // Built before entities so model orientation and relative-object positioning
   // use exactly the same graph; absolutePoseAt reads series directly, not pane order.
-  pane.tfModel = buildTFTree(state.rec, absolutePoseAt);
+  pane.tfModel = buildTFTree(state.rec, framePoseAt);
   for (const part of state.rec.parts) {
     if (part.id === "earth") continue; // Earth is the globe itself
     // Position segments: the kind / reference frame may change mid-recording.
@@ -624,7 +679,7 @@ function initGlobeView(container, pane) {
     });
 
     // ---- 3D model from the object's Marker geometry (schema 3.0) ----
-    // Position = the object's position topic (generated /mviz/position/<id>,
+    // Position = the object's main-TF topic (generated /mviz/tf/<id>,
     // served from the /mviz/objects snapshots). Orientation = the intrinsic
     // snapshot attitude (EphemerisSample.orientation, absolute ECEF), so the
     // model really pitches/turns with the data.
@@ -649,6 +704,40 @@ function initGlobeView(container, pane) {
 
     marker._isMarker = true;
     pane.byPart[part.id] = [track, marker, ...modelEnts, ...pts].filter(Boolean);
+    applyEntityVisibility(pane, part.id);
+  }
+
+  // ---- sub-TF frame markers (frames with no object of their own) ----
+  // Small point markers at each frame's origin, resolved through the TF
+  // graph (relative frames) or their own ephemeris series (absolute frames).
+  // Registered under the OWNER's byPart key so they inherit its visibility:
+  // hidden while the owner is idle (per-tick refreshIdleVisibility), toggled
+  // off with it, and gone outside the owner's born/died lifetime (the
+  // CallbackProperty returns undefined there, so Cesium draws nothing).
+  for (const part of state.rec.parts) {
+    if (part.id === "earth") continue;
+    const frames = subTfFrames(part);
+    if (!frames.length) continue;
+    if (!pane.byPart[part.id]) pane.byPart[part.id] = [];
+    const fcolor = Cesium.Color.fromCssColorString(partColor(part.id));
+    for (const frame of frames) {
+      const posProp = new Cesium.CallbackProperty((time) => {
+        const tt = Cesium.JulianDate.secondsDifference(time, state.epoch);
+        if (tt < part.born) return undefined;
+        if (part.died != null && tt > part.died) return undefined;
+        return subTfCartesian(pane, frame, tt) || undefined;
+      }, false);
+      const ent = viewer.entities.add({
+        position: posProp,
+        point: {
+          pixelSize: 6, color: fcolor.withAlpha(0.85),
+          outlineColor: Cesium.Color.WHITE.withAlpha(0.7), outlineWidth: 1,
+        },
+      });
+      ent._isSubTf = true;
+      ent._subTfName = frame.name;
+      pane.byPart[part.id].push(ent);
+    }
     applyEntityVisibility(pane, part.id);
   }
 

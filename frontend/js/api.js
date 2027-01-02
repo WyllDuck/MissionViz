@@ -31,22 +31,23 @@ let watchPageHideWired = false;
 //   topic.name       = FULL PATH (unique identity within the object; keys)
 //   topic.label      = display name (rendered in rows/legends/titles)
 //   topic.path       = full path (API fetches)
-// The intrinsic position topics (module-generated stored topics under
-// /mviz/position/<id>[/n], linked from the object via PositionRef records)
-// come FIRST so positionTopic() prefers them over any connected ephemeris
-// topic. An object whose position
-// kind / reference frame changes mid-recording has one intrinsic topic per
-// segment (objects[].position_segments); single-segment objects keep exactly
-// the previous single-topic shape.
+// The intrinsic main-TF topics (module-generated stored topics under
+// /mviz/tf/<id>[/n], linked from the object via TFRef records) come FIRST so
+// positionTopic() prefers them over any connected ephemeris topic. An object
+// whose position kind / reference frame changes mid-recording has one
+// intrinsic topic per segment (objects[].tf_segments); single-segment objects
+// keep exactly the previous single-topic shape. Sub-TF frames (generated
+// topics /mviz/tf/<name> with no object of their own) arrive as ordinary
+// connected topics and are listed in part.sub_tfs for globe drawing.
 export function adaptCatalog(cat) {
   const byPath = new Map((cat.topics || []).map((t) => [t.path, t]));
   const parts = (cat.objects || []).map((o) => {
     const topics = [];
-    const segs = Array.isArray(o.position_segments) ? o.position_segments : [];
+    const segs = Array.isArray(o.tf_segments) ? o.tf_segments : [];
     if (segs.length) {
       for (const s of segs) {
         topics.push({
-          name: s.topic, label: s.label || "position", path: s.topic,
+          name: s.topic, label: s.label || "main tf", path: s.topic,
           type: s.kind,
           ros_type: s.kind === "ephemeris"
             ? "missionviz_msgs/EphemerisSample" : "missionviz_msgs/RelativeState",
@@ -55,15 +56,15 @@ export function adaptCatalog(cat) {
           const: false, interp: "", max_points: 0, intrinsic: true,
         });
       }
-    } else if (o.position_topic) {
+    } else if (o.tf_topic) {
       topics.push({
-        name: o.position_topic, label: "position", path: o.position_topic,
-        type: o.position_type,
-        ros_type: o.position_type === "ephemeris"
+        name: o.tf_topic, label: "main tf", path: o.tf_topic,
+        type: o.tf_type,
+        ros_type: o.tf_type === "ephemeris"
           ? "missionviz_msgs/EphemerisSample" : "missionviz_msgs/RelativeState",
         units: "", frame: "",
-        t_start: o.position_t_start ?? o.born,
-        t_end: o.position_t_end ?? o.died ?? cat.duration_s,
+        t_start: o.tf_t_start ?? o.born,
+        t_end: o.tf_t_end ?? o.died ?? cat.duration_s,
         const: false, interp: "", max_points: 0, intrinsic: true,
       });
     }
@@ -75,11 +76,12 @@ export function adaptCatalog(cat) {
     return {
       id: o.id, label: o.label, parent: o.parent, born: o.born, died: o.died,
       state: o.state, abstract: !!o.abstract, geometry: o.geometry || null,
-      positionTopic: o.position_topic || null, connections: o.connections || null,
-      position_type: o.position_type ?? null,
-      position_t_start: o.position_t_start ?? null,
-      position_t_end: o.position_t_end ?? null,
-      position_segments: segs,
+      tfTopic: o.tf_topic || null, connections: o.connections || null,
+      tf_type: o.tf_type ?? null,
+      tf_t_start: o.tf_t_start ?? null,
+      tf_t_end: o.tf_t_end ?? null,
+      tf_segments: segs,
+      sub_tfs: Array.isArray(o.sub_tfs) ? o.sub_tfs : null,
       idle: o.idle || null,   // [[t1, t2], ...] idle periods (alive, not drawn)
       topics,
     };

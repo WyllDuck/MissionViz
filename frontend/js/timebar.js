@@ -1219,7 +1219,7 @@ function renderPartProps(el, partId) {
     propRow("state", part.state || (part.died == null ? "active" : "deactivated")) +
     propRow("abstract", part.abstract ? "yes (no position, not drawn on the map)" : "no") +
     propRow("born / died", `T+${part.born}s / ${part.died == null ? "—" : "T+" + part.died + "s"}`) +
-    propRow("position", part.positionTopic ? `${part.positionTopic} (${part.topics[0]?.type || ""})` : "—") +
+    propRow("main TF", part.tfTopic ? `${part.tfTopic} (${part.topics[0]?.type || ""})` : "—") +
     propRow("geometry", geomText) +
     propRow("connected topics", part.topics.filter((t) => !t.intrinsic).length) +
     `<div class="prop-row"><span class="k">color</span><input type="color" id="prop-color" value="${partColor(partId)}"></div>` +

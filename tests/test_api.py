@@ -117,8 +117,8 @@ def test_catalog_structure():
     for t in d["topics"]:
         assert "series" not in t  # catalog carries typed topics but NO series
         if t.get("generated"):
-            # system-generated position topics live under /mviz/position/
-            assert t["path"].startswith("/mviz/position/")
+            # system-generated position topics live under /mviz/tf/
+            assert t["path"].startswith("/mviz/tf/")
         else:
             assert not t["path"].startswith("/mviz/")  # user topics stay outside
         assert t["ros_type"] in ("geometry_msgs/QuaternionStamped",
@@ -133,24 +133,24 @@ def test_catalog_structure():
     # every positioned object links to its generated position topic(s)
     for o in d["objects"]:
         if o["abstract"]:
-            assert o["position_topic"] is None and o["position_type"] is None
+            assert o["tf_topic"] is None and o["tf_type"] is None
         else:
-            assert o["position_topic"] == f"/mviz/position/{o['id']}"
-            assert o["position_type"] in ("ephemeris", "relative_state")
-            assert o["position_refs"]["topics"][0] == o["position_topic"]
+            assert o["tf_topic"] == f"/mviz/tf/{o['id']}"
+            assert o["tf_type"] in ("ephemeris", "relative_state")
+            assert o["tf_refs"]["topics"][0] == o["tf_topic"]
     veh = objs["vehicle"]
-    assert veh["parent"] is None and veh["position_type"] == "ephemeris"
+    assert veh["parent"] is None and veh["tf_type"] == "ephemeris"
     assert veh["geometry"]["type_name"] == "cylinder" and veh["geometry"]["scale"] == [5.0, 5.0, 20.0]
     assert {"/status/vehicle/alt", "/status/vehicle/speed", "/propulsion/vehicle/thrust",
             "/aero/vehicle/Cd", "/aero/vehicle/Cm", "/ephemeris/vehicle",
             "/telecom/link_quality", "/electrical/battery_voltage"} <= set(veh["topics"])
     # relative-position objects: bay and antenna (object tree != TF tree)
     bay = objs["electronics_bay"]
-    assert bay["parent"] == "vehicle" and bay["position_type"] == "relative_state"
+    assert bay["parent"] == "vehicle" and bay["tf_type"] == "relative_state"
     assert {"/electrical/electronics_bay/power_consumption", "/status/electronics_bay/status",
             "/electrical/battery_voltage"} <= set(bay["topics"])
     antenna = objs["antenna"]
-    assert antenna["parent"] == "electronics_bay" and antenna["position_type"] == "relative_state"
+    assert antenna["parent"] == "electronics_bay" and antenna["tf_type"] == "relative_state"
     # earth environment topics
     earth = objs["earth"]
     assert {"/environment/rotation/angle_deg", "/environment/sun/elevation_deg",
@@ -205,7 +205,7 @@ def test_catalog_structure():
     # kick stage is its own object
     kick = objs["kick_stage"]
     assert kick["born"] == 460.0 and kick["parent"] == "vehicle"
-    assert kick["position_type"] == "ephemeris"
+    assert kick["tf_type"] == "ephemeris"
 
 
 def test_time_varying_subscriptions_in_demo():
@@ -293,8 +293,8 @@ def test_index_served():
 
 def test_generated_position_window_binary():
     # each positioned object's position is served from its generated stored
-    # topic /mviz/position/<id> through the normal topics endpoint
-    h, cols = get_window("mviz/position/vehicle")
+    # topic /mviz/tf/<id> through the normal topics endpoint
+    h, cols = get_window("mviz/tf/vehicle")
     assert h["ros_type"] == "missionviz_msgs/EphemerisSample" and h["encoding"] == "bin"
     t = cols["t"]
     assert h["count"] == len(t) == 6001  # deterministic 1 Hz snapshot grid over 6000 s
@@ -308,14 +308,14 @@ def test_generated_position_window_binary():
     assert np.allclose(np.linalg.norm(q, axis=1), 1.0, atol=1e-6)  # unit quaternions
     assert not np.allclose(q[0], [1.0, 0.0, 0.0, 0.0])  # real attitude, not identity
     # decimation: max_points caps the served count
-    h2, cols2 = get_window("mviz/position/vehicle", max_points=500)
+    h2, cols2 = get_window("mviz/tf/vehicle", max_points=500)
     assert h2["count"] == len(cols2["t"]) == 500
     # time window: only samples inside [t0, t1]
-    h3, cols3 = get_window("mviz/position/vehicle", t0=100.0, t1=200.0)
+    h3, cols3 = get_window("mviz/tf/vehicle", t0=100.0, t1=200.0)
     assert len(cols3["t"]) == 101
     assert cols3["t"].min() >= 100.0 and cols3["t"].max() <= 200.0
     # ETag / immutable caching headers are set
-    r = client.get("/api/topics/mviz/position/vehicle", params={"max_points": 100})
+    r = client.get("/api/topics/mviz/tf/vehicle", params={"max_points": 100})
     assert r.headers.get("etag") and "immutable" in r.headers.get("cache-control", "")
 
 
@@ -328,7 +328,7 @@ def test_ephemeris_data_topic_attitude():
     q = np.stack([cols["qw"], cols["qx"], cols["qy"], cols["qz"]], axis=1)
     assert np.allclose(np.linalg.norm(q, axis=1), 1.0, atol=1e-6)
     # generated-position and data-topic attitude agree at t=0
-    _, vcols = get_window("mviz/position/vehicle", t0=0.0, t1=0.0)
+    _, vcols = get_window("mviz/tf/vehicle", t0=0.0, t1=0.0)
     assert cols["qw"][0] == pytest.approx(vcols["qw"][0], abs=1e-6)
     assert cols["qz"][0] == pytest.approx(vcols["qz"][0], abs=1e-6)
 
@@ -366,7 +366,7 @@ def test_scalar_step_and_const_topics():
 def test_satellite_orbit_and_snapshot_grid():
     # generated position topic: deterministic 1 Hz position grid from T+0
     # (the satellite rides onboard before the T+520 separation)
-    h, cols = get_window("mviz/position/satellite", max_points=24000)
+    h, cols = get_window("mviz/tf/satellite", max_points=24000)
     t = cols["t"]
     assert h["count"] == len(t) == 6001
     assert np.diff(t).max() <= 1.0 + 1e-9
@@ -392,8 +392,8 @@ def test_topic_lifetimes_and_kick_stage():
     objs = {o["id"]: o for o in d["objects"]}
     # booster position topic lifetime ends at its death
     booster = objs["booster"]
-    assert booster["position_t_end"] == booster["died"] == 481.0
-    _, cols = get_window("mviz/position/booster")
+    assert booster["tf_t_end"] == booster["died"] == 481.0
+    _, cols = get_window("mviz/tf/booster")
     assert cols["t"].max() <= booster["died"] + 1e-6
 
 
@@ -404,38 +404,38 @@ def test_unknown_topic_404():
     r = client.get("/api/topics/status/no_such/topic")
     assert r.status_code == 404
     # unknown generated position path also 404s
-    r = client.get("/api/topics/mviz/position/no_such_object")
+    r = client.get("/api/topics/mviz/tf/no_such_object")
     assert r.status_code == 404
 
 
 def test_window_clamping_and_decimation_edges():
     # t0/t1 are clamped into [0, duration]
-    h, cols = get_window("mviz/position/vehicle", t0=-50.0, t1=1e9)
+    h, cols = get_window("mviz/tf/vehicle", t0=-50.0, t1=1e9)
     assert cols["t"].min() >= 0.0 and cols["t"].max() <= 6000.0 + 1e-6
     # max_points=1 edge -> exactly one sample
-    h1, cols1 = get_window("mviz/position/vehicle", max_points=1)
+    h1, cols1 = get_window("mviz/tf/vehicle", max_points=1)
     assert h1["count"] == len(cols1["t"]) == 1
     # max_points above the sample count -> everything, no error
     h2, cols2 = get_window("status/vehicle/speed", max_points=10**9)
     assert h2["count"] == len(cols2["t"]) == 12001  # 0.5 s grid over 6000 s
-    # a window inside a dead object's lifetime past its position_t_end is empty, not an error
-    h3, cols3 = get_window("mviz/position/booster", t0=600.0, t1=700.0)
+    # a window inside a dead object's lifetime past its tf_t_end is empty, not an error
+    h3, cols3 = get_window("mviz/tf/booster", t0=600.0, t1=700.0)
     assert h3["count"] == 0
     # window starting exactly at an object's born includes that sample
-    h4, cols4 = get_window("mviz/position/kick_stage", t0=460.0, t1=461.0)
+    h4, cols4 = get_window("mviz/tf/kick_stage", t0=460.0, t1=461.0)
     assert cols4["t"].min() == 460.0
 
 
 def test_etag_revalidation_304():
-    r = client.get("/api/topics/mviz/position/vehicle", params={"max_points": 100})
+    r = client.get("/api/topics/mviz/tf/vehicle", params={"max_points": 100})
     etag = r.headers["etag"]
     assert etag
-    r2 = client.get("/api/topics/mviz/position/vehicle", params={"max_points": 100},
+    r2 = client.get("/api/topics/mviz/tf/vehicle", params={"max_points": 100},
                     headers={"If-None-Match": etag})
     assert r2.status_code == 304
     assert r2.headers["etag"] == etag
     # a different window has a different etag and still returns 200
-    r3 = client.get("/api/topics/mviz/position/vehicle", params={"max_points": 200})
+    r3 = client.get("/api/topics/mviz/tf/vehicle", params={"max_points": 200})
     assert r3.status_code == 200 and r3.headers["etag"] != etag
 
 
@@ -469,7 +469,7 @@ def test_text_and_event_envelopes():
 def _mini_rec(name="mini", extra_topic=False, duration=10.0):
     """A minimal valid schema-3.0 recording dict (flat topics + one positioned
     object), built through the model API (which derives the generated
-    /mviz/position/v topic + PositionRef link at to_dict() time)."""
+    /mviz/tf/v topic + TFRef link at to_dict() time)."""
     rec = Recording(name, EPOCH, duration)
     rec.add_event(Event(1.0, "test-event", "imported"))
     rec.add_segment(Segment("burn", 0.0, duration))
@@ -555,7 +555,7 @@ def test_upload_bag_roundtrip(tmp_path):
         assert r.status_code == 200 and r.json()["name"] == "mini"
         assert client.get("/api/meta").json()["name"] == "mini"
         # the uploaded object's generated position topic is served
-        h, cols = get_window("mviz/position/v")
+        h, cols = get_window("mviz/tf/v")
         assert h["ros_type"] == "missionviz_msgs/EphemerisSample"
         assert list(cols["z"]) == [0.0, 100.0]
         h, cols = get_window("status/v/alt")
@@ -587,7 +587,7 @@ from rosbags.rosbag1 import Reader  # noqa: E402
 from missionviz.translator import Rosbag  # noqa: E402
 from missionviz_msgs import get_typestore  # noqa: E402
 from missionviz_msgs.bagio import (META_TOPIC, OBJECTS_TOPIC,  # noqa: E402
-                                   connections_topic, position_link_topic)
+                                   connections_topic, tf_link_topic)
 from missionviz.translator import meta_fields, object_fields  # noqa: E402
 from missionviz_msgs.types import epoch_to_ns  # noqa: E402
 
@@ -603,7 +603,7 @@ def test_rosbag_builder_append_roundtrip(tmp_path):
             {"path": "/status/v/label", "name": "label", "type": "text", "units": "",
              "frame": "", "t_start": 0.0, "t_end": 0.0},
             # generated position topic, declared in meta like any topic
-            {"path": "/mviz/position/v", "name": "position", "type": "ephemeris",
+            {"path": "/mviz/tf/v", "name": "position", "type": "ephemeris",
              "units": "m,m/s,m/s^2", "frame": "ECEF", "t_start": 0.0, "t_end": 0.0,
              "const": False, "interp": "", "max_points": 0, "generated": True},
         ],
@@ -614,7 +614,7 @@ def test_rosbag_builder_append_roundtrip(tmp_path):
                 "geometry": {"type": "cube", "scale": [1.0, 1.0, 2.0]},
             }],
             "connections": {"t": [0.0], "topics": [["/status/v/speed", "/status/v/label"]]},
-            "position_refs": {"t": [0.0], "topics": ["/mviz/position/v"]},
+            "tf_refs": {"t": [0.0], "topics": ["/mviz/tf/v"]},
         }],
     }
     with Rosbag(bag_path, epoch=EPOCH) as bag:
@@ -632,20 +632,20 @@ def test_rosbag_builder_append_roundtrip(tmp_path):
                                fields={"topics": list(paths)})
         bag.append_series("/status/v/speed", "std_msgs/Float64", t=[0.0, 0.5, 1.0], v=[1.0, 2.0, 3.0])
         bag.append("/status/v/label", 0.0, msg_type="std_msgs/String", fields={"data": "hello"})
-        # generated position topic + the object's PositionRef link record
-        bag.append_series("/mviz/position/v", "missionviz_msgs/EphemerisSample",
+        # generated position topic + the object's TFRef link record
+        bag.append_series("/mviz/tf/v", "missionviz_msgs/EphemerisSample",
                           t=[0.0], position=[[6.4e6, 0.0, 0.0]],
                           frame=1, frame_id="ecef", object_id="v")
-        bag.append(position_link_topic("v"), 0.0,
-                   msg_type="missionviz_msgs/PositionRef",
-                   fields={"topic": "/mviz/position/v"})
+        bag.append(tf_link_topic("v"), 0.0,
+                   msg_type="missionviz_msgs/TFRef",
+                   fields={"topic": "/mviz/tf/v"})
     # atomic publish: bag exists, no leftover tmp
     assert bag_path.exists() and not Path(str(bag_path) + ".tmp").exists()
     ts = get_typestore()
     with Reader(bag_path) as r:
         conns = {c.topic: c for c in r.connections}
         assert set(conns) == {META_TOPIC, OBJECTS_TOPIC, connections_topic("v"),
-                              position_link_topic("v"), "/mviz/position/v",
+                              tf_link_topic("v"), "/mviz/tf/v",
                               "/status/v/speed", "/status/v/label"}
         # latched meta with the flat topic catalog
         meta = ts.deserialize_ros1(next(iter(r.messages(connections=[conns[META_TOPIC]])))[2],
@@ -653,7 +653,7 @@ def test_rosbag_builder_append_roundtrip(tmp_path):
         assert meta.name == "built" and meta.epoch == EPOCH and meta.duration_s == 10.0
         assert [(t.topic, t.ros_type) for t in meta.topics] == [
             ("/status/v/speed", "std_msgs/Float64"), ("/status/v/label", "std_msgs/String"),
-            ("/mviz/position/v", "missionviz_msgs/EphemerisSample")]
+            ("/mviz/tf/v", "missionviz_msgs/EphemerisSample")]
         # object snapshot on /mviz/objects
         raw_obj = next(iter(r.messages(connections=[conns[OBJECTS_TOPIC]])))[2]
         obj_msg = ts.deserialize_ros1(raw_obj, conns[OBJECTS_TOPIC].msgtype)
@@ -680,11 +680,11 @@ def test_rosbag_builder_append_roundtrip(tmp_path):
         assert rec_built.catalog["schema_version"] == "3.0-bag"
         assert rec_built.catalog["parse_errors"] == []
         assert [t["path"] for t in rec_built.catalog["topics"]] == [
-            "/status/v/speed", "/status/v/label", "/mviz/position/v"]
+            "/status/v/speed", "/status/v/label", "/mviz/tf/v"]
         assert rec_built.catalog["objects"][0]["topics"] == ["/status/v/speed", "/status/v/label"]
-        assert rec_built.catalog["objects"][0]["position_topic"] == "/mviz/position/v"
-        assert rec_built.catalog["objects"][0]["position_refs"] == {
-            "t": [0.0], "topics": ["/mviz/position/v"]}
+        assert rec_built.catalog["objects"][0]["tf_topic"] == "/mviz/tf/v"
+        assert rec_built.catalog["objects"][0]["tf_refs"] == {
+            "t": [0.0], "topics": ["/mviz/tf/v"]}
     finally:
         rec_built.close()
     # write_bag (dict API) is built on the same builder
@@ -783,39 +783,39 @@ def test_position_kind_switching_endpoints(tmp_path):
         cat = get_catalog()
         assert cat["parse_errors"] == []
         vv = next(o for o in cat["objects"] if o["id"] == "visiting_vehicle")
-        segs = vv["position_segments"]
+        segs = vv["tf_segments"]
         assert [s["kind"] for s in segs] == [
             "ephemeris", "relative_state", "relative_state", "ephemeris"]
         assert [s["topic"] for s in segs] == [
-            "/mviz/position/visiting_vehicle",
-            "/mviz/position/visiting_vehicle/2",
-            "/mviz/position/visiting_vehicle/3",
-            "/mviz/position/visiting_vehicle/4",
+            "/mviz/tf/visiting_vehicle",
+            "/mviz/tf/visiting_vehicle/2",
+            "/mviz/tf/visiting_vehicle/3",
+            "/mviz/tf/visiting_vehicle/4",
         ]
         assert segs[1]["reference_id"] == "station"
         assert segs[2]["reference_id"] == "tug"
         assert (segs[1]["t0"], segs[1]["t1"]) == (40.0, 60.0)
         # single-value fields still describe the first segment
-        assert vv["position_type"] == "ephemeris"
-        assert vv["position_topic"] == "/mviz/position/visiting_vehicle"
+        assert vv["tf_type"] == "ephemeris"
+        assert vv["tf_topic"] == "/mviz/tf/visiting_vehicle"
         # the object links to one generated topic per segment, at segment starts
-        assert vv["position_refs"] == {
+        assert vv["tf_refs"] == {
             "t": [0.0, 40.0, 70.0, 90.0],
-            "topics": ["/mviz/position/visiting_vehicle",
-                       "/mviz/position/visiting_vehicle/2",
-                       "/mviz/position/visiting_vehicle/3",
-                       "/mviz/position/visiting_vehicle/4"],
+            "topics": ["/mviz/tf/visiting_vehicle",
+                       "/mviz/tf/visiting_vehicle/2",
+                       "/mviz/tf/visiting_vehicle/3",
+                       "/mviz/tf/visiting_vehicle/4"],
         }
         # every segment topic is served with its own message type
-        d, cols = get_window("mviz/position/visiting_vehicle", t0=0.0, t1=100.0)
+        d, cols = get_window("mviz/tf/visiting_vehicle", t0=0.0, t1=100.0)
         assert d["ros_type"] == "missionviz_msgs/EphemerisSample"
         assert list(cols["x"]) == [6.5e6]
-        d, _ = get_window("mviz/position/visiting_vehicle/2", t0=0.0, t1=100.0)
+        d, _ = get_window("mviz/tf/visiting_vehicle/2", t0=0.0, t1=100.0)
         assert d["ros_type"] == "missionviz_msgs/RelativeState"
         assert d["string_columns"]["reference_id"] == ["station", "station"]
-        d, _ = get_window("mviz/position/visiting_vehicle/3", t0=0.0, t1=100.0)
+        d, _ = get_window("mviz/tf/visiting_vehicle/3", t0=0.0, t1=100.0)
         assert d["ros_type"] == "missionviz_msgs/RelativeState"
         assert d["string_columns"]["reference_id"] == ["tug"]
-        d, cols = get_window("mviz/position/visiting_vehicle/4", t0=0.0, t1=100.0)
+        d, cols = get_window("mviz/tf/visiting_vehicle/4", t0=0.0, t1=100.0)
         assert d["ros_type"] == "missionviz_msgs/EphemerisSample"
         assert list(cols["x"]) == [6.6e6]

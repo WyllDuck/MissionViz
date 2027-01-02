@@ -275,7 +275,7 @@ def test_console_tab_and_object_catalog_contract():
     api = read(JS / "api.js")
     assert "export function adaptCatalog" in api
     assert "(cat.objects || [])" in api
-    assert "intrinsic: true" in api and "position_topic" in api
+    assert "intrinsic: true" in api and "tf_topic" in api
     assert "name: t.path, label: t.name || t.path" in api
 
     # timeline topic rows show the display label; intrinsic position rows carry
@@ -516,14 +516,16 @@ def test_trajectory_tf_feature():
     # Position segments (kind/reference may change mid-recording) are walked
     # one by one: ephemeris segments from their own series, relative segments
     # through the TF graph.
-    for hook in ["buildTFTree(state.rec, absolutePoseAt)", "pane.tfModel",
+    for hook in ["buildTFTree(state.rec, framePoseAt)", "pane.tfModel",
                  "function tfCartesian", "function tfQuaternion", "function tfGraphCartesian",
+                 "function framePoseAt", "function subTfCartesian",
                  "positionSegments(part)", "for (const seg of segs)",
-                 "tfGraphCartesian(pane, part.id, tk)"]:
+                 "tfGraphCartesian(pane, part.id, tk)", "subTfFrames(part)",
+                 "ent._isSubTf = true"]:
         assert hook in view, f"view3d.js missing functional TF hook {hook}"
     tree = read(JS / "plotting_tools" / "mapview" / "tf_tree.js")
     for hook in ["export function buildTFTree", "export function quatSlerp", "function edgeActive",
-                 "function linkPositions"]:
+                 "function linkPositions", "isSubTf: true"]:
         assert hook in tree, f"tf_tree.js missing {hook}"
     # event payloads (payload_json / frame_edges_killed) were removed from the
     # format: no kill-time plumbing may remain in the TF graph
@@ -665,7 +667,7 @@ def test_missionviz_msgs_package():
     assert (pkg / "package.xml").exists()
     bagio = read(pkg / "bagio.py")
     assert "def write_bag" not in bagio  # writer moved to the missionviz module
-    for hook in ["OBJECTS_TOPIC", "def connections_topic", "def position_topic"]:
+    for hook in ["OBJECTS_TOPIC", "def connections_topic", "def tf_topic"]:
         assert hook in bagio, f"bagio.py missing {hook}"
     # the rosbag-writing code lives in the missionviz module's translator/
     tr = ROOT / "generator" / "missionviz" / "translator"

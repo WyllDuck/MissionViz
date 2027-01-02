@@ -1,6 +1,6 @@
 /* global Cesium */
 // shared state + small helpers used by every module
-import { isPositionTopic, positionTopic, positionSegments, positionSegmentAt, positionRange, hasPosition, segmentTopic } from "./trajectory.js";
+import { isPositionTopic, positionTopic, positionSegments, positionSegmentAt, positionRange, hasPosition, segmentTopic, subTfFrames, findSubTfFrame, subTfSegmentAt } from "./trajectory.js";
 import { eventKey, visibleEvents } from "./labelarrow.js";
 let paneSeq = 1;
 export function nextPaneId() { return paneSeq++; }
@@ -421,7 +421,7 @@ function enuAxes(pos) {
 
 // Absolute body attitude (ECEF quaternion) at time t from the object's
 // INTRINSIC ephemeris attitude — EphemerisSample.orientation carried by the
-// snapshots (generated /mviz/position/<id> series): body frame relative
+// snapshots (generated /mviz/tf/<id> main-TF series): body frame relative
 // to the ephemeris `frame`, converted to ECEF for ICRF/TEME with the same
 // time-dependent Earth-orientation matrices used for positions. Sampled with
 // the same clamp-to-lifetime + nearest-sample convention as position sampling.
@@ -434,7 +434,15 @@ function partAbsoluteQuat(partId, t) {
   // segments get their absolute attitude from the TF graph.
   const seg = positionSegmentAt(part, t);
   if (!seg || seg.kind !== "ephemeris") return null;
-  const pos = segmentTopic(part, seg);
+  return ephemerisQuatAt(segmentTopic(part, seg), t);
+}
+
+// Absolute ECEF attitude at time t from an ephemeris topic's orientation rows
+// ([w,x,y,z], body frame relative to the ephemeris `frame`, converted to ECEF
+// for ICRF/TEME with the same time-dependent Earth-orientation matrices used
+// for positions). Works for any ephemeris topic — a part's main-TF segment or
+// a sub-TF frame topic. Null when the topic carries no orientation.
+function ephemerisQuatAt(pos, t) {
   if (!pos || pos.type !== "ephemeris" || !pos.series ||
       !pos.series.orientation || !pos.series.orientation.length) return null;
   const s = pos.series;
@@ -467,4 +475,4 @@ export function saveLabelOff() {
   localStorage.setItem("mviz-labeloff", JSON.stringify(state.labelOff));
 }
 
-export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, matrixSampleAt, matrixInline, globePanes, curTab, findPart, findTopic, topicLabel, topicRefLabel, refLabel, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, partDisplayColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partAbsoluteQuat, isPositionTopic, positionTopic, positionSegments, positionSegmentAt, positionRange, hasPosition, segmentTopic, eventKey, visibleEvents, subscriptionIndexAt, activeTopicPaths, partIdleAt };
+export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, matrixSampleAt, matrixInline, globePanes, curTab, findPart, findTopic, topicLabel, topicRefLabel, refLabel, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, partDisplayColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partAbsoluteQuat, ephemerisQuatAt, isPositionTopic, positionTopic, positionSegments, positionSegmentAt, positionRange, hasPosition, segmentTopic, subTfFrames, findSubTfFrame, subTfSegmentAt, eventKey, visibleEvents, subscriptionIndexAt, activeTopicPaths, partIdleAt };

@@ -352,6 +352,44 @@ export function buildTFTree(rec, absolutePose) {
     });
   }
 
+  // ---- sub-TF frame nodes (frames with no object of their own) ----
+  // Registered so sample(frameName, t) resolves relative sub-TFs through the
+  // graph and relative edges may reference other sub-TF frames. The /mviz/tf/
+  // namespace is global and names are unique recording-wide (TFRule), so the
+  // first occurrence wins; a segmented frame's lifetime spans all its
+  // segment topics' windows.
+  for (const part of parts) {
+    if (!part || typeof part !== "object") continue;
+    const subTfs = Array.isArray(part.sub_tfs) ? part.sub_tfs : [];
+    if (!subTfs.length) continue;
+    const topics = Array.isArray(part.topics) ? part.topics : [];
+    const byName = new Map();
+    for (const st of subTfs) {
+      const id = normId(st && st.name);
+      if (!id) continue;
+      const topic = topics.find((tp) => tp && (tp.path === st.path || tp.name === st.path));
+      const t0 = finiteOr(topic && topic.t_start, NaN);
+      const t1 = finiteOr(topic && topic.t_end, NaN);
+      const cur = byName.get(id);
+      if (!cur) byName.set(id, { t0, t1 });
+      else {
+        if (Number.isFinite(t0)) cur.t0 = Number.isFinite(cur.t0) ? Math.min(cur.t0, t0) : t0;
+        if (Number.isFinite(t1)) cur.t1 = Number.isFinite(cur.t1) ? Math.max(cur.t1, t1) : t1;
+      }
+    }
+    for (const [id, w] of byName) {
+      if (nodes.has(id)) continue; // never shadow an object id
+      const born = Number.isFinite(w.t0) ? w.t0 : finiteOr(part.born, -Infinity);
+      let died = Number.isFinite(w.t1) ? w.t1 : finiteOr(part.died, Infinity);
+      if (died < 0) died = Infinity;
+      if (died < born) died = born;
+      nodes.set(id, {
+        id, label: id, part: null, isSubTf: true,
+        ownerPartId: normId(part.id), born, died,
+      });
+    }
+  }
+
   // ---- edges: one per relative_state topic, in recording order ----
   // Schema 3.0: a topic path can be connected to several objects, so dedup
   // edges by topic path (the first occurrence wins) to avoid duplicate edges.

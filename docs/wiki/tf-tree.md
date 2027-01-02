@@ -7,7 +7,7 @@ frame axes, no origin labels, no green parent-child links. The object labels
 identify every object and frame instead. The underlying **frame graph** is
 still built from `RelativeState` messages and is used functionally:
 
-- **relative-position objects** — objects whose `position_type` is
+- **relative-position objects** — objects whose `tf_type` is
   `relative_state` (no absolute series of their own, e.g. `electronics_bay`,
   `antenna`) — are drawn on the globe like any other positioned object, their
   samples composed through the graph (parent pose ∘ relative transform);
@@ -39,7 +39,13 @@ The graph is driven by a pure TF graph module
 these semantics:
 
 - **Nodes** come from the recording's parts/objects (each is a potential
-  frame).
+  frame), **plus sub-TF frames** — frames with no object of their own
+  (generated `/mviz/tf/<name>` topics connected through an object's topics
+  list, listed in `objects[].sub_tfs`). Sub-TF frame nodes take their
+  `[born, died]` lifetime from their topic windows (a segmented frame spans
+  all its segment windows) and never shadow an object id; the globe draws
+  them as small markers + name labels, hidden while the owner object is idle
+  or dead.
 - **Edges come only from `RelativeState` topics** — one directed edge per
   topic. `reference_id` is the parent frame, `target_id` is the child frame.
   The static `parent` metadata is the **object tree** and is **not** used for

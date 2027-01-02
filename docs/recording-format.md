@@ -14,7 +14,7 @@ In schema 3.0 the **objects** of a mission (vehicles, subsystems, abstract
 concepts) are first-class: they are defined by a time series of snapshots on a
 reserved topic, and topic membership is expressed through reserved per-object
 subtopics — **not** through the topic path structure. Object **position** is
-stored as module-generated topics under `/mviz/position/<id>`, linked from the
+stored as module-generated topics under `/mviz/tf/<id>`, linked from the
 object by address records.
 
 ## Reserved namespace `/mviz/`
@@ -22,7 +22,7 @@ object by address records.
 `/mviz/` is reserved for MissionViz metadata streams. **Data topics must never
 live under `/mviz/`** — they use their own free-form paths (see
 [Data topics](#data-topics)). The one system-owned exception is the
-**module-generated position topics** under `/mviz/position/<id>` (written by
+**module-generated TF topics** under `/mviz/tf/<id>` (written by
 the generator module at `generate()` time, never by hand).
 
 | Topic | Type | Role |
@@ -31,8 +31,9 @@ the generator module at `generate()` time, never by hand).
 | `/mviz/events` | `missionviz_msgs/Event` | One message per event (optional location) |
 | `/mviz/objects` | `missionviz_msgs/Object` | **Time series** of object snapshots — one message per object **state change** (position is NOT in this message) |
 | `/mviz/objects/<id>/topics` | `missionviz_msgs/TopicList` | Reserved per-object subtopic: topic paths **connected** to the object |
-| `/mviz/objects/<id>/position` | `missionviz_msgs/PositionRef` | Reserved per-object subtopic: **position link records** — the address of the object's active generated position topic |
-| `/mviz/position/<id>[/n]` | `missionviz_msgs/EphemerisSample` / `RelativeState` | **Generated position topics** — stored by the module, one per position segment, declared in `/mviz/meta` |
+| `/mviz/objects/<id>/tf` | `missionviz_msgs/TFRef` | Reserved per-object subtopic: **TF link records** — the address of the object's active **main-TF** topic (`""` = no main TF; every object writes at least one record) |
+| `/mviz/tf/<id>[/n]` | `missionviz_msgs/EphemerisSample` / `RelativeState` | **Generated main-TF topics** — stored by the module, one per position segment, declared in `/mviz/meta` |
+| `/mviz/tf/<name>[/n]` | `missionviz_msgs/EphemerisSample` / `RelativeState` | **Generated sub-TF topics** — frames with **no object of their own** (sensors, attachment points), connected to objects through their topics lists |
 
 A bag without `/mviz/meta` is not a MissionViz bag; a bag whose `/mviz/meta`
 message definition does not match the current `RecordingMeta`, or without
@@ -42,8 +43,8 @@ message definition does not match the current `RecordingMeta`, or without
 
 Published latched (like `rostopic pub -l`); this is the `rostopic info`
 catalog of the whole bag. Objects are **not** declared here — they are defined
-by the `/mviz/objects` time series. Generated position topics **are** declared
-here like any other topic (full `TopicInfo`).
+by the `/mviz/objects` time series. Generated TF topics (main and sub) **are**
+declared here like any other topic (full `TopicInfo`).
 
 | Field | Meaning |
 |---|---|
@@ -54,7 +55,7 @@ here like any other topic (full `TopicInfo`).
 | `segments[]` | `Segment {name, t_start, t_end}`; intervals may overlap |
 | `topics[]` | `TopicInfo[]` — the **FLAT** topic catalog (no part ownership) |
 
-`TopicInfo` fields (one per topic, including generated position topics):
+`TopicInfo` fields (one per topic, including generated TF topics):
 
 | Field | Meaning |
 |---|---|
@@ -77,8 +78,8 @@ Objects are published as a **time series of snapshots** on `/mviz/objects`,
 written **only on state change** (born, label, parent, state, geometry) —
 echo-able with `rostopic echo /mviz/objects`. A new snapshot updates the
 previous state of the same object id. **Position is not part of this
-message**: it lives in the generated `/mviz/position/<id>` topics (see
-[Generated position topics](#generated-position-topics)).
+message**: it lives in the generated `/mviz/tf/<id>` topics (see
+[TF topics](#tf-topics-main-and-sub)).
 
 `missionviz_msgs/Object` fields:
 
@@ -93,8 +94,8 @@ message**: it lives in the generated `/mviz/position/<id>` topics (see
 | `geometry` | `visualization_msgs/Marker` (RViz-style), when `has_geometry` |
 
 Only the two MissionViz position messages are possible for object position
-(`EphemerisSample` / `RelativeState`) — but they travel in the **generated
-position topics**, not in `Object`.
+(`EphemerisSample` / `RelativeState`) — but they travel in the **generated TF
+topics**, not in `Object`.
 
 ### Snapshot, lifetime, and state semantics
 
@@ -129,13 +130,13 @@ the antenna's object parent is `electronics_bay` and the satellite's is
 
 ### Abstract vs real objects
 
-- **Real objects** have position: one or more generated position topics
-  under `/mviz/position/<id>`, linked from the object by `PositionRef`
+- **Real objects** have position: one or more generated TF topics
+  under `/mviz/tf/<id>`, linked from the object by `TFRef`
   records — and are drawn on the globe.
 - **Abstract objects** (e.g. the demo's `telecom_net` and `electrical_grid`)
-  have **no position link records** and no generated topic: no position
+  have **no TF link records** and no generated topic: no position
   required, never drawn on the map; they exist to group/connect topics.
-  Geometry without any position link is a parse error (see below).
+  Geometry without any TF link is a parse error (see below).
 
 ## `/mviz/objects/<id>/topics` — `TopicList` connections
 
@@ -156,32 +157,56 @@ is connected to 5 objects and `/electrical/battery_voltage` to 3; shared
 topics produce repeated timeline rows (one per object) while the series
 itself is fetched once per path.
 
-## Generated position topics
+## TF topics: main and sub
 
-An object's position is **stored in the bag as real topics**, written by the
-generator module at `generate()` time — nothing is derived on read:
+Everything that places something on the map is a **TF** — a frame with a
+position description. All TFs are **stored in the bag as real topics** under
+the reserved `/mviz/tf/` namespace, written by the generator module at
+`generate()` time — nothing is derived on read. Two kinds:
 
-- **Stored topics** under `/mviz/position/<id>` (first segment) and
-  `/mviz/position/<id>/2`, `/3`, … (later segments) — deterministic addresses
+- **Main TF** — the frame of a **real object**; attaching one is what
+  declares the object as real. Stored at `/mviz/tf/<id>` (first segment) and
+  `/mviz/tf/<id>/2`, `/3`, … (later segments) — deterministic addresses
   derived from the object id, so read→write round-trips stay byte-identical.
+  Linked by address: the object carries a time-varying reference on its
+  reserved subtopic `/mviz/objects/<id>/tf` — `TFRef` records (same
+  full-record-at-change-time pattern as connections), each pointing at the
+  active main-TF topic address; `""` means no main TF from that time on.
+  **Every object writes at least one TFRef record** — an empty address for
+  abstract objects — which also anchors the object's order in the recording.
+- **Sub-TF** — a frame with **no object of its own** (a temperature sensor,
+  a pressure sensor, an attachment point on a heatshield…). Stored at
+  `/mviz/tf/<name>` in the **global** namespace (no object id in the path),
+  segmented exactly like a main TF (`/2`, `/3`, …) when its position
+  description changes. Connected to objects through their ordinary **topics
+  lists** (`/mviz/objects/<id>/topics`) — never through TFRef links — and
+  **cannot be any object's main TF**. Objects may carry several TFs (one
+  main + any number of sub-TFs); abstract objects may connect sub-TFs too;
+  a sub-TF's relative position may reference an object id OR another sub-TF
+  name. The module declares them with `MissionObject.add_tf(name, samples,
+  ...)`; the orchestrator's `TFRule` polices name validity and recording-wide
+  uniqueness.
+
+Both kinds:
+
 - **Declared** in `/mviz/meta` with a full `TopicInfo` (units, frame,
   `t_start`/`t_end`, …) — position carries the same metadata as any topic.
-- **Linked by address**: the object carries a time-varying reference on its
-  reserved subtopic `/mviz/objects/<id>/position` — `PositionRef` records
-  (same full-record-at-change-time pattern as connections), each pointing at
-  the active position topic address; `""` means no position from that time on.
 - **Served like any topic**: the reader exposes them through the normal
   `GET /api/topics/<path>` windowed/decimated endpoint (and raw
-  text/message inspection) — the globe and plots consume object position
-  like any other topic. Abstract objects have no generated topic and no link
-  records (`position_topic: null` in the catalog).
+  text/message inspection) — the globe and plots consume TF series like any
+  other topic. The catalog flags each generated TF topic `"tf": "main" |
+  "sub"` and lists an object's sub-TFs in `objects[].sub_tfs = [{path, name}]`.
+  Abstract objects have no main-TF topic (`tf_topic: null` in the catalog).
 - **Object messages only on change**: position-only updates produce no
   `Object` message; their samples go to the stored topic. This keeps the bag
   small and lets position run at any rate independently of state changes.
+- **On the map**: a main TF draws the object (track, marker, model, label);
+  a sub-TF draws a small frame marker + name label at the frame origin,
+  resolved through the TF graph, hidden while the owner object is idle or
+  dead.
 
 The term **virtual topic** is reserved for a future feature (topics computed
-on the fly from other topics via macros) — these position topics are stored
-in the file.
+on the fly from other topics via macros) — TF topics are stored in the file.
 
 **The position kind and reference frame may change mid-recording** (e.g. an
 ISS refurbishment: ephemeris cruise → relative approach to the station →
@@ -189,15 +214,15 @@ re-referenced to a tug → ephemeris departure). The module splits the position
 samples into **segments** — maximal contiguous runs sharing the same
 position kind and (for relative positions) `reference_id`/`target_id`/
 `frame_type`/`frame_id` — and stores **one generated topic per segment**:
-`/mviz/position/<id>` (first), `/mviz/position/<id>/2`,
-`/mviz/position/<id>/3`, …, each with its own message type, plus a link
+`/mviz/tf/<id>` (first), `/mviz/tf/<id>/2`,
+`/mviz/tf/<id>/3`, …, each with its own message type, plus a link
 record at each switch time. Every sample is stored; a kind or reference
 change raises **no** parse error.
-The catalog object entry carries `position_segments[]` (`{t0, t1, kind,
+The catalog object entry carries `tf_segments[]` (`{t0, t1, kind,
 topic, label, ...}` per segment; relative segments add `reference_id`,
-`target_id`, `frame_id`, `frame_type`) and `position_refs` (the link series:
+`target_id`, `frame_id`, `frame_type`) and `tf_refs` (the link series:
 `{t: [...], topics: [addr, ...]}`) while the single-value
-`position_topic` / `position_type` / `position_t_start` / `position_t_end`
+`tf_topic` / `tf_type` / `tf_t_start` / `tf_t_end`
 fields describe the **first** segment. The frontend creates one intrinsic
 timeline row per segment, builds the globe track segment by segment
 (ephemeris segments from their own series, relative segments through the TF
@@ -230,7 +255,7 @@ marker type is a parse error (geometry ignored).
 Data topics live under their **own structure** — e.g. `/telecom/link_quality`,
 `/propulsion/vehicle/thrust`, `/electrical/battery_voltage`,
 `/attitude/<id>`, `/tf/<id>`, `/environment/...` — never under `/mviz/`
-(the generated `/mviz/position/<id>` topics are the system-owned exception).
+(the generated `/mviz/tf/<id>` topics are the system-owned exception).
 The display kind maps to a ROS message type:
 
 | Display kind | ROS1 type | Notes |
@@ -269,26 +294,27 @@ tab (with an error-count badge); `GET /api/meta` reports `n_errors`.
 |---|---|---|
 | 1 | Empty object id | the snapshot |
 | 2 | Invalid `state` value | the state (previous state kept) |
-| 3 | Position link for an unknown object, or pointing at an undeclared / non-position topic | the link record |
+| 3 | TF link for an unknown object, or pointing at an undeclared / non-position topic | the link record |
 | 4 | Unsupported geometry type (not cube/sphere/cylinder/mesh) | the geometry |
-| 5 | Geometry on an object with no position link | reported (object treated as abstract) |
+| 5 | Geometry on an object with no TF link | reported (object treated as abstract) |
 | 6 | Unknown `parent` | the parent link (object treated as root) |
 | 7 | Parent cycle | the offending parent link (cycle broken) |
 | 8 | `/mviz/objects/<id>/topics` for an object with no snapshots | the connection list |
 | 9 | Connected topic not declared in `/mviz/meta` | the connection |
-| 10 | Wrong message type on `/mviz/objects` or a `.../topics` / `.../position` subtopic | the stream |
+| 10 | Wrong message type on `/mviz/objects` or a `.../topics` / `.../tf` subtopic | the stream |
 | 11 | Data topic under the reserved `/mviz/` namespace | the topic |
 | 12 | Topic declared in `/mviz/meta` but no messages in the bag | the topic |
 | 13 | Topic present in the bag but not declared in `/mviz/meta` | the topic |
 | 14 | Unknown ROS type on a declared topic | the topic |
 | 15 | Catalog/stream ROS type mismatch on a topic | the topic |
-| 16 | Unreadable message (object snapshot, event, TopicList, PositionRef, data sample) | the message |
+| 16 | Unreadable message (object snapshot, event, TopicList, TFRef, data sample) | the message |
 | 17 | Event with invalid `position_kind` | the position |
-| 18 | Generated position topic not linked by any object | the topic |
+| 18 | Generated TF topic neither main-linked nor connected as a sub-TF | the topic |
+| 19 | A topics-list connection to another object's main TF (sub-TF conflict) | the connection |
 
 Note: a position **kind or reference change between samples is NOT an
 error** — it is legal and produces one position segment (generated topic)
-per contiguous run (see [Generated position topics](#generated-position-topics)).
+per contiguous run (see [TF topics](#tf-topics-main-and-sub)).
 
 ## Format guards
 
@@ -309,10 +335,10 @@ returns **HTTP 400** with the message. Object geometry travels as the
 `{schema_version: "3.0-bag", name, epoch, duration_s, events, segments,
 topics[] (flat), objects[], parse_errors[]}` — **without series** (series
 arrive per topic as binary column envelopes). `topics[]` includes the
-generated position topics, flagged `"generated": true`. Each `objects[]`
-entry: `{id, label, parent, born, died, state, abstract, position_type,
-position_topic, position_t_start, position_t_end, position_segments[],
-position_refs: {t, topics}, idle: [[t1, t2], ...] (when non-empty), geometry,
+generated TF topics, flagged `"generated": true`. Each `objects[]`
+entry: `{id, label, parent, born, died, state, abstract, tf_type,
+tf_topic, tf_t_start, tf_t_end, tf_segments[],
+tf_refs: {t, topics}, idle: [[t1, t2], ...] (when non-empty), geometry,
 topics: [paths], connections: {t, topics}}`. `GET /api/meta` returns `n_objects` / `n_topics`
 / `n_events` / `n_errors` (no `n_parts`). See the
 [Developer Guide](developer-guide.md#23-catalog-json) for a full example and
@@ -324,7 +350,7 @@ objects, position topic first + connected topics).
 The user-facing producer is the **`missionviz` module** (MissionViz-Generator
 submodule): you build a `Recording` with the model classes and call
 `generate()` — the module polices the format rules, derives the generated
-position topics + link records, and writes the bag atomically. Below is a
+TF topics + link records, and writes the bag atomically. Below is a
 minimal **working** schema-3.0 recording (pattern copied from `base_rec()`
 in `tests/test_objects_schema.py`):
 
@@ -381,15 +407,15 @@ What this demonstrates:
   `vehicle` gets two Object messages (born at T+0 with its cylinder Marker,
   deactivated at T+80 s → `died = 80.0`); the position-only update at T+50
   produces **no** Object message.
-- **Generated position topic**: the module stores the position samples as
-  `/mviz/position/vehicle` (an `EphemerisSample` series, declared in
-  `/mviz/meta`) and writes the `PositionRef` link record on
-  `/mviz/objects/vehicle/position` — the reader serves the topic through the
+- **Generated main-TF topic**: the module stores the position samples as
+  `/mviz/tf/vehicle` (an `EphemerisSample` series, declared in
+  `/mviz/meta`) and writes the `TFRef` link record on
+  `/mviz/objects/vehicle/tf` — the reader serves the topic through the
   normal windowed endpoint.
 - **Shared topic**: `/telecom/link` is connected to three objects
   (`vehicle`, `ground`, `net`) — it appears under each of them.
-- **Abstract object**: `net` has no position (no generated topic, no link
-  records → `position_topic: null`) but keeps its object-tree parent
+- **Abstract object**: `net` has no main TF (no generated topic; a single
+  empty-address TFRef record → `tf_topic: null`) but keeps its object-tree parent
   (`vehicle`).
 - **Connections** are time series: `set_topics(t, *paths)` records the
   complete list at `t` (`connect`/`disconnect` derive new full lists).
