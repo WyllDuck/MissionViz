@@ -88,7 +88,7 @@ message**: it lives in the generated `/mviz/position/<id>` topics (see
 | `id` | unique object id (empty ids are a parse error) |
 | `label` | display name |
 | `parent` | **object-tree** parent id, `""` = root — **not** the TF tree |
-| `state` | `STATE_ACTIVE = 0` / `STATE_DEACTIVATED = 1` (`STATE_IDLE = 2` is specified — alive but not drawn — app handling pending) |
+| `state` | `STATE_ACTIVE = 0` / `STATE_DEACTIVATED = 1` / `STATE_IDLE = 2` — idle = alive but not drawn (see [Idle periods](#snapshot-lifetime-and-state-semantics)) |
 | `has_geometry` | `false` → no 3D representation |
 | `geometry` | `visualization_msgs/Marker` (RViz-style), when `has_geometry` |
 
@@ -105,6 +105,17 @@ position topics**, not in `Object`.
 - **Reactivation** (a later `STATE_ACTIVE` snapshot) clears `died`.
 - An object still active at the end of the recording has `died = null` in the
   catalog.
+- **Idle periods** (`STATE_IDLE`): an object can be alive but **not drawn** —
+  an `IDLE` snapshot starts an idle period that ends at the next
+  `ACTIVE`/`DEACTIVATED` snapshot (or at the recording end). Idle never
+  affects **born**/**died**, position topics keep emitting, and only an
+  `ACTIVE` snapshot reactivates a dead object. The catalog exposes the
+  periods as `objects[].idle = [[t1, t2], ...]` (key present only when
+  non-empty) and the state string as `"idle"` when the object ends idle;
+  the app hides the object's globe entities (track, marker, model, label)
+  and dims its timeline row while the playhead is inside a period. Demo:
+  the satellite is idle while riding onboard (T+0..520) and active from
+  separation on.
 - Demo example: the booster deactivates at T+481 s, the fairing halves at
   T+431.5 s, the kick stage at T+6000 s.
 
@@ -301,8 +312,8 @@ arrive per topic as binary column envelopes). `topics[]` includes the
 generated position topics, flagged `"generated": true`. Each `objects[]`
 entry: `{id, label, parent, born, died, state, abstract, position_type,
 position_topic, position_t_start, position_t_end, position_segments[],
-position_refs: {t, topics}, geometry, topics: [paths],
-connections: {t, topics}}`. `GET /api/meta` returns `n_objects` / `n_topics`
+position_refs: {t, topics}, idle: [[t1, t2], ...] (when non-empty), geometry,
+topics: [paths], connections: {t, topics}}`. `GET /api/meta` returns `n_objects` / `n_topics`
 / `n_events` / `n_errors` (no `n_parts`). See the
 [Developer Guide](developer-guide.md#23-catalog-json) for a full example and
 the browser adapter mapping (`adaptCatalog` in `js/api.js`: `rec.parts` =

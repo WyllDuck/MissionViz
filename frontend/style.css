@@ -1534,6 +1534,20 @@ input[type="checkbox"]:disabled {
   text-decoration-color: var(--line);
 }
 
+/* idle objects (state IDLE — alive but not drawn at the playhead): dimmed
+   object row, still visible/clickable so the layout stays stable */
+.tl-row.part.idle .tl-label {
+  opacity: 0.38;
+}
+
+.tl-row.part.idle .tl-lane {
+  opacity: 0.22;
+}
+
+.tl-row.part.idle .tname {
+  font-style: italic;
+}
+
 .const-tag {
   margin-left: 6px; /* units take the right edge (margin-left:auto) */
   font-size: 9px;

@@ -15,6 +15,7 @@ from backend.encode import decode_window, encode_window
 from missionviz.model import (DataTopic, EphemerisPosition, Event,
                               MissionObject, PrimitiveGeometry,
                               RelativePosition, Recording, Segment, State)
+from missionviz.model import Recording as _Recording  # noqa: F401"
 from missionviz_msgs.bagio import OBJECTS_TOPIC, connections_topic, position_link_topic
 from missionviz.translator import write_bag, Rosbag, cdr
 from missionviz_msgs.types import get_typestore
@@ -336,6 +337,50 @@ def test_empty_object_id_ignored(tmp_path):
     bag = BagReader(write(tmp_path, rec))
     assert all(o["id"] for o in bag.catalog["objects"])
     assert any("empty object id" in e for e in errors_of(bag))
+    bag.close()
+
+
+# ---------------- idle state (alive but not drawn) ----------------
+
+def test_idle_periods_in_catalog(tmp_path):
+    """IDLE snapshots start idle periods that end at the next
+    ACTIVE/DEACTIVATED snapshot; idle never affects born/died and position
+    topics keep emitting. The catalog exposes objects[].idle = [[t1, t2]]."""
+    rec = _base_model()
+    veh = rec.object("vehicle")
+    # vehicle is ACTIVE at birth; make it idle 10..40, then active again.
+    # (sticky state: the position-only update at 25 inherits IDLE)
+    veh.add_snapshot(10.0, state=State.IDLE,
+                     position=EphemerisPosition((6.45e6, 0.0, 0.0), object_id="vehicle"))
+    veh.add_snapshot(25.0, position=EphemerisPosition((6.46e6, 0.0, 0.0), object_id="vehicle"))
+    veh.add_snapshot(40.0, state=State.ACTIVE,
+                     position=EphemerisPosition((6.47e6, 0.0, 0.0), object_id="vehicle"))
+    bag = BagReader(write(tmp_path, rec.to_dict()))
+    assert bag.catalog["parse_errors"] == []
+    veh_c = next(o for o in bag.catalog["objects"] if o["id"] == "vehicle")
+    assert veh_c["idle"] == [[10.0, 40.0]]
+    assert veh_c["born"] == 0.0 and veh_c["died"] == 80.0  # idle never kills
+    assert veh_c["state"] == "deactivated"                  # final state wins
+    # position kept emitting through the idle period (generated topic)
+    w = bag.read_window("/mviz/position/vehicle", 0.0, 100.0, 0)
+    assert w["count"] == 5                                  # 0,10,25,40,50 samples
+    # no other object is idle
+    assert all("idle" not in o for o in bag.catalog["objects"] if o["id"] != "vehicle")
+    bag.close()
+
+
+def test_idle_until_recording_end_state_string(tmp_path):
+    """An object still idle at the end stays not-drawn until duration_s and
+    the catalog state string is "idle"."""
+    rec = Recording("idle-end", EPOCH, 100.0)
+    probe = MissionObject("probe", "Probe")
+    probe.add_snapshot(0.0, position=EphemerisPosition((6.4e6, 0.0, 0.0), object_id="probe"))
+    probe.add_snapshot(30.0, state=State.IDLE)
+    rec.add_object(probe)
+    bag = BagReader(write(tmp_path, rec.to_dict()))
+    obj = next(o for o in bag.catalog["objects"] if o["id"] == "probe")
+    assert obj["idle"] == [[30.0, 100.0]]
+    assert obj["state"] == "idle" and obj["died"] is None
     bag.close()
 
 

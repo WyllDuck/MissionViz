@@ -269,6 +269,19 @@ function findTopic(partId, name) {
 // Returns the index of the active record at time t (-1 = before the first
 // record, i.e. no subscriptions), or -2 when the part has no subscription
 // history at all (everything always active — older/hand-written catalogs).
+// Idle periods (object state IDLE — alive but not drawn): part.idle is
+// [[t1, t2], ...] from the catalog; the object is idle FROM t1 UNTIL t2
+// (at t2 it is active again). Position topics keep emitting while idle —
+// only drawing stops (globe entities, labels, timeline dimming).
+function partIdleAt(part, t) {
+  const periods = part?.idle;
+  if (!periods || !Number.isFinite(t)) return false;
+  for (const [t1, t2] of periods) {
+    if (t >= t1 - 1e-9 && t < t2 - 1e-9) return true;
+  }
+  return false;
+}
+
 function subscriptionIndexAt(part, t) {
   const conn = part.connections;
   if (!conn || !conn.t || !conn.t.length) return -2;
@@ -454,4 +467,4 @@ export function saveLabelOff() {
   localStorage.setItem("mviz-labeloff", JSON.stringify(state.labelOff));
 }
 
-export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, matrixSampleAt, matrixInline, globePanes, curTab, findPart, findTopic, topicLabel, topicRefLabel, refLabel, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, partDisplayColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partAbsoluteQuat, isPositionTopic, positionTopic, positionSegments, positionSegmentAt, positionRange, hasPosition, segmentTopic, eventKey, visibleEvents, subscriptionIndexAt, activeTopicPaths };
+export { PALETTE, MODEL_SCALE, TERRAIN_URL, state, SHAPES, polyPoints, shapeSVG, showHint, isNumericTopic, sampleScalar, sampleIndexAt, topicDtype, typeIcon, topicValueLines, matrixSampleAt, matrixInline, globePanes, curTab, findPart, findTopic, topicLabel, topicRefLabel, refLabel, assignColors, cssVar, brighten, topicKey, allTopicKeys, splitTopicKey, hexToRgba, partColor, partDisplayColor, topicColor, topicUnitsStr, enuAxes, topicValueAt, partAbsoluteQuat, isPositionTopic, positionTopic, positionSegments, positionSegmentAt, positionRange, hasPosition, segmentTopic, eventKey, visibleEvents, subscriptionIndexAt, activeTopicPaths, partIdleAt };

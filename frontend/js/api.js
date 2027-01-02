@@ -80,6 +80,7 @@ export function adaptCatalog(cat) {
       position_t_start: o.position_t_start ?? null,
       position_t_end: o.position_t_end ?? null,
       position_segments: segs,
+      idle: o.idle || null,   // [[t1, t2], ...] idle periods (alive, not drawn)
       topics,
     };
   });

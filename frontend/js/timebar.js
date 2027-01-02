@@ -1,4 +1,4 @@
-import { state, curTab, partColor, topicColor, topicKey, allTopicKeys, splitTopicKey, topicUnitsStr, topicValueAt, findPart, findTopic, topicLabel, SHAPES, shapeSVG, globePanes, hexToRgba, PALETTE, topicDtype, typeIcon, isPositionTopic, subscriptionIndexAt } from './state.js';
+import { state, curTab, partColor, topicColor, topicKey, allTopicKeys, splitTopicKey, topicUnitsStr, topicValueAt, findPart, findTopic, topicLabel, SHAPES, shapeSVG, globePanes, hexToRgba, PALETTE, topicDtype, typeIcon, isPositionTopic, subscriptionIndexAt, partIdleAt } from './state.js';
 import { onPartClick, selectOnly, zoomToSelection, setPartVisible, setTrace, refreshSelectionClasses, updateGlobeSelection, setHoverPart } from './selection.js';
 import { showCtx, topicInfoLines, partInfoLines } from './ctxmenu.js';
 import { togglePin, setInspector, saveOverride, propRow, renderPinned } from './settings.js';
@@ -592,6 +592,30 @@ function updateSubscriptionRows(t) {
         const base = lab.dataset.baseTitle || lab.title;
         lab.dataset.baseTitle = base;
         lab.title = off ? `${base} — not subscribed at the playhead time` : base;
+      }
+    }
+  }
+}
+
+// idle objects (alive but not drawn at the playhead): dim the object row —
+// same pattern as updateSubscriptionRows, toggled only on transitions
+const idleRowState = new Map();
+function updateIdleRows(t) {
+  const rec = state.rec;
+  if (!rec) return;
+  const tl = document.getElementById("timeline");
+  if (!tl) return;
+  for (const part of rec.parts) {
+    const idle = partIdleAt(part, t);
+    if (idleRowState.get(part.id) === idle) continue;
+    idleRowState.set(part.id, idle);
+    for (const r of tl.querySelectorAll(`.tl-row.part[data-part="${CSS.escape(part.id)}"]`)) {
+      r.classList.toggle("idle", idle);
+      const lab = r.querySelector(".tl-label");
+      if (lab) {
+        const base = lab.dataset.baseTitle || lab.title;
+        lab.dataset.baseTitle = base;
+        lab.title = idle ? `${base} — idle at the playhead time (alive, not drawn)` : base;
       }
     }
   }
@@ -1297,4 +1321,4 @@ function updatePlayhead(t) {
 }
 
 
-export { pct, tFromEvent, setTView, zoomTimeAround, niceStep, row, toggleCompact, buildTimeline, highlightSelection, renderTimeSel, renderTimelineRows, seekFromEvent, updatePlayhead, updateSkipButtons, toggleContract, selectTopic, toggleTopicCircle, updateTopicSelClasses, applyTopicFilter, prevMarker, nextMarker, renderTimeProps, renderPartProps, renderTopicProps, invalidateTimelineMap, updateSubscriptionRows };
+export { pct, tFromEvent, setTView, zoomTimeAround, niceStep, row, toggleCompact, buildTimeline, highlightSelection, renderTimeSel, renderTimelineRows, seekFromEvent, updatePlayhead, updateSkipButtons, toggleContract, selectTopic, toggleTopicCircle, updateTopicSelClasses, applyTopicFilter, prevMarker, nextMarker, renderTimeProps, renderPartProps, renderTopicProps, invalidateTimelineMap, updateSubscriptionRows, updateIdleRows };

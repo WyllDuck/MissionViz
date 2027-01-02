@@ -1,4 +1,4 @@
-import { state, MODEL_SCALE, TERRAIN_URL, partColor, partDisplayColor, enuAxes, cssVar, findTopic, showHint, globePanes, positionSegments, positionSegmentAt, positionRange, hasPosition, segmentTopic, findPart, sampleIndexAt, partAbsoluteQuat, eventKey, visibleEvents, saveLabelOff } from '../../state.js';
+import { state, MODEL_SCALE, TERRAIN_URL, partColor, partDisplayColor, enuAxes, cssVar, findTopic, showHint, globePanes, positionSegments, positionSegmentAt, positionRange, hasPosition, segmentTopic, findPart, sampleIndexAt, partAbsoluteQuat, eventKey, visibleEvents, saveLabelOff, partIdleAt } from '../../state.js';
 import { arrowPath, diamondPoints, arrangeLabels, boxEdgeAnchor, labelBoxPoints, darkenColor, LABEL_SLANT } from '../../labelarrow.js';
 import { buildTFTree } from './tf_tree.js';
 import { applyEntityVisibility, setHoverPart, wireHover, selectionPoints, avgOf, anchorPos, followNow } from '../../selection.js';
@@ -139,6 +139,7 @@ function updateLabelOverlay(pane) {
     for (const part of state.rec.parts) {
       if (part.id === "earth") continue;
       if (!(state.partVis[part.id] ?? true)) continue;
+      if (partIdleAt(part, state.currentT)) continue; // idle: alive, not drawn
       const prop = state.partProps[part.id];
       const pos = prop && prop.getValue(now);
       if (!pos) continue;

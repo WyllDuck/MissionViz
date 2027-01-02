@@ -1,8 +1,8 @@
 import { state, globePanes, findTopic, topicKey, topicValueAt, topicValueLines, topicLabel } from './state.js';
 import { updateInfoLayers, drawNED, updateLabelOverlay } from './plotting_tools/mapview/view3d.js';
 import { updatePinnedValues, toggleSidebar } from './settings.js';
-import { followTick, followNow } from './selection.js';
-import { updatePlayhead, setTView, updateSubscriptionRows } from './timebar.js';
+import { followTick, followNow, refreshIdleVisibility } from './selection.js';
+import { updatePlayhead, setTView, updateSubscriptionRows, updateIdleRows } from './timebar.js';
 import { rebuildPlotData } from './plotting_tools/plot2d/plot2d.js';
 import { clampSeekTime, stableCenteredView, centerThrottleDue } from './timeline_map.js';
 function applyClockConfig() {
@@ -104,6 +104,8 @@ function onTick(clock) {
 
   updatePlayhead(t);
   updateSubscriptionRows(t); // dim topic rows outside the active subscription list
+  updateIdleRows(t);         // dim object rows while idle (alive, not drawn)
+  for (const p of globePanes()) refreshIdleVisibility(p, t); // hide idle objects' entities
   updatePinnedValues(t);
   followTick();
   for (const p of state.panes) {

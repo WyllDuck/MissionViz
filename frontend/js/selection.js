@@ -1,4 +1,4 @@
-import { state, globePanes, findPart, partColor, brighten, partAbsoluteQuat, positionRange } from './state.js';
+import { state, globePanes, findPart, partColor, brighten, partAbsoluteQuat, positionRange, partIdleAt } from './state.js';
 import { frameAllTracks, geometrySize } from './plotting_tools/mapview/view3d.js';
 import { renderProperties } from './settings.js';
 import { hprToLocal, localToHpr, clampRange } from './cammath.js';
@@ -91,8 +91,23 @@ function refreshSelectionClasses() {
 // central per-part entity visibility: part on/off × trace × pane option chips
 // (labels / traces / points) × current time selection (data points and
 // track are restricted to the selected period when one exists).
+// part lookup map for idle checks, rebuilt when the recording is swapped
+let _idleRec = null, _idleById = null;
+function idlePartMap() {
+  if (_idleRec !== state.rec) {
+    _idleRec = state.rec;
+    _idleById = new Map((state.rec?.parts || []).map((pt) => [pt.id, pt]));
+  }
+  return _idleById;
+}
+
 function applyEntityVisibility(p, partId) {
-  const vis = state.partVis[partId] ?? true;
+  // idle objects (alive but not drawn at the playhead) hide all their
+  // entities — track, marker, model, label — even though the position
+  // topic keeps emitting
+  const part = idlePartMap().get(partId);
+  const idle = part ? partIdleAt(part, state.currentT) : false;
+  const vis = (state.partVis[partId] ?? true) && !idle;
   const trace = state.trace[partId] ?? true;
   const opts = p.opts || {};
   const labels = opts.labels ?? true, traces = opts.traces ?? true, points = opts.points ?? true;
@@ -108,6 +123,20 @@ function applyEntityVisibility(p, partId) {
 }
 function refreshPaneVisibility(p) {
   for (const id in p.byPart || {}) applyEntityVisibility(p, id);
+}
+// per-tick idle transitions: re-apply visibility only when a part's idle
+// status changed at the playhead (cheap during playback)
+function refreshIdleVisibility(p, t) {
+  if (!p.byPart) return;
+  if (!p._idleNow) p._idleNow = {};
+  const byId = idlePartMap();
+  for (const partId in p.byPart) {
+    const part = byId.get(partId);
+    const idle = part ? partIdleAt(part, t) : false;
+    if (p._idleNow[partId] === idle) continue;
+    p._idleNow[partId] = idle;
+    applyEntityVisibility(p, partId);
+  }
 }
 function setPartVisible(partId, on) {
   state.partVis[partId] = on;
@@ -378,4 +407,4 @@ function zoomToSelection(ids) {
 }
 
 
-export { setHoverPart, wireHover, onPartClick, selectOnly, refreshSelectionClasses, applyEntityVisibility, setPartVisible, setTrace, updateGlobeSelection, selectionPoints, partPositionAt, anchorPartId, anchorPos, avgOf, followNow, followTick, applyCamera, fitPane, frameGlobe, zoomToSelection };
+export { setHoverPart, wireHover, onPartClick, selectOnly, refreshSelectionClasses, applyEntityVisibility, refreshIdleVisibility, setPartVisible, setTrace, updateGlobeSelection, selectionPoints, partPositionAt, anchorPartId, anchorPos, avgOf, followNow, followTick, applyCamera, fitPane, frameGlobe, zoomToSelection };

@@ -181,6 +181,10 @@ def test_catalog_structure():
     # satellite is onboard before SECO and separates at T+520
     sat = objs["satellite"]
     assert sat["born"] == 0.0 and sat["died"] is None and sat["parent"] == "kick_stage"
+    # ...and IDLE while riding onboard (T+0..520): alive, position topic
+    # emitting, but not drawn; ACTIVE from separation on
+    assert sat["idle"] == [[0.0, 520.0]] and sat["state"] == "active"
+    assert all("idle" not in o for o in d["objects"] if o["id"] != "satellite")
     # boat + control center are stationary ground/sea vehicles with geometry
     assert objs["boat"]["geometry"]["type_name"] == "cube"
     assert objs["control_center"]["geometry"]["type_name"] == "cube"

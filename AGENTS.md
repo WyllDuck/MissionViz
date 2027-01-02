@@ -116,7 +116,9 @@ exist).
                            on state change (born/label/parent/state/geometry — one message
                            per object per change, NOT per position update): {header, id,
                            label, parent (OBJECT tree, NOT the TF tree), state
-                           (ACTIVE/DEACTIVATED), has_geometry, geometry
+                           (ACTIVE/DEACTIVATED/IDLE — idle = alive but not
+                           drawn; catalog objects[].idle = [[t1,t2],...]), 
+                           has_geometry, geometry
                            (visualization_msgs/Marker: MESH_RESOURCE file address or
                            CUBE/SPHERE/CYLINDER primitives, RViz-style)} — position is NOT
                            in this message
@@ -199,7 +201,7 @@ The catalog JSON served to the browser (`GET /api/recording`) has the shape
 `{schema_version: "3.0-bag", name, epoch, duration_s, events, segments, topics[] (flat,
 incl. generated position topics flagged "generated"),
 objects[] (with connected topic paths + connections time series + geometry + generated
-position_topic + position_segments[] + position_refs link series), parse_errors[]}` — **without series**; series arrive per topic as binary
+position_topic + position_segments[] + position_refs link series + idle periods), parse_errors[]}` — **without series**; series arrive per topic as binary
 column envelopes (see below). The browser adapter (`adaptCatalog` in `js/api.js`) maps this
 to the internal part-shaped model: `rec.parts` = objects, `part.topics` = [intrinsic
 position segment topics FIRST (one per `position_segments` entry)] + connected topics, `topic.name` = full path (identity),
@@ -619,5 +621,16 @@ browse click <ref> --tab <id> · browse fill <ref> <text> --tab <id> · browse t
     generate()/to_dict() time; `Recording.from_bag` rebuilds the position series from the
     links); read→write round-trip stays byte-identical; "virtual topic" is reserved for
     future macro-computed topics. Generator suite 67 tests + app suite 134 tests green.
+16. ✅ Object idle state (`STATE_IDLE = 2`): an IDLE snapshot starts an idle period
+    (alive but NOT drawn) that ends at the next ACTIVE/DEACTIVATED snapshot or the
+    recording end; idle never affects born/died, position topics keep emitting, only
+    ACTIVE reactivates a dead object. Catalog: `objects[].idle = [[t1,t2],...]` +
+    state string "idle"; the globe hides idle objects' entities (track/marker/model/
+    label) at the playhead and the timeline dims their rows (`partIdleAt` in state.js,
+    `refreshIdleVisibility` in selection.js, `updateIdleRows` in timebar.js). Model API:
+    snapshot state is STICKY (omitting `state` inherits the previous snapshot's) so
+    position-only updates during idle don't reactivate. Demo: the satellite is idle
+    while riding onboard (T+0..520), active from separation. Generator 75 + app 136
+    tests green.
 
 FELIN and everything outside `project_earthviz/` are explicitly out of scope.
